@@ -122,6 +122,11 @@ sqlx = { version = "0.9", default-features = false, features = [
 # catch_unwind 兜底。P0 引入 tokio 异步任务后，"unwind" 可让 tokio 任务
 # 级别的 panic 不至于拖垮应用（见 docs/ISSUES_AND_RISKS.md R13）。
 # ---------------------------------------------------------------------------
+# dev 构建只留行号调试信息：回溯仍有文件和行号，调试器里看不了局部变量。
+# 借 Winc 的实测（干净构建 29→24s、target 1.4→0.9GB，增量不变）。
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 # 构建速度取舍（2026-12-09，四组配置实测，touch core 后的增量 release 构建）：
 #   lto=true + cgu=1（原） 2m59s / 19.0MB
@@ -132,7 +137,7 @@ sqlx = { version = "0.9", default-features = false, features = [
 # 压缩后的 MSI/APK 增幅小得多（安装包本身是压缩容器）。CI 的 Windows
 # release（clean 构建 20+ 分钟）同样受益。
 codegen-units = 4
-lto = true
+lto = "thin"
 opt-level = 3
 panic = "unwind"
 strip = true
