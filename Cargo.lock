@@ -6329,6 +6329,7 @@ dependencies = [
 name = "xremail-core"
 version = "0.2.3"
 dependencies = [
+ "memchr",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
