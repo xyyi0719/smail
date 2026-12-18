@@ -461,7 +461,11 @@ export function createBackend(options: BackendOptions = {}): Backend {
       }
       return String(args.targetPath ?? "");
     },
-    create_account: () => ({}),
+    create_account: (args) => {
+      const request = (args.request ?? {}) as { email?: string; provider?: string };
+      // 界面拿到 id 后会刷新列表并选中新账户，所以这里要给一个稳定的 id。
+      return { id: "acc-new", email: request.email ?? "new@example.com", provider: request.provider };
+    },
 
     // ---------------- 写信（草稿 / 发送） ----------------
 

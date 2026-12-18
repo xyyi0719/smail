@@ -58,7 +58,7 @@ describe("重新拉取列表后状态不丢", () => {
 
   it("重新同步之后，已读与星标都还在", async () => {
     const backend = backendWithMessage();
-    const { user, openFolder } = await renderApp(backend);
+    const { user, openFolder, openSettings } = await renderApp(backend);
     await openFolder();
 
     // 加星标 + 标记已读。
@@ -79,12 +79,18 @@ describe("重新拉取列表后状态不丢", () => {
     ).toBeNull();
 
     // 再同步一次：同步会触发应用重新拉文件夹与邮件列表。
+    // 授权码在设置里（模态）：先打开设置再填。
+    await openSettings();
     const input = screen.getByLabelText(/IMAP 授权码/);
     await user.type(input, "sync-credential");
     await user.click(screen.getByRole("button", { name: "同步" }));
     await settle();
 
     expect(backend.callsTo("sync_account")).toHaveLength(1);
+
+    // 设置是模态（开着时主界面被标成 aria-hidden）：关掉它才能查列表。
+    await user.click(screen.getByRole("button", { name: "关闭设置" }));
+    await settle();
     expect(within(screen.getByTestId("message-list")).getByRole("button", { name: "取消星标" })).toHaveAttribute(
       "aria-pressed",
       "true",

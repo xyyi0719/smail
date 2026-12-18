@@ -34,7 +34,8 @@ function backendWithAccount() {
 describe("账户列表", () => {
   it("账户条目里没有嵌套的 button", async () => {
     const backend = backendWithAccount();
-    await renderApp(backend);
+    const { openSettings } = await renderApp(backend);
+    await openSettings();
 
     const item = await screen.findByTestId("account-item");
     const buttons = within(item).getAllByRole("button");
@@ -48,7 +49,8 @@ describe("账户列表", () => {
 
   it("「忘记凭据」会调用 forget_credential", async () => {
     const backend = backendWithAccount();
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     await user.click(await screen.findByRole("button", { name: "忘记凭据" }));
     await settle();
@@ -61,7 +63,8 @@ describe("账户列表", () => {
   it("忘记凭据失败时给出说清原因的错误提示", async () => {
     const backend = backendWithAccount();
     backend.forgetError = new Error("凭据管理器不可用");
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     await user.click(await screen.findByRole("button", { name: "忘记凭据" }));
     await settle();
@@ -75,7 +78,8 @@ describe("账户列表", () => {
 
   it("忘记凭据成功时提示「已从系统凭据库移除」", async () => {
     const backend = backendWithAccount();
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     await user.click(await screen.findByRole("button", { name: "忘记凭据" }));
     await settle();
@@ -89,7 +93,8 @@ describe("账户列表", () => {
 describe("授权码保存", () => {
   it("保存会调用 save_credential，参数正确", async () => {
     const backend = backendWithAccount();
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     const input = await screen.findByLabelText(/IMAP 授权码/);
     await user.type(input, CREDENTIAL);
@@ -108,7 +113,8 @@ describe("授权码保存", () => {
 
   it("口令不出现在任何渲染输出里", async () => {
     const backend = backendWithAccount();
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     const input = await screen.findByLabelText(/IMAP 授权码/);
     // 输入框本身是密码框，明文不会被显示出来。
@@ -133,7 +139,8 @@ describe("授权码保存", () => {
   it("保存失败时给出说清原因的错误提示", async () => {
     const backend = backendWithAccount();
     backend.saveError = new Error("当前平台暂不支持保存凭据");
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     const input = await screen.findByLabelText(/IMAP 授权码/);
     await user.type(input, CREDENTIAL);

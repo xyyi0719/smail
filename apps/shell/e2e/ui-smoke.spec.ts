@@ -65,7 +65,7 @@ test.describe("桌面 UI 冒烟", () => {
     await expect(page.locator(".message-item-active")).toHaveCount(1);
   });
 
-  test("设置抽屉能开能关，账户卡在里面", async ({ page, app }) => {
+  test("设置能开能关，账户列表在里面", async ({ page, app }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
     // 初始是关的
@@ -79,42 +79,67 @@ test.describe("桌面 UI 冒烟", () => {
     await expect(page.getByTestId("account-item")).toHaveCount(0);
   });
 
-  test("新增账户表单：默认已填服务器地址（不再空白）", async ({ page, app }) => {
+  /** 打开设置 → 点「添加账户」→ 在画廊里选服务商。 */
+  const pickProvider = async (page: import("@playwright/test").Page, label: string) => {
+    await page.getByTestId("settings-toggle").click();
+    await page.getByRole("button", { name: "添加账户" }).click();
+    await page.getByRole("button", { name: label, exact: true }).click();
+  };
+
+  test("添加账户：选 163 后服务器参数按预设填好（收在高级设置里）", async ({ page, app }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
-    await page.getByTestId("settings-toggle").click();
+    await pickProvider(page, "163 邮箱");
 
-    // 空表单时，默认服务商 163 的 IMAP/SMTP 地址应当已填好
-    const imap = page.getByLabel("IMAP 服务器");
-    await expect(imap).toHaveValue("imap.163.com");
+    // 大部分人只需要邮箱 + 授权码：服务器参数默认收起。
+    await expect(page.getByLabel("IMAP 服务器")).toHaveCount(0);
+    await page.getByRole("button", { name: "高级设置" }).click();
+    await expect(page.getByLabel("IMAP 服务器")).toHaveValue("imap.163.com");
     await expect(page.getByLabel("SMTP 服务器")).toHaveValue("smtp.163.com");
   });
 
-  test("填邮箱自动带出用户名与显示名", async ({ page, app }) => {
+  test("添加账户：没有预设的服务商自动展开高级设置且不预填", async ({ page, app }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
-    await page.getByTestId("settings-toggle").click();
+    await pickProvider(page, "126 邮箱");
 
-    // 用 role=textbox 精确定位：「邮箱」这两个字也出现在服务商下拉的选项里
-    // （"163 邮箱"），getByLabel 会同时命中 select。
-    await page.getByRole("textbox", { name: "邮箱", exact: true }).fill("zhangsan@qq.com");
+    await expect(page.getByRole("button", { name: "高级设置" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    await expect(page.getByLabel("IMAP 服务器")).toHaveValue("");
+  });
+
+  test("添加账户：填邮箱自动带出用户名与显示名", async ({ page, app }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.openFolder();
+    await pickProvider(page, "QQ 邮箱");
+
+    await page.getByLabel("邮箱", { exact: true }).fill("zhangsan@qq.com");
+    await page.getByRole("button", { name: "高级设置" }).click();
     await expect(page.getByLabel("用户名")).toHaveValue("zhangsan@qq.com");
     await expect(page.getByLabel("显示名（可选）")).toHaveValue("zhangsan");
   });
 
-  test("邮箱与授权码一次填完，创建时就存入凭据", async ({ page, app }) => {
+  test("添加账户：邮箱与授权码一次填完，创建时就存入凭据", async ({ page, app }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
-    await page.getByTestId("settings-toggle").click();
+    await pickProvider(page, "163 邮箱");
 
-    // 邮箱 + 授权码放在同一屏，一填完就能建账户
-    await page.getByRole("textbox", { name: "邮箱", exact: true }).fill("worker@163.com");
-    await page.getByRole("textbox", { name: "授权码", exact: true }).fill("FAKE-AUTH-CODE-1234");
+    await page.getByLabel("邮箱", { exact: true }).fill("worker@163.com");
+    await page.getByLabel("授权码", { exact: true }).fill("FAKE-AUTH-CODE-1234");
+    await page.getByRole("button", { name: "添加账户", exact: true }).last().click();
 
-    const calls = await page.evaluate(async () => {
-      const daemon = (window as unknown as { __E2E_DAEMON__: { calls: { cmd: string; args: unknown }[] } }).__E2E_DAEMON__;
+    // 弹层关掉，且后端按顺序收到了「建账户 → 存凭据」。
+    await expect(page.getByRole("button", { name: "关闭添加账户" })).toHaveCount(0);
+    const calls = await page.evaluate(() => {
+      const daemon = (
+        window as unknown as { __E2E_DAEMON__: { calls: { cmd: string; args: unknown }[] } }
+      ).__E2E_DAEMON__;
       return daemon.calls.map((c) => c.cmd);
     });
-    expect(Array.isArray(calls)).toBe(true);
+    const created = calls.indexOf("create_account");
+    expect(created).toBeGreaterThanOrEqual(0);
+    expect(calls.indexOf("save_credential")).toBeGreaterThan(created);
   });
 });

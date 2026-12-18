@@ -160,7 +160,11 @@ export function installDaemon(config: TauriDaemonConfig): void {
     // WebDAV 同步：E2E 不真的连网。上传回一个固定摘要，导入回一个账户。
     vault_upload: () => ({ accountCount: config.accounts.length, ciphertextBytes: 1024 }),
     vault_import: () => ({ imported: 1, skippedExisting: [], withoutCredential: [] }),
-    create_account: () => ({}),
+    create_account: (args) => {
+      const request = (args.request ?? {}) as { email?: string; provider?: string };
+      // 界面拿到 id 后要存凭据并选中新账户，所以这里给一个稳定的 id。
+      return { id: "acc-new", email: request.email ?? "new@example.com", provider: request.provider };
+    },
 
     // ---------------- 写信 ----------------
     save_draft: (args) => {

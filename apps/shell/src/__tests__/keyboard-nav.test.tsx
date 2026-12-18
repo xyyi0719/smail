@@ -42,9 +42,6 @@ describe("键盘导航", () => {
   it("按 j 依次选中下一封，k 回到上一封", async () => {
     const { user, openFolder } = await renderApp(twoMessageBackend());
     await openFolder();
-    // 脚手架默认打开设置抽屉；单键导航在抽屉开着时让位（抽屉里有表单）。
-    await user.click(screen.getByRole("button", { name: "关闭设置" }));
-    await settle();
 
     // 初始没有选中：按 j 选中第一封（最新的，uid 倒序）。
     await user.keyboard("j");
@@ -64,19 +61,12 @@ describe("键盘导航", () => {
   it("焦点在输入框里时，单键导航必须失效", async () => {
     const { user, openFolder } = await renderApp(twoMessageBackend());
     await openFolder();
-    // 脚手架默认打开设置抽屉；导航在抽屉开着时让位，先关掉。
-    await user.click(screen.getByRole("button", { name: "关闭设置" }));
-    await settle();
     // 选中第一封作为「基线」。
     await user.keyboard("j");
     await settle();
     expect(screen.getAllByTestId("message-item")[0]).toHaveClass("message-item-active");
 
-    // 搜索框住在设置抽屉里。重新打开抽屉（点 ⚙），再点搜索框聚焦。
-    // （Ctrl+K 的聚焦行为已在下一个用例单独覆盖；这里它会被 Radix 的
-    // 焦点管理抢回去，用点击更稳。）
-    await user.click(screen.getByTestId("settings-toggle"));
-    await settle();
+    // 搜索框在列表头里：点进去之后按 s / j 是打字母，不是加星标 / 下一封。
     const search = screen.getByRole("searchbox");
     await user.click(search);
     await user.keyboard("sj");
@@ -84,20 +74,13 @@ describe("键盘导航", () => {
 
     // 字母真的进了输入框，而不是触发了「加星标」「下一封」。
     expect(search).toHaveValue("sj");
-
-    // 关掉抽屉再看主界面：选中没有变化，还在第一封。
-    await user.click(screen.getByRole("button", { name: "关闭设置" }));
-    await settle();
+    // 选中没有变化，还在第一封。
     expect(screen.getAllByTestId("message-item")[0]).toHaveClass("message-item-active");
   });
-
 
   it("Esc 先关写信浮层，再清空正文选择", async () => {
     const { user, openFolder } = await renderApp(twoMessageBackend());
     await openFolder();
-    // 脚手架默认打开设置抽屉；单键导航在抽屉开着时让位（抽屉里有表单）。
-    await user.click(screen.getByRole("button", { name: "关闭设置" }));
-    await settle();
 
     // 选中一封 + 打开写信。
     await user.keyboard("j");
@@ -122,12 +105,9 @@ describe("键盘导航", () => {
     ).toBe(false);
   });
 
-  it("Ctrl+K 打开设置抽屉并聚焦搜索框", async () => {
+  it("Ctrl+K 聚焦列表头的搜索框", async () => {
     const { user, openFolder } = await renderApp(twoMessageBackend());
     await openFolder();
-    // 脚手架默认打开设置抽屉；单键导航在抽屉开着时让位（抽屉里有表单）。
-    await user.click(screen.getByRole("button", { name: "关闭设置" }));
-    await settle();
 
     await user.keyboard("{Control>}k");
     await settle();

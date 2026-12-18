@@ -1,5 +1,3 @@
-import AccountForm from "./components/AccountForm";
-import AccountList from "./components/AccountList";
 import FolderNav from "./components/FolderNav";
 import MobileTabBar from "./components/MobileTabBar";
 import MobileSearch from "./components/MobileSearch";
@@ -10,7 +8,6 @@ import ComposePanel, { type ComposeSeed } from "./components/ComposePanel";
 import MessageList from "./components/MessageList";
 import MessageView from "./components/MessageView";
 import HeaderSearch, { type SearchHit } from "./components/HeaderSearch";
-import VaultSyncPanel from "./components/VaultSyncPanel";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -27,10 +24,14 @@ import { describeFlagIntent, isStarred, isUnread } from "./types";
 import { loadAttachmentLimits } from "./attachmentLimits";
 import "./tailwind.css";
 import { Skeleton } from "./components/ui/skeleton";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetBody } from "./components/ui/sheet";
+import SettingsModal from "./components/SettingsModal";
+import AddAccountModal from "./components/AddAccountModal";
 import "./tokens.css";
 import "./App.css";
 import "./mail.css";
+// 设置 / 添加账户的样式必须排在最后：它要与 App.css 里同名选择器（`.account-*`）
+// 抢优先级，靠后来者胜。
+import "./components/SettingsModal.css";
 
 /**
  * 账户相关的事件名。
@@ -67,6 +68,7 @@ function App() {
   // 设置区才看到邮件——日常收发时那半屏是纯粹的干扰，而且每次滚动都要
   // 重新布局整页。收起之后首屏就是「文件夹 + 列表 + 正文」三栏。
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [addAccountOpen, setAddAccountOpen] = useState(false);
   const narrow = useNarrow();
 
   // 手机端的「搜索页」与「邮箱/文件夹弹层」。
@@ -499,8 +501,12 @@ function App() {
         return;
       }
 
-      // `Ctrl/⌘+K`：聚焦搜索框。搜索框住在设置抽屉里，先开抽屉再聚焦——
-      // 抽屉是非模态的（UI_DESIGN §4.1），聚焦后主界面仍可用。
+      // 设置 / 添加账户是模态：主界面的快捷键全部让位。
+      if (settingsOpen || addAccountOpen) {
+        return;
+      }
+
+      // `Ctrl/⌘+K`：聚焦列表头的搜索框。
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         // 搜索框在列表头里（桌面）；手机端没有全局搜索框，不处理。
@@ -512,8 +518,9 @@ function App() {
         return;
       }
 
-      // 设置抽屉开着时，单键导航让位（抽屉里有自己的表单快捷键语义）。
-      if (settingsOpen) {
+      // 设置 / 添加账户是模态：开着时主界面的单键导航与 ⌘K 全部让位
+      // （模态里有自己的表单语义，Esc 归最上层的对话框）。
+      if (settingsOpen || addAccountOpen) {
         return;
       }
 
@@ -580,6 +587,7 @@ function App() {
     accountId,
     composeAccountId,
     settingsOpen,
+    addAccountOpen,
     handleToggleStar,
   ]);
 
@@ -599,31 +607,31 @@ function App() {
 
   return (
     <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
-      {/* 「账户与设置」是低频动作：入口在侧栏底部（手机在 dock 的「设置」），
-          面板本身挂在根部——抽屉非模态，开着的时候主界面照常能用。 */}
-      <Sheet modal={false} open={settingsOpen} onOpenChange={setSettingsOpen}>
-        <SheetContent>
-          <SheetHeader>
-            <SheetTitle className="text-lg font-semibold">账户与设置</SheetTitle>
-          </SheetHeader>
-          <SheetBody className="flex flex-col gap-6">
-            {/* `accounts` 在首帧是 `null`（还没拉回来）。这里只在拿到了之后才渲染管理卡。 */}
-            {accounts !== null && (
-              <AccountList
-                accounts={accounts}
-                onSelect={(account) => setAccountId(account.id)}
-                onDelete={handleDelete}
-                onSynced={handleSynced}
-                onError={handleError}
-                onNotice={handleNotice}
-                onChanged={refresh}
-              />
-            )}
-            <AccountForm onCreated={refresh} />
-            <VaultSyncPanel onImported={refresh} />
-          </SheetBody>
-        </SheetContent>
-      </Sheet>
+      {/* 设置（居中模态）与「添加账户」弹层都挂在根部：入口在侧栏底部 /
+          手机 dock 的「设置」，面板本身不依赖入口在哪。 */}
+      <SettingsModal
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        accounts={accounts ?? []}
+        accountId={accountId}
+        onSelectAccount={(account) => setAccountId(account.id)}
+        onDeleteAccount={(id) => void handleDelete(id)}
+        onSynced={handleSynced}
+        onError={handleError}
+        onNotice={handleNotice}
+        onChanged={refresh}
+        onAddAccount={() => setAddAccountOpen(true)}
+      />
+
+      <AddAccountModal
+        open={addAccountOpen}
+        onOpenChange={setAddAccountOpen}
+        onCreated={(account) => {
+          void refresh();
+          if (account?.id) setAccountId(account.id);
+        }}
+        onError={handleError}
+      />
 
       {/* ---- 手机（≤760px）顶部：大标题 + 未读徽章 + 搜索钮 + 筛选行 ---- */}
       {narrow && !mobileSearchOpen && message === null && (
