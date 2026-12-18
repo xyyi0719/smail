@@ -21,10 +21,8 @@ export function backendWithAccount() {
   });
 }
 
-/** 选中账户 → 打开写信面板。 */
+/** 打开写信面板（账户由 App 自动选中，不用先点）。 */
 export async function openCompose(user: AppHarness["user"]): Promise<void> {
-  await user.click(screen.getByRole("button", { name: ACCOUNT_EMAIL }));
-  await settle();
   await user.click(screen.getByRole("button", { name: "写邮件" }));
   await settle();
 }

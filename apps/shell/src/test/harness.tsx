@@ -47,8 +47,10 @@ export async function settle(): Promise<void> {
 export interface AppHarness {
   backend: Backend;
   user: ReturnType<typeof userEvent.setup>;
-  /** 选中账户 → 选中文件夹；返回时邮件列表已经加载完。 */
+  /** 选中文件夹（账户由 App 自动选中）；返回时邮件列表已经加载完。 */
   openFolder(name?: string): Promise<void>;
+  /** 打开设置模态（账户 / 备份 / 关于）。 */
+  openSettings(): Promise<void>;
   /**
    * 点一下，并把随之而来的异步更新等到落定。
    *
@@ -68,17 +70,15 @@ export async function renderApp(backend: Backend): Promise<AppHarness> {
   render(<App />);
   await settle();
 
-  // **打开设置抽屉**：账户管理卡（授权码、DKIM、搜索）现在住在抽屉里
-  // （UI_DESIGN §6.2），抽屉关闭时不挂载。集成测试要操作它们，
-  // 所以脚手架统一先打开——一个入口改，61 条测试不用各改各的。
-  // 抽屉是**非模态**的（不遮罩、不隔离外部），文件夹等主界面元素
-  // 仍然可以正常查询和点击。
-  await user.click(screen.getByTestId("settings-toggle"));
-  await settle();
-
-  const openFolder = async (name = "收件箱"): Promise<void> => {
-    await user.click(screen.getByRole("button", { name: ACCOUNT_EMAIL }));
+  // **设置是模态**（Radix Dialog）：开着时主界面被标成 aria-hidden、指针也被锁住，
+  // 所以脚手架**不再默认打开**——要操作设置的用例自己调 `openSettings()`。
+  const openSettings = async (): Promise<void> => {
+    await user.click(screen.getByTestId("settings-toggle"));
     await settle();
+  };
+
+  // 账户由 App 自动选中（打开应用就该看到邮件），这里只点文件夹。
+  const openFolder = async (name = "收件箱"): Promise<void> => {
     await user.click(screen.getByRole("button", { name: new RegExp(name) }));
     await settle();
   };
@@ -89,5 +89,5 @@ export async function renderApp(backend: Backend): Promise<AppHarness> {
     await settle();
   };
 
-  return { backend, user, openFolder, click };
+  return { backend, user, openFolder, openSettings, click };
 }

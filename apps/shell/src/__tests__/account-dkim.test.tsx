@@ -40,7 +40,8 @@ function backendWithAccount() {
 describe("DKIM 配置面板", () => {
   it("未配置时显示「未配置」，输入框里没有私钥", async () => {
     const backend = backendWithAccount();
-    await renderApp(backend);
+    const { openSettings } = await renderApp(backend);
+    await openSettings();
 
     const status = await screen.findByTestId("dkim-status");
     expect(status).toHaveTextContent("DKIM：未配置");
@@ -54,7 +55,8 @@ describe("DKIM 配置面板", () => {
 
   it("保存后显示「已配置 selector@domain」，私钥立刻清空且不出现在页面里", async () => {
     const backend = backendWithAccount();
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "Example.COM");
@@ -93,7 +95,8 @@ describe("DKIM 配置面板", () => {
 
   it("已配置时只换选择器可以留空私钥", async () => {
     const backend = backendWithAccount();
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "example.com");
@@ -120,7 +123,8 @@ describe("DKIM 配置面板", () => {
 
   it("清除后回到「未配置」，并调用 clear_dkim_config", async () => {
     const backend = backendWithAccount();
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "example.com");
@@ -140,7 +144,8 @@ describe("DKIM 配置面板", () => {
   it("保存失败时把原因说出来", async () => {
     const backend = backendWithAccount();
     backend.dkimSaveError = new Error("私钥太短：只接受 2048 位以上的 RSA 私钥");
-    const { user } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "example.com");

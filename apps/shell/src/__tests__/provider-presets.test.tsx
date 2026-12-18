@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import AccountForm from "../components/AccountForm";
+import AddAccountModal from "../components/AddAccountModal";
 import { PROVIDER_PRESETS } from "../types";
 
 /**
- * 服务商预设的预填行为。
+ * 服务商预设的预填行为（添加账户的两步弹层：先选服务商，再填表单）。
  *
  * ## 为什么这组测试重要
  *
@@ -14,7 +14,33 @@ import { PROVIDER_PRESETS } from "../types";
  * 「界面上填的和实际连的不一样」——最难查的一类 bug。这里逐家比对。
  */
 
-/** 从界面上读当前的表单值。 */
+function renderModal() {
+  const user = userEvent.setup();
+  render(
+    <AddAccountModal open onOpenChange={() => {}} onCreated={() => {}} onError={() => {}} />,
+  );
+  return user;
+}
+
+/** 在画廊里点某个服务商（无障碍名就是服务商名）。 */
+async function pick(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(screen.getByRole("button", { name: label }));
+}
+
+/** 回到画廊。 */
+async function back(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "返回" }));
+}
+
+/** 展开「高级设置」（有预设的服务商默认收起）。 */
+async function expand(user: ReturnType<typeof userEvent.setup>) {
+  const toggle = screen.getByRole("button", { name: "高级设置" });
+  if (toggle.getAttribute("aria-expanded") !== "true") {
+    await user.click(toggle);
+  }
+}
+
+/** 从界面上读当前的服务器表单值。 */
 function readForm() {
   const value = (label: RegExp) =>
     (screen.getByLabelText(label) as HTMLInputElement | HTMLSelectElement).value;
@@ -28,11 +54,10 @@ function readForm() {
 
 describe("服务商预设", () => {
   it("选服务商后自动填上实测过的服务器参数", async () => {
-    const user = userEvent.setup();
-    render(<AccountForm />);
+    const user = renderModal();
 
-    // 默认是 163，切到 QQ 再切回来，验证参数跟着走。
-    await user.selectOptions(screen.getByLabelText(/服务商/), "tencent");
+    await pick(user, "QQ 邮箱");
+    await expand(user);
     expect(readForm()).toEqual({
       imapHost: "imap.qq.com",
       imapPort: "993",
@@ -40,7 +65,9 @@ describe("服务商预设", () => {
       smtpPort: "465",
     });
 
-    await user.selectOptions(screen.getByLabelText(/服务商/), "netease_163");
+    await back(user);
+    await pick(user, "163 邮箱");
+    await expand(user);
     expect(readForm()).toEqual({
       imapHost: "imap.163.com",
       imapPort: "993",
@@ -72,34 +99,38 @@ describe("服务商预设", () => {
     });
   });
 
-  it("没实测过的服务商不预填，也不清空用户已填的内容", async () => {
-    const user = userEvent.setup();
-    render(<AccountForm />);
+  it("有预设的服务商：服务器参数默认收起，展开后是预设值", async () => {
+    const user = renderModal();
 
-    // 先切到 163 拿到一组值。
-    await user.selectOptions(screen.getByLabelText(/服务商/), "netease_163");
-    // 再切到「126」——它没有实测预设。
-    await user.selectOptions(screen.getByLabelText(/服务商/), "netease_126");
+    await pick(user, "163 邮箱");
+    // 大部分人只需要「邮箱 + 授权码」——服务器参数不该一上来就占满表单。
+    expect(screen.queryByLabelText(/IMAP 服务器/)).toBeNull();
 
-    // 值保持在上一个预设，没有被清空（用户可能只是改了标签）。
+    await expand(user);
     expect(readForm().imapHost).toBe("imap.163.com");
+  });
+
+  it("没实测过的服务商：不预填，并自动展开高级设置", async () => {
+    const user = renderModal();
+
+    await pick(user, "126 邮箱");
+    // 没有预设 ⇒ 必须手填 ⇒ 高级设置直接展开。
+    expect(screen.getByRole("button", { name: "高级设置" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(readForm().imapHost).toBe("");
     // 而且 126 确实不在预设表里。
     expect(PROVIDER_PRESETS.netease_126).toBeUndefined();
   });
 
-  it("用户手改过的字段不会被切换服务商覆盖", async () => {
-    const user = userEvent.setup();
-    render(<AccountForm />);
+  it("填邮箱自动带出用户名与显示名", async () => {
+    const user = renderModal();
 
-    // 用户手工把 IMAP 端口改成 143。
-    const port = screen.getByLabelText(/IMAP 端口/);
-    await user.clear(port);
-    await user.type(port, "143");
-
-    // 切到 QQ：端口不该被抢回 993。
-    await user.selectOptions(screen.getByLabelText(/服务商/), "tencent");
-    expect(readForm().imapPort).toBe("143");
-    // 但没动过的 host 应该被填上。
-    expect(readForm().imapHost).toBe("imap.qq.com");
+    await pick(user, "QQ 邮箱");
+    await user.type(screen.getByLabelText("邮箱"), "zhangsan@qq.com");
+    await expand(user);
+    expect(screen.getByLabelText(/用户名/)).toHaveValue("zhangsan@qq.com");
+    expect(screen.getByLabelText(/显示名/)).toHaveValue("zhangsan");
   });
 });

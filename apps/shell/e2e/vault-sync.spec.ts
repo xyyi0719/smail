@@ -10,6 +10,7 @@ test.describe("账户同步面板", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
     await page.getByTestId("settings-toggle").click();
+    await page.getByRole("button", { name: "备份与迁移" }).click();
 
     const panel = page.getByTestId("vault-sync-panel");
     await expect(panel).toBeVisible();
@@ -22,6 +23,7 @@ test.describe("账户同步面板", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
     await page.getByTestId("settings-toggle").click();
+    await page.getByRole("button", { name: "备份与迁移" }).click();
     const panel = page.getByTestId("vault-sync-panel");
 
     await panel.getByLabel("坚果云账号（邮箱）").fill("me@example.com");
@@ -39,6 +41,7 @@ test.describe("账户同步面板", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
     await page.getByTestId("settings-toggle").click();
+    await page.getByRole("button", { name: "备份与迁移" }).click();
     const panel = page.getByTestId("vault-sync-panel");
 
     await panel.getByLabel("坚果云账号（邮箱）").fill("me@example.com");
