@@ -1,0 +1,84 @@
+import { Check } from "lucide-react";
+import type { Account, Folder } from "../types";
+
+interface Props {
+  accounts: Account[];
+  folders: Folder[];
+  accountId: string | null;
+  folderId: string | null;
+  onSelectAccount: (account: Account) => void;
+  onSelectFolder: (folder: Folder) => void;
+  onClose: () => void;
+}
+
+/**
+ * 移动端「全部邮箱 ▾」的底部弹层：切账户 / 切文件夹。
+ *
+ * 移动端没有桌面侧栏（文件夹导航）也没有账户切换器——原来这些都挤在
+ * 底部标签栏里，全新设计把标签栏换成了「首页 / 设置」的悬浮 dock，
+ * 这两个入口就收进这个弹层。
+ */
+export default function MobileMailboxSheet({
+  accounts,
+  folders,
+  accountId,
+  folderId,
+  onSelectAccount,
+  onSelectFolder,
+  onClose,
+}: Props) {
+  return (
+    <div
+      className="mob-sheet-backdrop"
+      data-testid="mailbox-sheet"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="mob-sheet"
+        role="dialog"
+        aria-label="邮箱与文件夹"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="mob-sheet-handle" aria-hidden="true" />
+        <h2 className="mob-sheet-title">邮箱与文件夹</h2>
+
+        {accounts.length > 1 && (
+          <section className="mob-sheet-section">
+            <p className="mob-sheet-label">邮箱</p>
+            {accounts.map((account) => (
+              <button
+                key={account.id}
+                type="button"
+                className={
+                  account.id === accountId ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"
+                }
+                onClick={() => onSelectAccount(account)}
+              >
+                <span className="mob-sheet-item-text">{account.email}</span>
+                {account.id === accountId && <Check size={16} aria-hidden="true" />}
+              </button>
+            ))}
+          </section>
+        )}
+
+        <section className="mob-sheet-section">
+          <p className="mob-sheet-label">文件夹</p>
+          {folders.map((folder) => (
+            <button
+              key={folder.id}
+              type="button"
+              className={
+                folder.id === folderId ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"
+              }
+              onClick={() => onSelectFolder(folder)}
+            >
+              <span className="mob-sheet-item-text">{folder.name}</span>
+              {folder.id === folderId && <Check size={16} aria-hidden="true" />}
+            </button>
+          ))}
+        </section>
+      </div>
+    </div>
+  );
+}

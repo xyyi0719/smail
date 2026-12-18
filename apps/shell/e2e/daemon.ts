@@ -92,7 +92,50 @@ export function installDaemon(config: TauriDaemonConfig): void {
     list_folders: () => config.folders,
     // 每次都返回新的对象：后端返回新快照，前端才会真的重渲染。
     list_messages: () => config.messages.map((one) => ({ ...one })),
-    search_messages: () => [],
+    // 本地搜索：按查询词做大小写不敏感的子串匹配（多个词是 AND），
+    // 命中词用 `**` 包住——前端靠这个高亮。真后端走 SQLite FTS5，
+    // 这里只是让「搜到了 → 点开」这条路径能被测到。
+    search_messages: (args) => {
+      const raw = String(args.query ?? "").trim();
+      if (raw === "") {
+        return [];
+      }
+      const terms = raw.toLowerCase().split(/\s+/);
+      const limit = Number(args.limit ?? 50);
+      return config.messages
+        .filter((one) => {
+          const from = Array.isArray(one.from)
+            ? (one.from as Array<{ name?: string | null; email?: string }>)
+                .map((address) => `${address.name ?? ""} ${address.email ?? ""}`)
+                .join(" ")
+            : "";
+          const haystack = `${String(one.subject ?? "")} ${String(one.snippet ?? "")} ${from}`.toLowerCase();
+          return terms.every((term) => haystack.includes(term));
+        })
+        .slice(0, limit)
+        .map((one) => {
+          const from = Array.isArray(one.from)
+            ? (one.from as Array<{ name?: string | null; email?: string }>)[0]
+            : undefined;
+          const snippet = String(one.snippet ?? "");
+          const first = terms[0] ?? "";
+          const at = first === "" ? -1 : snippet.toLowerCase().indexOf(first);
+          const marked =
+            at >= 0
+              ? `${snippet.slice(0, at)}**${snippet.slice(at, at + first.length)}**${snippet.slice(at + first.length)}`
+              : snippet;
+          return {
+            messageId: one.messageId ?? one.id,
+            accountId: one.accountId,
+            folderId: one.folderId,
+            uid: one.uid,
+            subject: String(one.subject ?? ""),
+            from: from ? `${from.name ?? ""} ${from.email ?? ""}`.trim() : "",
+            dateSent: one.dateSent ?? null,
+            snippet: marked,
+          };
+        });
+    },
     open_message: () => config.body,
     set_message_flag: (args) => {
       const uid = Number(args.uid);

@@ -33,6 +33,20 @@ export function formatDetailTime(ms: number | null): string {
 }
 
 /**
+ * 移动端详情页的时间格式：`2026年12月1日 星期二 18:08`。
+ * 参考设计的详情页用的是中文完整日期 + 星期。
+ */
+export function formatChineseDetailTime(ms: number | null): string {
+  if (ms === null) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  const week = "日一二三四五六"[d.getDay()];
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${week} ${pad(
+    d.getHours(),
+  )}:${pad(d.getMinutes())}`;
+}
+
+/**
  * 把 epoch 毫秒格式化成列表用的短时间。
  *
  * @param ms epoch 毫秒；`null` 返回空串（调用方据此不渲染时间占位）。

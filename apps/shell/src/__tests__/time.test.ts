@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDetailTime, formatRowTime, pickTime } from "../time";
+import { formatChineseDetailTime, formatDetailTime, formatRowTime, pickTime } from "../time";
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) =>
   new Date(y, m - 1, d, h, min).getTime();
@@ -40,6 +40,19 @@ describe("formatDetailTime", () => {
   it("缺失或非法给空串", () => {
     expect(formatDetailTime(null)).toBe("");
     expect(formatDetailTime(Number.NaN)).toBe("");
+  });
+});
+
+describe("formatChineseDetailTime", () => {
+  it("给中文完整日期与星期", () => {
+    // 2026-12-01 是星期二
+    expect(formatChineseDetailTime(new Date(2026, 11, 1, 18, 8).getTime())).toBe(
+      "2026年12月1日 星期二 18:08",
+    );
+  });
+
+  it("缺失给空串", () => {
+    expect(formatChineseDetailTime(null)).toBe("");
   });
 });
 

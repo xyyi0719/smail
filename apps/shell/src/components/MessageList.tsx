@@ -3,6 +3,7 @@ import { Paperclip, Star } from "lucide-react";
 import { formatRowTime, pickTime } from "../time";
 import VirtualList, { ROW_HEIGHT } from "./VirtualList";
 import { useNarrow } from "../useNarrow";
+import { avatarHue, avatarInitial } from "../avatar";
 import type { Message } from "../types";
 import { isStarred, isUnread, shortName } from "../types";
 
@@ -21,22 +22,12 @@ interface Props {
    * 「加星 / 取消星」互相抵消，所以请求没回来之前按钮是禁用的。
    */
   onToggleStar: (message: Message) => void | Promise<void>;
+  /** 当前账户的邮箱地址（移动端每行右侧的「账号」小字，屏幕宽才有）。 */
+  accountEmail?: string | null;
 }
 
-/** 移动端卡片行高：两行文字（名字/时间、主题）+ 内边距。与 `mail.css` 一致。 */
-const MOBILE_ROW_HEIGHT = 68;
-
-/**
- * 发件人头像的色相档位（1–8）：按地址哈希，同一发件人永远同色。
- * 色板见 tokens.css 的 `--avatar-N`（固定明度+彩度，只转色相）。
- */
-function avatarHue(address: string): number {
-  let hash = 0;
-  for (let i = 0; i < address.length; i += 1) {
-    hash = (hash * 31 + address.charCodeAt(i)) >>> 0;
-  }
-  return (hash % 8) + 1;
-}
+/** 移动端列表行高：三行文字（名字/主题/摘要）+ 内边距。与 `mail.css` 的 86px 一致。 */
+const MOBILE_ROW_HEIGHT = 86;
 
 /**
  * 邮件列表（Gmail 式单行；移动端是三行卡片）。
@@ -47,7 +38,13 @@ function avatarHue(address: string): number {
  * 发件人、主题、时间在同一行才能一眼比完。卡片式把每封邮件撑成两块，
  * 一屏少看一半，也更难横向对比。
  */
-function MessageList({ ordered, selectedUid, onSelect, onToggleStar }: Props) {
+function MessageList({
+  ordered,
+  selectedUid,
+  onSelect,
+  onToggleStar,
+  accountEmail = null,
+}: Props) {
   // 正在提交星标意图的那封邮件（uid）；同一时刻只允许一个。
   const [pendingUid, setPendingUid] = useState<number | null>(null);
   // 移动端是三行卡片（发件人/主题/摘要），行高与桌面单行不同；
@@ -78,7 +75,12 @@ function MessageList({ ordered, selectedUid, onSelect, onToggleStar }: Props) {
     const senderName = sender ? shortName(sender) : "（未知发件人）";
     const rowTime = formatRowTime(pickTime(message.dateSent, message.internalDate));
     return (
-      <div className="message-row" data-unread={unread ? "true" : undefined}>
+      <div
+        className={
+          message.uid === selectedUid ? "message-row message-row-active" : "message-row"
+        }
+        data-unread={unread ? "true" : undefined}
+      >
         <button
           type="button"
           className={
@@ -89,7 +91,7 @@ function MessageList({ ordered, selectedUid, onSelect, onToggleStar }: Props) {
         >
           {/* 发件人头像：按地址哈希取固定色相——同一发件人永远同色，扫一眼认人 */}
           <span className="row-avatar" aria-hidden="true" data-hue={avatarHue(sender?.email ?? "")}>
-            {(sender?.name ?? sender?.email ?? "?").trim().charAt(0).toUpperCase() || "?"}
+            {avatarInitial(sender?.name ?? sender?.email ?? "?")}
           </span>
           {/* **名字与主题分列**（QQ 邮件桌面版的做法）：视线竖着扫名字列、
               横着扫主题列，比混排一行更容易对上同一封。 */}
@@ -97,24 +99,34 @@ function MessageList({ ordered, selectedUid, onSelect, onToggleStar }: Props) {
           <span className={unread ? "row-subject row-unread" : "row-subject"}>
             {message.subject || "（无主题）"}
           </span>
+          {message.snippet && <span className="row-snippet">{message.snippet}</span>}
+          {accountEmail && <span className="row-account">{accountEmail}</span>}
           {message.hasAttachment && (
             <Paperclip size={13} strokeWidth={2} className="row-clip" aria-label="有附件" />
           )}
+        </button>
+        {/*
+          时间与星标放在主按钮**外面**：按钮里不能再套按钮（无效 HTML）。
+          星标紧贴时间左侧（参考图的排法）；点这一小块等同于点这一行，
+          点星标只切星标（`stopPropagation`）。
+        */}
+        <div className="row-side" onClick={() => onSelect(message)}>
+          <button
+            type="button"
+            className={starred ? "row-star row-star-on" : "row-star"}
+            onClick={(event) => {
+              event.stopPropagation();
+              void toggleStar(message);
+            }}
+            disabled={pendingUid === message.uid}
+            aria-pressed={starred}
+            aria-label={starred ? "取消星标" : "加星标"}
+            title={starred ? "取消星标" : "加星标"}
+          >
+            <Star size={15} strokeWidth={1.9} aria-hidden="true" fill={starred ? "currentColor" : "none"} />
+          </button>
           <span className="row-date">{rowTime}</span>
-        </button>
-        <button
-          type="button"
-          className={
-            starred ? "row-star row-star-on" : "row-star"
-          }
-          onClick={() => void toggleStar(message)}
-          disabled={pendingUid === message.uid}
-          aria-pressed={starred}
-          aria-label={starred ? "取消星标" : "加星标"}
-          title={starred ? "取消星标" : "加星标"}
-        >
-          <Star size={15} strokeWidth={1.9} aria-hidden="true" fill={starred ? "currentColor" : "none"} />
-        </button>
+        </div>
       </div>
     );
   };

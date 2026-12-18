@@ -1,56 +1,40 @@
-import { Inbox, Star, Send, FileText, Archive, Trash2, Folder as FolderIcon, PenLine } from "lucide-react";
-import type { Folder } from "../types";
+import { Mail, Settings, SquarePen } from "lucide-react";
 
 /**
- * 移动端的底部导航 + 写邮件悬浮按钮（Gmail 手机端的布局）。
+ * 移动端底部悬浮 dock（首页 / 设置）+ 右下角圆形写邮件按钮。
  *
- * ## 为什么移动端要单独一套
+ * 参考设计（2026-12-18）：底部是一个居中的玻璃胶囊，里面只有「首页」「设置」
+ * 两项；写邮件是右下角的圆形按钮（SquarePen）。
  *
- * 桌面端把文件夹放在左侧栏（232px 宽、纵向列表）。手机上没有横向空间放侧栏，
- * 而**文件夹切换是必须能做的**——所以改成底部标签栏：拇指够得到、一眼看得到。
- *
- * ## 为什么写邮件是右下角悬浮按钮
- *
- * Gmail 手机端就是这么放的：它是最高频的动作，但不该占掉一整行的导航位。
- * 放在右下角，握着手机时右手拇指正好落在那里。
+ * 文件夹导航与账户切换不在 dock 里——它们在标题下的「全部邮箱 ▾」弹层里。
  */
 export default function MobileTabBar({
-  folders,
-  selectedId,
-  onSelect,
+  onHome,
+  onSettings,
   onCompose,
   composeDisabled,
 }: {
-  folders: Folder[];
-  selectedId: string | null;
-  onSelect: (folder: Folder) => void;
+  onHome: () => void;
+  onSettings: () => void;
   onCompose: () => void;
   composeDisabled: boolean;
 }) {
   return (
     <>
-      <nav className="tabbar" aria-label="文件夹">
-        {folders.length === 0 && (
-          // 没有文件夹（账户刚建好、还没同步成功过）时给一句提示，
-          // 别让标签栏看起来像一条坏掉的空白。
-          <span className="tabbar-empty">同步后，文件夹会显示在这里</span>
-        )}
-        {folders.map((folder) => {
-          const Icon = iconFor(folder);
-          const active = folder.id === selectedId;
-          return (
-            <button
-              key={folder.id}
-              type="button"
-              className={active ? "tabbar-item tabbar-item-active" : "tabbar-item"}
-              onClick={() => onSelect(folder)}
-              aria-current={active ? "page" : undefined}
-            >
-              <Icon size={20} strokeWidth={active ? 2.2 : 1.8} aria-hidden="true" />
-              <span className="tabbar-label">{folder.name}</span>
-            </button>
-          );
-        })}
+      <nav className="tabbar" aria-label="主导航">
+        <button
+          type="button"
+          className="tabbar-item tabbar-item-active"
+          aria-current="page"
+          onClick={onHome}
+        >
+          <Mail size={22} strokeWidth={1.9} aria-hidden="true" />
+          <span className="tabbar-label">首页</span>
+        </button>
+        <button type="button" className="tabbar-item" onClick={onSettings}>
+          <Settings size={22} strokeWidth={1.9} aria-hidden="true" />
+          <span className="tabbar-label">设置</span>
+        </button>
       </nav>
 
       <button
@@ -61,21 +45,8 @@ export default function MobileTabBar({
         aria-label="写邮件"
         title={composeDisabled ? "先添加一个账户" : "写邮件"}
       >
-        <PenLine size={20} strokeWidth={2} />
-        <span>写邮件</span>
+        <SquarePen size={20} strokeWidth={1.9} />
       </button>
     </>
   );
-}
-
-/** 与桌面侧栏同一套图标规则（认得出的用专用图标，自建文件夹统一用通用图标）。 */
-function iconFor(folder: Folder) {
-  const name = folder.name.toLowerCase();
-  if (name.includes("收件") || name === "inbox") return Inbox;
-  if (name.includes("星")) return Star;
-  if (name.includes("已发送") || name.includes("sent")) return Send;
-  if (name.includes("草稿") || name.includes("draft")) return FileText;
-  if (name.includes("归档") || name.includes("archive")) return Archive;
-  if (name.includes("垃圾") || name.includes("trash") || name.includes("删除")) return Trash2;
-  return FolderIcon;
 }
