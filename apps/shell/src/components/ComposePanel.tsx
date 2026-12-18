@@ -15,6 +15,14 @@ import type {
 } from "../types";
 import * as ATTACHMENT_LIMITS from "../attachmentLimits";
 
+/** 回复/转发时的预填字段。 */
+export interface ComposeSeed {
+  to?: string;
+  cc?: string;
+  subject?: string;
+  bodyText?: string;
+}
+
 interface Props {
   /** 用哪个账户发信（写进草稿的 accountId）。 */
   accountId: string;
@@ -22,6 +30,8 @@ interface Props {
   accountEmail: string;
   /** 请求关闭面板（父组件负责卸载）。 */
   onClose: () => void;
+  /** 回复/转发时预填；空白新邮件传 null。 */
+  seed?: ComposeSeed | null;
 }
 
 /** 面板里维护的表单内容。 */
@@ -388,8 +398,11 @@ function withdrawConfirm(entryId: string): PendingConfirm {
  * 那是「不知道有没有发出去」，自动重发会让用户收到两封信，
  * 所以它只能由用户**明确选择**「再发一次」或「撤回来改」，且都要二次确认。
  */
-function ComposePanel({ accountId, accountEmail, onClose }: Props) {
-  const [form, setForm] = useState<ComposeForm>(EMPTY_FORM);
+function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) {
+  const [form, setForm] = useState<ComposeForm>(() => ({
+    ...EMPTY_FORM,
+    ...(seed ?? {}),
+  }));
   /** 正文编辑模式（纯文本 / 富文本）。 */
   const [mode, setMode] = useState<EditorMode>("plain");
   /** 密送栏默认收起来（它平时不该被看见）。 */

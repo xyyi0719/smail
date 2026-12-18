@@ -2,10 +2,12 @@ import AccountForm from "./components/AccountForm";
 import AccountList from "./components/AccountList";
 import FolderNav from "./components/FolderNav";
 import MobileTabBar from "./components/MobileTabBar";
+import MobileSearch from "./components/MobileSearch";
+import MobileMailboxSheet from "./components/MobileMailboxSheet";
 import { useNarrow } from "./useNarrow";
 import AccountSwitcher from "./components/AccountSwitcher";
-import { Settings, Mail, RefreshCw, Columns2, Columns3 } from "lucide-react";
-import ComposePanel from "./components/ComposePanel";
+import { Settings, Mail, RefreshCw, Columns2, Columns3, Search, ChevronDown, SlidersHorizontal } from "lucide-react";
+import ComposePanel, { type ComposeSeed } from "./components/ComposePanel";
 import MessageList from "./components/MessageList";
 import MessageView from "./components/MessageView";
 import HeaderSearch, { type SearchHit } from "./components/HeaderSearch";
@@ -70,6 +72,12 @@ function App() {
   const focusSearchOnOpen = useRef(false);
   const narrow = useNarrow();
 
+  // 手机端的「搜索页」与「邮箱/文件夹弹层」。
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [mailboxSheetOpen, setMailboxSheetOpen] = useState(false);
+  // 「筛选」：只看未读（再点一下取消）。
+  const [unreadOnly, setUnreadOnly] = useState(false);
+
   // **两栏 / 三栏布局**（仅桌面有意义）：三栏 = 列表与正文并排；
   // 两栏 = 列表占满，点开邮件整页显示正文（同移动端）。
   // 存 localStorage：这是界面偏好，不是账户数据，不值得进数据库。
@@ -115,12 +123,23 @@ function App() {
   // 写信面板：存的是**打开面板时**那个账户的 id——
   // 用户中途换账户的话，面板里的收件人还是按开面板时的身份准备的。
   const [composeAccountId, setComposeAccountId] = useState<string | null>(null);
+  // 写信面板的预填（回复/转发时用）：null = 空白的新邮件。
+  const [composeSeed, setComposeSeed] = useState<ComposeSeed | null>(null);
 
   // 待打开的搜索命中。
   //
   // 搜索结果点开后要“先切账户 → 再切文件夹 → 再等邮件列表加载完 → 才能打开邮件”，
   // 中间隔着两次异步加载，所以先把目标记在这儿，等列表到了再兑现。
   const [pendingOpen, setPendingOpen] = useState<SearchHit | null>(null);
+
+  /** 当前账户的邮箱（手机列表每行右侧的「账号」小字 / 详情页「账号」徽章）。 */
+  const accountEmail = useMemo(
+    () => accounts?.find((account) => account.id === accountId)?.email ?? null,
+    [accounts, accountId],
+  );
+
+  /** 当前列表里未读的封数（手机头部「未读 N」徽章）。 */
+  const unreadCount = useMemo(() => messages.filter((item) => isUnread(item)).length, [messages]);
 
   const refresh = useCallback(async () => {
     try {
@@ -383,6 +402,43 @@ function App() {
     [handleSetFlag],
   );
 
+  /** 手机详情页底部动作条：回复 / 回复全部 / 转发（只预填收件人、主题）。 */
+  const handleReply = useCallback(
+    (kind: "reply" | "reply_all" | "forward") => {
+      if (!message || !accountId) return;
+      const sender = message.from[0] ?? null;
+      const subject = message.subject ?? "";
+      const withPrefix = (prefix: string) =>
+        subject.toLowerCase().startsWith(prefix.toLowerCase()) ? subject : `${prefix}${subject}`;
+      const own = (accountEmail ?? "").toLowerCase();
+      let seed: ComposeSeed;
+      if (kind === "forward") {
+        seed = { subject: withPrefix("Fwd: ") };
+      } else if (kind === "reply_all") {
+        const to = [...new Set([sender?.email ?? "", ...message.to.map((a) => a.email)])].filter(
+          (email) => email && email.toLowerCase() !== own,
+        );
+        seed = {
+          to: to.join(", "),
+          cc: message.cc.map((a) => a.email).join(", "),
+          subject: withPrefix("Re: "),
+        };
+      } else {
+        seed = { to: sender?.email ?? "", subject: withPrefix("Re: ") };
+      }
+      setComposeSeed(seed);
+      setComposeAccountId(accountId);
+    },
+    [message, accountId, accountEmail],
+  );
+
+  /** 打开空白写信面板（清掉回复预填）。 */
+  const openCompose = useCallback(() => {
+    if (!accountId) return;
+    setComposeSeed(null);
+    setComposeAccountId(accountId);
+  }, [accountId]);
+
   // =========================================================================
   // 键盘导航（UI_DESIGN §2.3）
   //
@@ -396,9 +452,13 @@ function App() {
   // （以前两边各排一遍——同样的 O(n log n) 做两次，注释还写着"共享"。）
   // =========================================================================
   const ordered = useMemo(
-    () => [...messages].sort((a, b) => b.uid - a.uid),
-    [messages],
+    () =>
+      [...messages]
+        .filter((item) => !unreadOnly || isUnread(item))
+        .sort((a, b) => b.uid - a.uid),
+    [messages, unreadOnly],
   );
+
 
   // 把列表里第 index 行滚进视野。
   //
@@ -479,6 +539,7 @@ function App() {
           // 写新邮件：需要先有账户。
           if (accountId !== null) {
             event.preventDefault();
+            setComposeSeed(null);
             setComposeAccountId(accountId);
           }
           return;
@@ -524,7 +585,7 @@ function App() {
   );
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
       <header className="topbar">
         <div className="topbar-brand">
           <span className="topbar-mark" aria-hidden="true">
@@ -596,6 +657,73 @@ function App() {
         </div>
       </header>
 
+      {/* ---- 手机（≤760px）顶部：大标题 + 未读徽章 + 搜索钮 + 筛选行 ---- */}
+      {narrow && !mobileSearchOpen && message === null && (
+        <div className="mob-head">
+          <div className="mob-head-top">
+            <h1 className="mob-title">邮件</h1>
+            {unreadCount > 0 && <span className="mob-unread-badge">未读 {unreadCount}</span>}
+            <button
+              type="button"
+              className="mob-round-btn"
+              aria-label="搜索邮件"
+              onClick={() => setMobileSearchOpen(true)}
+            >
+              <Search size={20} strokeWidth={2} />
+            </button>
+          </div>
+          <div className="mob-filterbar">
+            <button
+              type="button"
+              className="mob-mailbox"
+              aria-label="切换邮箱与文件夹"
+              onClick={() => setMailboxSheetOpen(true)}
+            >
+              {folderName ?? "全部邮箱"}
+              <ChevronDown size={14} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={unreadOnly ? "mob-filter mob-filter-on" : "mob-filter"}
+              aria-pressed={unreadOnly}
+              onClick={() => setUnreadOnly((value) => !value)}
+            >
+              <SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" />
+              筛选
+            </button>
+          </div>
+        </div>
+      )}
+
+      {narrow && mobileSearchOpen && (
+        <MobileSearch
+          onOpen={(hit) => {
+            setMobileSearchOpen(false);
+            handleOpenHit(hit);
+          }}
+          onClose={() => setMobileSearchOpen(false)}
+          onError={handleError}
+        />
+      )}
+
+      {narrow && mailboxSheetOpen && (
+        <MobileMailboxSheet
+          accounts={accounts ?? []}
+          folders={folders}
+          accountId={accountId}
+          folderId={folderId}
+          onSelectAccount={(account) => {
+            setAccountId(account.id);
+            setMailboxSheetOpen(false);
+          }}
+          onSelectFolder={(folder) => {
+            setFolderId(folder.id);
+            setMailboxSheetOpen(false);
+          }}
+          onClose={() => setMailboxSheetOpen(false)}
+        />
+      )}
+
       {error && (
         <p className="app-error" data-testid="app-error">
           操作失败：{error}
@@ -662,7 +790,7 @@ function App() {
                 folders={folders}
                 selectedId={folderId}
                 onSelect={(folder) => setFolderId(folder.id)}
-                onCompose={() => accountId && setComposeAccountId(accountId)}
+                onCompose={openCompose}
                 composeDisabled={!accountId}
               />
             )}
@@ -701,6 +829,7 @@ function App() {
                   selectedUid={message?.uid ?? null}
                   onSelect={setMessage}
                   onToggleStar={handleToggleStar}
+                  accountEmail={accountEmail}
                 />
               )}
               {/* 有账户但还没有文件夹（同步没成功过）：给一句解释，
@@ -725,6 +854,9 @@ function App() {
                   onError={handleError}
                   onAttachmentError={handleAttachmentError}
                   onBack={() => setMessage(null)}
+                  accountEmail={accountEmail}
+                  onToggleStar={() => void handleToggleStar(message)}
+                  onReply={handleReply}
                 />
               ) : (
                 <div className="reader-empty" data-testid="reading-empty">
@@ -741,10 +873,9 @@ function App() {
           {/* 只在窄屏渲染：桌面端 DOM 里不该有第二套「写邮件」按钮。 */}
           {narrow && (
             <MobileTabBar
-              folders={folders}
-              selectedId={folderId}
-              onSelect={(folder) => setFolderId(folder.id)}
-              onCompose={() => accountId && setComposeAccountId(accountId)}
+              onHome={() => setMessage(null)}
+              onSettings={() => setSettingsOpen(true)}
+              onCompose={openCompose}
               composeDisabled={!accountId}
             />
           )}
@@ -753,6 +884,7 @@ function App() {
             <ComposePanel
               accountId={composeAccount.id}
               accountEmail={composeAccount.email}
+              seed={composeSeed}
               onClose={() => setComposeAccountId(null)}
             />
           )}

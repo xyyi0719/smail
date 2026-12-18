@@ -239,12 +239,13 @@
 .message-row:hover { background: var(--m-hover); }
 
 .message-item {
-  /* 桌面：五列网格（QQ 邮件式）——头像 | 名字列 | 主题列 | 附件 | 时间 */
+  /* 桌面：四列网格（QQ 邮件式）——头像 | 名字列 | 主题列 | 附件。
+     时间与星标在主按钮**外面**的 `.row-side` 里（按钮不能套按钮）。 */
   display: grid;
   /* 撑满卡片宽度：按钮默认收缩到内容宽，1fr/auto 列会失去意义
      （时间贴着主题而不是贴右缘）。 */
   width: 100%;
-  grid-template-columns: 40px clamp(110px, 13vw, 170px) minmax(0, 1fr) auto auto;
+  grid-template-columns: 40px clamp(110px, 13vw, 170px) minmax(0, 1fr) auto;
   column-gap: 12px;
   align-items: center;
   height: 100%; padding: 0 6px 0 14px;
@@ -252,7 +253,8 @@
   font: inherit; text-align: left; cursor: pointer;
 }
 .message-item-active { background: var(--m-accent-soft); }
-.message-row:has(.message-item-active) { background: var(--m-accent-soft); }
+/* 选中态用类名而不是 `:has()`：Android 的 WebView 83 不认 `:has()`（整条规则会被丢掉）。 */
+.message-row-active { background: var(--m-accent-soft); }
 
 /* 未读：行首蓝点 */
 .message-row[data-unread]::before {
@@ -274,13 +276,15 @@
   font-size: 13.5px; color: var(--m-text);
 }
 .row-clip { flex: none; color: var(--m-text-3); }
+/* 行尾：星标 + 时间（主按钮的兄弟节点）。 */
+.row-side { flex: 0 0 auto; display: flex; align-items: center; }
 .row-date {
-  flex: 0 0 auto; min-width: 52px; text-align: right;
+  flex: 0 0 auto; min-width: 52px; padding-right: 6px; text-align: right;
   font-size: 12px; color: var(--m-text-3); font-variant-numeric: tabular-nums;
 }
 
 .row-star {
-  flex: 0 0 auto; width: 30px; height: 30px; margin-right: 6px;
+  flex: 0 0 auto; width: 30px; height: 30px; margin-right: 2px;
   border: 0; border-radius: 50%; display: grid; place-items: center;
   background: transparent; color: transparent; cursor: pointer;
 }
@@ -372,195 +376,330 @@
 .app-notice-close { margin-left: auto; border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 16px; }
 
 /* ===========================================================================
-   移动端（≤ 760px）：Gmail 手机端的布局
+   移动端（≤ 760px）
    ===========================================================================
 
-   与桌面三处根本不同：
-
-   1. **列表 ↔ 正文整页切换**，不是并排——手机上并排每栏只剩一百多像素。
-   2. **文件夹在底部标签栏**（拇指可达），左侧栏在窄屏不存在。
-   3. **列表是灰底上的白色圆角卡片**（Gmail 2026 的做法），而不是桌面那种
-      发丝线单行：手指点按需要更大的目标，卡片也更容易分辨"一封"与"下一封"。
-
-   写邮件是右下角悬浮按钮；正文页顶部有返回箭头。
-*/
+   2026-12-18 起按用户给的 4 张参考图重做（iOS 邮件风）：大标题＋未读徽章、
+   三行式列表、详情页圆钮头、底部 dock（首页/设置）、全屏搜索页。
+   具体说明见下方 @media 块的开头。
+   ------------------------------------------------------------------------- */
 
 /* 桌面端隐藏移动端专属件 */
 .tabbar, .fab, .reader-back { display: none; }
+.mob-head, .mob-search, .mob-sheet-backdrop, .mob-detail-top, .mob-more-menu,
+.mob-sender, .mob-detail-meta, .mob-actionbar { display: none; }
+/* 这两项是移动端三行式列表才有的（桌面列表没有摘要/账号小字）。 */
+.row-snippet, .row-account { display: none; }
 
 @media (max-width: 760px) {
-  /* ---- 骨架：顶栏 / 内容 / 底部标签栏 ---- */
-  .app-shell {
-    grid-template-rows: 52px minmax(0, 1fr);
-    height: 100dvh;
-  }
-
-  /* ---- 顶栏：搜索占满，logo 只留图标，账户切换器让位 ---- */
-  /* Android 上 Tauri 开了 edge-to-edge（MainActivity.enableEdgeToEdge），
-     页面内容会延伸到系统状态栏底下。WebView 83 的 env(safe-area-inset-top)
-     拿不到真实 insets（恒为 0），只能按状态栏标准高度（24dp）留白。
-     背景与顶栏同色，让这段留白看起来是顶栏的一部分，而不是被"吃掉"的内容。 */
-  .app-shell {
+  /* ---- 2026-12-18 移动端「iOS 邮件」风重做 ---------------------------------
+     参考用户给的 4 张截图（列表浅/深、详情、搜索）：
+     · 大标题「邮件」+ 未读徽章 + 副标题，右上圆形搜索钮
+     · 「<文件夹> ▾」胶囊 + 「筛选」
+     · 列表行三行式：头像（右下未读点）｜名字 + 时间/星标｜主题 + 账号｜摘要 + 附件
+     · 详情：圆形返回/星标/更多 → 大标题 → 发件人 → 收件人/时间/账号 → 正文
+             → 附件卡 → 底部悬浮「回复 / 回复全部 / 转发」
+     · 底部悬浮 dock：首页 / 设置 + 右下圆形写信钮
+     · 搜索：整页搜索框 + 筛选行 + 结果
+     颜色用 --mob-* 这套（只在窄屏生效；桌面配色不动）。
+  */
+  :root {
     --statusbar-h: 28px;
-    padding-top: var(--statusbar-h);
-    background: var(--m-sidebar-bg);
+    --mob-bg: #eef1f4;
+    --mob-card: #ffffff;
+    --mob-ink: #14181d;
+    --mob-2: #5b6470;
+    --mob-3: #8c95a1;
+    --mob-line: #dce1e7;
+    --mob-ring: #d5dbe2;
+    --mob-star: #f0a21c;
+    --mob-active: #e4e8ee;
+    --mob-badge-bg: #f6e6e0;
+    --mob-badge-ink: #9a4b2e;
   }
-  .topbar { gap: 8px; padding: 0 8px; }
-  .topbar-brand { width: auto; }
-  .topbar-mark { width: 34px; height: 34px; border-radius: 10px; }
-  .topbar-name { display: none; }
-  .topbar-right .account-switcher { display: none; }
-  .topbar-search { max-width: none; }
-  .topbar-search-form { height: 44px; border-radius: 22px; }
-  .topbar-search-form input { height: 44px; }
-  /* 触控目标 ≥44px（桌面是 36px，鼠标不需要那么大）。 */
-  .topbar-icon-btn { width: 44px; height: 44px; }
 
-  /* ---- 工作区：单列，按 data-mobile-view 二选一 ---- */
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-    padding-bottom: calc(60px + 24px); /* 底部标签栏 60 + 手势条 16 + 余量 */
+  .app-shell {
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh; padding-top: var(--statusbar-h);
+    background: var(--mob-bg); color: var(--mob-ink);
   }
+  .topbar { display: none; }
+  .app-shell[data-mobile-search="true"] .workspace,
+  .app-shell[data-mobile-search="true"] .mob-head,
+  .app-shell[data-mobile-search="true"] .tabbar,
+  .app-shell[data-mobile-search="true"] .fab { display: none; }
+
+  /* ---- 头部 ---- */
+  .mob-head { display: flex; flex-direction: column; flex: none; padding: 4px 16px 0; }
+  /* 下面这些 flex 容器一律用 margin 隔开、不用 `gap`：Android WebView 83
+     不支持 flex gap（Chrome 84 才有），用了在真机上会挤成一团。 */
+  .mob-head-top { display: flex; align-items: center; }
+  .mob-head-top > * + * { margin-left: 10px; }
+  .mob-title { margin: 0; font-size: 32px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
+  .mob-unread-badge { font-size: 12px; color: var(--mob-2); background: var(--mob-active); padding: 3px 9px; border-radius: 999px; }
+  .mob-round-btn {
+    margin-left: auto; width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid var(--mob-ring); background: var(--mob-card); color: var(--mob-ink);
+    display: grid; place-items: center; cursor: pointer;
+    box-shadow: 0 1px 3px rgb(20 24 29 / 8%);
+  }
+  .mob-filterbar { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; }
+  .mob-mailbox {
+    min-height: 40px; padding: 0 12px; border-radius: 20px;
+    border: 1px solid var(--mob-ring); background: var(--mob-card); color: var(--mob-ink);
+    display: inline-flex; align-items: center;
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .mob-mailbox svg { margin-left: 4px; }
+  .mob-filter {
+    min-height: 40px; padding: 0 8px; border: 0; background: transparent;
+    display: inline-flex; align-items: center;
+    font: inherit; font-size: 13px; color: var(--mob-2); cursor: pointer;
+  }
+  .mob-filter svg { margin-right: 5px; }
+  .mob-filter-on { color: var(--mob-ink); font-weight: 600; }
+
+  /* ---- 工作区 / 列表 ---- */
+  .workspace { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1fr); background: var(--mob-bg); }
   .sidebar { display: none; }
   .workspace[data-mobile-view="list"] .reader-pane { display: none; }
   .workspace[data-mobile-view="detail"] .list { display: none; }
 
-  /* ---- 列表：灰底 + 白色圆角卡片 ---- */
-  .list {
-    background: var(--m-sidebar-bg);
-    border-radius: 0;
-    box-shadow: none;
-    border: 0;
-  }
-  .list-toolbar {
-    background: var(--m-sidebar-bg);
-    border-bottom: 0;
-    height: 40px;
-  }
-  .list-body { padding: 0 8px 8px; }
+  .list { background: var(--mob-bg); border-radius: 0; box-shadow: none; overflow: hidden; }
+  .list-toolbar { display: none; }
+  .list-body { flex: 1 1 auto; min-height: 0; }
+  .list-empty { color: var(--mob-3); }
+  .list-empty-title { margin: 0; font-size: 14px; }
 
+  /* ---- 列表行：三行式（参考设计） ---- */
   .message-row {
-    /* 高度必须等于 MessageList 的 MOBILE_ROW_HEIGHT（68）——
-       虚拟列表按行高定位，行高与实际高度不一致会裁切或留缝。 */
-    height: 68px;
-    margin-bottom: 0;
-    padding: 0;
-    border: 0;
-    border-radius: 12px;
-    background: var(--m-list-bg);
-    box-shadow: 0 1px 2px rgb(60 64 67 / 10%);
+    display: block; position: relative;
+    height: 86px; margin: 0;
+    border: 0; border-radius: 0; box-shadow: none;
+    /* 分隔线从文字列开始（参考图：头像那一列下面是空的），用背景画一条线。 */
+    background-color: transparent;
+    background-image: linear-gradient(to right, transparent 71px, var(--mob-line) 71px);
+    background-size: 100% 1px; background-position: 0 100%; background-repeat: no-repeat;
   }
-  /* 卡片之间留缝：虚拟列表把每行绝对定位在 rowHeight 的格子里，
-     所以缝要放在行内（margin 会把下一行往上拉）。 */
-  .message-row { margin: 0 0 6px; }
-  .message-row:hover { background: var(--m-list-bg); }
-  .message-row:has(.message-item-active) { background: var(--m-list-bg); }
+  .message-row:hover { background-color: transparent; }
+  .message-row-active { background-color: var(--mob-active); }
+  /* 列表底部留白：最后几行要能滚到 dock 上面去，而不是被它盖住。 */
+  .message-list { padding-bottom: 96px; }
 
-  /* 卡片两行（方案 B）：发件人 / 主题+时间（时间随主题行，短主题不留大空白）。
-     名字与头像**顶端平齐**（align-items: start，头像不纵向居中）；
-     头像加大到 40px；主题行可以从头像下缘探出去一点。 */
   .message-item {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto;
+    /* 第三列（账号/附件）至少留出右上角「星标+时间」的宽度：这样第一行的
+       名字不会跑到时间下面去，也不用再给名字加右内边距（那会和账号列重复扣宽度）。 */
+    grid-template-columns: 44px minmax(0, 1fr) minmax(84px, auto);
     grid-template-areas:
-      "avatar from from"
-      "avatar subject date";
-    column-gap: 12px;
-    row-gap: 3px;
+      "avatar from ."
+      "avatar subject account"
+      "avatar snippet clip";
+    column-gap: 12px; row-gap: 1px;
     align-items: start;
-    padding: 12px 16px 12px 20px; /* 左侧多留 4px 给未读圆点 */
-    height: 100%;
+    width: 100%; height: 100%;
+    padding: 12px 16px 10px 16px;
+    text-align: left;
   }
-  .row-avatar { grid-area: avatar; width: 40px; height: 40px; font-size: 15px; }
-  .row-from { grid-area: from; font-size: 15px; font-weight: 500; line-height: 22px; }
-  .message-row[data-unread] .row-from { font-weight: 700; }
-  .row-subject {
-    grid-area: subject; font-size: 14px; line-height: 19px;
+  /* 三行都是单行省略（参考图）：行高是虚拟列表的常量契约，不许换行。 */
+  .message-item > .row-avatar { grid-area: avatar; width: 44px; height: 44px; font-size: 17px; position: relative; }
+  .message-item > .row-from {
+    grid-area: from;
+    font-size: 16px; font-weight: 600; line-height: 22px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  .row-date { grid-area: date; min-width: 0; font-size: 12px; color: var(--m-text-3); line-height: 19px; }
-  .message-item-active { background: transparent; }
-  /* 未读圆点在窄屏仍显示：头像左缘外的空隙正好放它 */
-  .message-row[data-unread]::before {
-    content: ""; position: absolute; left: 7px; top: 50%;
-    width: 6px; height: 6px; margin-top: -3px; border-radius: 50%;
-    background: var(--m-unread-dot);
+  .message-row[data-unread] .row-from { font-weight: 700; }
+  .message-item > .row-subject {
+    grid-area: subject; font-size: 15px; font-weight: 600; line-height: 21px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  /* 卡片里发件人和时间同一行：把时间从 row-main 后面挪到发件人行 */
-  .row-clip { display: none; }
+  .message-item > .row-snippet {
+    grid-area: snippet; display: block; font-size: 13px; line-height: 18px; color: var(--mob-2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .message-item > .row-account {
+    grid-area: account; display: block; max-width: 46vw; font-size: 11px; color: var(--mob-3); text-align: right;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .message-item > .row-clip { grid-area: clip; display: block; justify-self: end; align-self: center; color: var(--mob-3); }
 
-  /* 卡片上不显示星标按钮：它会压住摘要第三行。
-     星标在正文页与桌面列表里操作。 */
-  .row-star { display: none; }
+  /* 右上角：星标紧贴时间左侧（参考图）；未加星的行不显示星标。 */
+  .row-side { position: absolute; top: 8px; right: 16px; height: 24px; display: flex; align-items: center; cursor: pointer; }
+  .row-side .row-date { min-width: 0; margin-left: 2px; padding-right: 0; font-size: 12px; line-height: 16px; color: var(--mob-3); }
+  .row-side .row-star { display: none; width: 40px; height: 40px; margin: -8px -6px -8px -10px; color: var(--mob-3); }
+  .row-side .row-star-on { display: grid; color: var(--mob-star); }
 
-  /* ---- 阅读区：整页 ---- */
+  .message-row[data-unread]::before { display: none; }
+  .message-row[data-unread] .row-avatar::after {
+    content: ""; position: absolute; right: 0; bottom: 1px;
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--mob-ink); border: 2px solid var(--mob-bg);
+  }
+
+  /* ---- 详情页 ---- */
   .reader-pane { border-left: 0; }
-  .reader-toolbar { height: 48px; padding: 0 6px; }
-  .reader-back { display: grid; }
-  .tool-btn { width: 44px; height: 44px; } /* 触控目标 */
-  .reader-inner { padding: 18px 16px 32px; max-width: none; }
-  .reader-subject { font-size: 20px; }
+  .reader { position: relative; }
+  .reader-toolbar { display: none; }
+  .reader-back { display: none; }
+  .reader-inner { padding: 6px 16px 130px; max-width: none; }
+  .reader-subject { margin: 0 0 14px; font-size: 24px; font-weight: 700; line-height: 1.3; }
+  .reader-meta { display: none; }
 
-  /* 字段行在窄屏改为上下两段（label 在上、值在下放不下时），防挤压 */
-  .meta-row { flex-wrap: wrap; gap: 4px 12px; }
+  .mob-detail-top { display: flex; align-items: center; justify-content: space-between; padding: 4px 16px 0; flex: none; }
+  .mob-detail-top-right { display: flex; }
+  .mob-detail-top-right > * + * { margin-left: 10px; }
+  .mob-circle-btn {
+    width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--mob-ring);
+    background: var(--mob-card); color: var(--mob-ink);
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .mob-circle-star-on { color: var(--mob-star); }
+  .mob-more-menu {
+    position: absolute; top: 56px; right: 16px; z-index: 40;
+    display: flex; flex-direction: column; min-width: 150px; padding: 4px;
+    background: var(--mob-card); border: 1px solid var(--mob-ring); border-radius: 14px;
+    box-shadow: 0 8px 24px rgb(20 24 29 / 16%);
+  }
+  .mob-more-menu button {
+    min-height: 44px; padding: 10px 14px; border: 0; border-radius: 8px; background: transparent;
+    text-align: left; font: inherit; font-size: 14px; color: var(--mob-ink); cursor: pointer;
+  }
+
+  .mob-sender { display: flex; align-items: center; margin-bottom: 12px; }
+  .mob-sender .row-avatar { width: 40px; height: 40px; font-size: 16px; }
+  .mob-sender-text { min-width: 0; margin-left: 10px; }
+  .mob-sender-name { display: flex; align-items: center; font-size: 15px; font-weight: 600; }
+  .mob-sender-name svg { margin-left: 2px; }
+  .mob-sender-email { font-size: 12.5px; color: var(--mob-3); }
+  .mob-detail-meta {
+    display: flex; flex-direction: column;
+    padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--mob-line);
+  }
+  .mob-detail-meta > * + * { margin-top: 6px; }
+  /* `align-items: start` 而不是 baseline：WebView 83 的 grid baseline 对齐
+     遇到「带背景/圆角的 inline-block」（账号徽章）会把整行撑到 253px（真机实测）。
+     标签与首行对齐本来也是 start 更对（收件人很长换行时标签贴第一行）。 */
+  .mob-meta-row { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 8px; align-items: start; }
+  .mob-meta-label { font-size: 12.5px; color: var(--mob-3); }
+  .mob-meta-value { font-size: 13px; color: var(--mob-ink); overflow-wrap: anywhere; }
+  .mob-account-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--mob-badge-bg); color: var(--mob-badge-ink); font-size: 12px; }
+
   .message-body { font-size: 16px; line-height: 1.7; }
+  .message-attachments { border-top: 0; padding-top: 0; margin-top: 20px; }
+  .message-attachments-title { font-size: 12.5px; font-weight: 500; color: var(--mob-3); }
+  .message-attachment { background: var(--mob-card); border: 1px solid var(--mob-ring); border-radius: 14px; }
+  .message-attachment .message-flag-button { min-height: 40px; }
+  /* 附件行在 App.css 里用 flex gap 排（WebView 83 不支持），这里换成 margin。 */
+  .message-attachment, .message-attachment-actions { gap: 0; }
+  .message-attachment > * { margin: 0.25rem 0.375rem 0.25rem 0; }
+  .message-attachment-actions > * { margin: 0.2rem 0.4rem 0.2rem 0; }
 
-  /* ---- 底部标签栏 ---- */
+  .mob-actionbar {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 35;
+    display: flex; align-items: center; padding: 6px 10px;
+    background: var(--mob-card); border: 1px solid var(--mob-ring); border-radius: 999px;
+    box-shadow: 0 8px 24px rgb(20 24 29 / 16%);
+  }
+  .mob-actionbar > * + * { margin-left: 4px; }
+  .mob-actionbar button {
+    display: flex; flex-direction: column; align-items: center;
+    min-width: 68px; min-height: 46px; padding: 4px 8px;
+    border: 0; border-radius: 18px; background: transparent; color: var(--mob-ink);
+    font: inherit; font-size: 11px; cursor: pointer;
+  }
+  .mob-actionbar button span { margin-top: 2px; }
+
+  /* ---- 搜索页 ---- */
+  .mob-search { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 16px; }
+  .mob-searchbar {
+    display: flex; align-items: center; min-height: 46px;
+    padding: 0 8px 0 14px; border: 1px solid var(--mob-ring); border-radius: 23px; background: var(--mob-card);
+  }
+  .mob-searchbar > * + * { margin-left: 8px; }
+  .mob-searchbar input { flex: 1 1 auto; min-width: 0; height: 44px; border: 0; outline: 0; background: transparent; font: inherit; font-size: 15px; color: var(--mob-ink); }
+  /* 清空 = 灰底圆点里的白 ×（与右边的「取消 ×」区分开）。 */
+  .mob-search-clear { width: 40px; height: 40px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; }
+  .mob-search-clear svg { background: var(--mob-3); color: #fff; border-radius: 50%; padding: 3px; box-sizing: content-box; }
+  .mob-search-cancel { width: 40px; height: 40px; border: 0; background: transparent; color: var(--mob-ink); display: grid; place-items: center; cursor: pointer; }
+  .mob-search-results { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin-top: 4px; }
+  .mob-search-hint { color: var(--mob-3); font-size: 13px; }
+  .mob-srow {
+    display: grid; grid-template-columns: 44px 1fr; column-gap: 12px; align-items: start;
+    width: 100%; padding: 12px 0; border: 0; border-radius: 0; border-bottom: 1px solid var(--mob-line);
+    background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  }
+  .mob-srow .row-avatar { grid-area: auto; width: 44px; height: 44px; font-size: 17px; }
+  .mob-srow-main { display: flex; flex-direction: column; min-width: 0; }
+  .mob-srow-main > * + * { margin-top: 1px; }
+  .mob-srow-top { display: flex; justify-content: space-between; }
+  .mob-srow-from { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mob-srow-date { font-size: 12px; color: var(--mob-3); flex: none; margin-left: 8px; }
+  .mob-srow-subject { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mob-srow-snippet { font-size: 13px; color: var(--mob-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mob-srow-snippet mark { background: #fde293; color: inherit; }
+
+  /* ---- 邮箱/文件夹弹层 ---- */
+  /* `inset` 是 Chrome 87 才有的简写；WebView 83 不认，写全四个偏移。 */
+  .mob-sheet-backdrop { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 60; background: rgb(0 0 0 / 32%); display: flex; align-items: flex-end; }
+  .mob-sheet { width: 100%; max-height: 70vh; max-height: 70dvh; overflow-y: auto; background: var(--mob-card); border-radius: 22px 22px 0 0; padding: 8px 16px 24px; }
+  .mob-sheet-handle { width: 36px; height: 4px; border-radius: 2px; background: var(--mob-line); margin: 0 auto 10px; }
+  .mob-sheet-title { margin: 0 0 10px; font-size: 17px; font-weight: 700; }
+  .mob-sheet-section { margin-bottom: 14px; }
+  .mob-sheet-label { margin: 0 0 4px; font-size: 12px; color: var(--mob-3); }
+  .mob-sheet-item { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; font: inherit; font-size: 14px; color: var(--mob-ink); text-align: left; cursor: pointer; }
+  .mob-sheet-item-active { background: var(--mob-active); font-weight: 600; }
+  .mob-sheet-item-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ---- 底部悬浮 dock + 写邮件圆钮 ---- */
   .tabbar {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    display: flex;
-    height: calc(60px + 16px); /* 手势条区域约 16dp，也做 edge-to-edge 留白 */
-    padding-bottom: 16px;
-    background: var(--m-list-bg);
-    border-top: 1px solid var(--m-hairline);
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 30;
+    display: flex; align-items: center; height: 58px; padding: 4px;
+    background: var(--mob-card); border: 1px solid var(--mob-ring); border-radius: 999px;
+    box-shadow: 0 6px 20px rgb(20 24 29 / 14%);
   }
   .tabbar-item {
-    flex: 1 1 0; min-width: 0;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-    border: 0; background: transparent;
-    color: var(--m-text-2);
+    min-width: 84px; height: 50px; padding: 0 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    border: 0; border-radius: 999px; background: transparent; color: var(--mob-2);
     font: inherit; cursor: pointer;
   }
-  /* Gmail：激活项的图标装在一个浅蓝胶囊里 */
-  .tabbar-item-active { color: var(--m-accent); font-weight: 600; }
-  .tabbar-item-active svg {
-    background: var(--m-accent-soft);
-    border-radius: 14px;
-    padding: 5px 14px;
-    box-sizing: content-box;
-  }
-  .tabbar-label {
-    font-size: 11px; line-height: 1;
-    max-width: 100%; padding: 0 4px;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  }
+  .tabbar-item-active { background: var(--mob-active); color: var(--mob-ink); font-weight: 600; }
+  .tabbar-label { margin-top: 2px; font-size: 11px; line-height: 1; }
 
-  /* ---- 写邮件：Gmail 是**宽胶囊**（图标 + 文字），不是小圆钮 ---- */
   .fab {
-    position: fixed; right: 16px; bottom: calc(76px + 16px); z-index: 31;
-    display: flex; align-items: center; gap: 10px;
-    height: 52px; padding: 0 22px;
-    border: 0; border-radius: 26px;
-    /* Gmail：浅蓝底 + 深蓝字，不带投影（靠色块区分） */
-    background: var(--m-accent-soft); color: var(--m-accent);
-    font: inherit; font-size: 14px; font-weight: 600;
-    cursor: pointer;
+    position: fixed; right: 16px; bottom: 86px; z-index: 31;
+    width: 46px; height: 46px; padding: 0; display: grid; place-items: center;
+    border: 1px solid var(--mob-ring); border-radius: 50%;
+    background: var(--mob-card); color: var(--mob-ink);
+    box-shadow: 0 3px 10px rgb(20 24 29 / 14%); cursor: pointer;
   }
   .fab:disabled { opacity: 0.45; }
-  .fab span { margin-right: 2px; }
-  /* 读信时收起底部标签栏与悬浮按钮：正文页是「另一屏」，
-     标签栏留着只会挤掉正文高度（Gmail 读信时也是收起的）。 */
   .workspace[data-mobile-view="detail"] ~ .tabbar,
   .workspace[data-mobile-view="detail"] ~ .fab { display: none; }
   .workspace[data-mobile-view="detail"] { padding-bottom: 0; }
 
   /* 写信面板：窄屏全屏 */
-  .compose-panel {
-    inset: 0; right: 0; bottom: 0;
-    width: 100%; max-height: 100dvh;
-    border-radius: 0;
+  .compose-panel { top: 0; right: 0; bottom: 0; left: 0; width: 100%; max-height: 100vh; max-height: 100dvh; border-radius: 0; }
+}
+
+/* 深色：同一套结构，换 --mob-* 的值 */
+@media (max-width: 760px) and (prefers-color-scheme: dark) {
+  :root {
+    --mob-bg: #101216;
+    --mob-card: #1a1e24;
+    --mob-ink: #e8eaee;
+    --mob-2: #9aa3b0;
+    --mob-3: #6f7885;
+    --mob-line: #24292f;
+    --mob-ring: #2a3138;
+    --mob-star: #f2b52a;
+    --mob-active: #262b33;
+    --mob-badge-bg: #3a2a26;
+    --mob-badge-ink: #e6a58c;
   }
 }
+
+
 
 /* 标签栏的空态提示：居中、弱化，不抢视线 */
 .tabbar-empty {
@@ -591,6 +730,10 @@
 .row-avatar[data-hue="6"] { background: var(--avatar-6); }
 .row-avatar[data-hue="7"] { background: var(--avatar-7); }
 .row-avatar[data-hue="8"] { background: var(--avatar-8); }
+.row-avatar[data-hue="9"] { background: var(--avatar-9); }
+.row-avatar[data-hue="10"] { background: var(--avatar-10); }
+.row-avatar[data-hue="11"] { background: var(--avatar-11); }
+.row-avatar[data-hue="12"] { background: var(--avatar-12); }
 
 
 /* 未读蓝点：Gmail 是行首小圆点；我们把头像换成蓝点更省宽度？不——
@@ -623,4 +766,37 @@
   .workspace[data-layout="2col"] .reader-back { display: grid; }
   /* 阅读区在两栏下也做成圆角面板，与列表呼应 */
   .workspace[data-layout="2col"] .reader-pane { border-left: 0; border-radius: 16px 0 0 0; }
+}
+
+/* 头像：移动端用浅底彩字（参考图）；覆盖 data-hue 的实心色块。
+   放在文件最后：和基础规则同优先级，靠后来者胜。 */
+@media (max-width: 760px) {
+  .row-avatar { background: #e4eaf5; color: #3a5c8f; }
+  .row-avatar[data-hue="1"] { background: #fbe0ea; color: #b63f6b; }
+  .row-avatar[data-hue="2"] { background: #fdecd4; color: #a8681a; }
+  .row-avatar[data-hue="3"] { background: #e3f3dc; color: #3f7c36; }
+  .row-avatar[data-hue="4"] { background: #d9f0ee; color: #1f7d72; }
+  .row-avatar[data-hue="5"] { background: #dce8fd; color: #2f63c4; }
+  .row-avatar[data-hue="6"] { background: #e9e1fd; color: #6d51c3; }
+  .row-avatar[data-hue="7"] { background: #f6e0d8; color: #ae5a3a; }
+  .row-avatar[data-hue="8"] { background: #fae0ee; color: #b24f82; }
+  .row-avatar[data-hue="9"] { background: #fdf3d7; color: #8a6a12; }
+  .row-avatar[data-hue="10"] { background: #d8f1f6; color: #1f7a8c; }
+  .row-avatar[data-hue="11"] { background: #e0e3fb; color: #4a55b8; }
+  .row-avatar[data-hue="12"] { background: #f1e0f7; color: #8a4a9e; }
+}
+@media (max-width: 760px) and (prefers-color-scheme: dark) {
+  .row-avatar { background: #243044; color: #8fb4e8; }
+  .row-avatar[data-hue="1"] { background: #3b2430; color: #e58aae; }
+  .row-avatar[data-hue="2"] { background: #3b2e1e; color: #dcae5e; }
+  .row-avatar[data-hue="3"] { background: #24361f; color: #8cc57e; }
+  .row-avatar[data-hue="4"] { background: #1d3735; color: #6fc7bb; }
+  .row-avatar[data-hue="5"] { background: #1f2f46; color: #7aa6e8; }
+  .row-avatar[data-hue="6"] { background: #2d2745; color: #a893e8; }
+  .row-avatar[data-hue="7"] { background: #3a2a22; color: #d99a7d; }
+  .row-avatar[data-hue="8"] { background: #3a2531; color: #dd8bb5; }
+  .row-avatar[data-hue="9"] { background: #3a3320; color: #d8c06a; }
+  .row-avatar[data-hue="10"] { background: #1d353a; color: #6fc3d4; }
+  .row-avatar[data-hue="11"] { background: #252a45; color: #9aa3e8; }
+  .row-avatar[data-hue="12"] { background: #33263a; color: #d59be0; }
 }

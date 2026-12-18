@@ -55,17 +55,19 @@ export const test = base.extend<{
               .__E2E_DAEMON__,
         ),
       openFolder: async (name = INBOX_NAME) => {
-        // 移动端顶栏放不下账户切换器（已隐藏），账户由 App 自动选中；
-        // 桌面端仍然点一下，模拟真实用户的选择动作。
-        const accountButton = page.getByRole("button", { name: ACCOUNT_EMAIL });
-        if (await accountButton.isVisible()) {
-          await accountButton.click();
+        // 手机（≤760px）：账户与文件夹都由 App 自动选中（顶栏/侧栏不渲染），
+        // 没有可点的入口；桌面端仍然点一下，模拟真实用户的选择动作。
+        const isMobile = (page.viewportSize()?.width ?? 1280) <= 760;
+        if (!isMobile) {
+          const accountButton = page.getByRole("button", { name: ACCOUNT_EMAIL });
+          if (await accountButton.isVisible()) {
+            await accountButton.click();
+          }
+          // 文件夹按钮要等 folders 从后端拉回来才出现——直接点会在「还没加载」
+          // 的窗口期找不到元素（截图脚本偶发挂在这里）。
+          await page.locator(".folder-link").first().waitFor({ timeout: 10_000 });
+          await page.getByRole("button", { name: new RegExp(name) }).click();
         }
-        // 文件夹按钮要等 folders 从后端拉回来才出现——直接点会在「还没加载」
-        // 的窗口期找不到元素（截图脚本偶发挂在这里）。
-        // 移动端没有 folder-link（侧栏不渲染），只有底部标签栏——两者任一即可。
-        await page.locator(".folder-link, .tabbar-item").first().waitFor({ timeout: 10_000 });
-        await page.getByRole("button", { name: new RegExp(name) }).click();
         // 邮件列表标题是「邮件（n）」——等它出现再往下走，
         // 后面的断言就不用各自再等一次。
         await expect(page.locator(".message-list")).toBeVisible();

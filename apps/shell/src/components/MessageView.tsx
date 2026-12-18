@@ -2,11 +2,24 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import AttachmentPanel from "./AttachmentPanel";
-import { Archive, Trash2, ArrowLeft, MailOpen } from "lucide-react";
-import { formatDetailTime, pickTime } from "../time";
+import {
+  Archive,
+  Trash2,
+  ArrowLeft,
+  MailOpen,
+  ChevronLeft,
+  ChevronRight,
+  Star,
+  MoreHorizontal,
+  Reply,
+  ReplyAll,
+  Forward,
+} from "lucide-react";
+import { formatChineseDetailTime, formatDetailTime, pickTime } from "../time";
 import type { Message, MessageBody } from "../types";
-import { formatAddress } from "../types";
-import { isUnread } from "../types";
+import { formatAddress, isStarred, isUnread } from "../types";
+import { avatarHue, avatarInitial } from "../avatar";
+import { useNarrow } from "../useNarrow";
 
 interface Props {
   accountId: string;
@@ -24,6 +37,12 @@ interface Props {
   onAttachmentError: (message: string) => void;
   /** 窄屏下「返回列表」：桌面三栏并排时不会触发（按钮由 CSS 隐藏）。 */
   onBack: () => void;
+  /** 当前账户的邮箱（手机详情页的「账号」徽章）。 */
+  accountEmail?: string | null;
+  /** 切换星标（手机详情页顶部星标钮）。 */
+  onToggleStar?: () => void;
+  /** 手机详情页底部动作条：回复 / 回复全部 / 转发。 */
+  onReply?: (kind: "reply" | "reply_all" | "forward") => void;
 }
 
 /**
@@ -60,9 +79,25 @@ function MessageView({
   onError,
   onAttachmentError,
   onBack,
+  accountEmail = null,
+  onToggleStar,
+  onReply,
 }: Props) {
   const [body, setBody] = useState<MessageBody | null>(null);
   const [loading, setLoading] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  // 手机专属件（圆钮头、发件人行、字段区、底部动作条）只在窄屏**渲染**：
+  // 桌面 DOM 里不该有第二套「星标 / 标记为已读」按钮（同名的无障碍控件会重复）。
+  const narrow = useNarrow();
+
+  const starred = isStarred(message);
+  const sender = message.from[0] ?? null;
+  const senderName = sender ? sender.name || sender.email : "（未知发件人）";
+  const senderEmail = sender?.email ?? "";
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [message.uid]);
 
   useEffect(() => {
     let disposed = false;
@@ -122,9 +157,60 @@ function MessageView({
 
   return (
     <article className="reader">
+      {/* ---- 手机专属（参考设计第 3 张）----
+          圆钮头 + 更多菜单 + 发件人行 + 字段区。只在窄屏**渲染**：
+          桌面 DOM 里不该有第二套「星标 / 标记为已读」按钮（同名控件会重复）。 */}
+      {narrow && (
+        <>
+          <div className="mob-detail-top">
+            <button type="button" className="mob-circle-btn" aria-label="返回列表" onClick={onBack}>
+              <ChevronLeft size={22} strokeWidth={2.2} />
+            </button>
+            <div className="mob-detail-top-right">
+              {onToggleStar && (
+                <button
+                  type="button"
+                  className={starred ? "mob-circle-btn mob-circle-star-on" : "mob-circle-btn"}
+                  aria-label={starred ? "取消星标" : "加星标"}
+                  aria-pressed={starred}
+                  onClick={onToggleStar}
+                >
+                  <Star size={18} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="mob-circle-btn"
+                aria-label="更多操作"
+                aria-expanded={moreOpen}
+                onClick={() => setMoreOpen((v) => !v)}
+              >
+                <MoreHorizontal size={20} />
+              </button>
+            </div>
+          </div>
+          {moreOpen && (
+            <div className="mob-more-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void onToggleSeen(message);
+                }}
+              >
+                {isUnread(message) ? "标记为已读" : "标记为未读"}
+              </button>
+              <button type="button" role="menuitem">归档</button>
+              <button type="button" role="menuitem">删除</button>
+            </div>
+          )}
+        </>
+      )}
+
       {/* 工具条：**sticky**，读长邮件时"归档/删除"始终在眼前。 */}
       <div className="reader-toolbar">
-        {/* 返回列表：只在窄屏出现（桌面三栏并排时不需要）。 */}
+        {/* 返回列表：只在窄屏与两栏模式出现（桌面三栏并排时不需要）。 */}
         <button type="button" className="tool-btn reader-back" aria-label="返回列表" title="返回列表" onClick={onBack}>
           <ArrowLeft size={19} strokeWidth={2} />
         </button>
@@ -149,6 +235,54 @@ function MessageView({
       <div className="reader-scroll">
         <div className="reader-inner">
           <h2 className="reader-subject">{message.subject || "（无主题）"}</h2>
+
+          {narrow && (
+            <>
+              {/* 发件人行：头像 + 名字 + 邮箱 */}
+              <div className="mob-sender">
+                <span className="row-avatar" aria-hidden="true" data-hue={avatarHue(senderEmail)}>
+                  {avatarInitial(senderName)}
+                </span>
+                <div className="mob-sender-text">
+                  <div className="mob-sender-name">
+                    {senderName}
+                    <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
+                  </div>
+                  {senderEmail && <div className="mob-sender-email">{senderEmail}</div>}
+                </div>
+              </div>
+
+              {/* 字段区：收件人 / 抄送（如有） / 时间 / 账号 */}
+              <div className="mob-detail-meta">
+                <div className="mob-meta-row">
+                  <span className="mob-meta-label">收件人</span>
+                  <span className="mob-meta-value">
+                    {message.to.length > 0
+                      ? message.to.map(formatAddress).join(", ")
+                      : "（无收件人）"}
+                  </span>
+                </div>
+                {message.cc.length > 0 && (
+                  <div className="mob-meta-row">
+                    <span className="mob-meta-label">抄送</span>
+                    <span className="mob-meta-value">{message.cc.map(formatAddress).join(", ")}</span>
+                  </div>
+                )}
+                <div className="mob-meta-row">
+                  <span className="mob-meta-label">时间</span>
+                  <span className="mob-meta-value">
+                    {formatChineseDetailTime(pickTime(message.dateSent, message.internalDate))}
+                  </span>
+                </div>
+                <div className="mob-meta-row">
+                  <span className="mob-meta-label">账号</span>
+                  <span className="mob-meta-value">
+                    <span className="mob-account-badge">{accountEmail ?? "当前账户"}</span>
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
 
         {/* 头部字段：发件人 / 收件人 / 抄送（如有） / 附件（如有） / 时间。
             QQ 邮件式的排法——比「头像+两行小字」信息更全、更易扫。
@@ -217,6 +351,23 @@ function MessageView({
           />
         </div>
       </div>
+
+      {narrow && onReply && (
+        <div className="mob-actionbar">
+          <button type="button" onClick={() => onReply("reply")}>
+            <Reply size={18} strokeWidth={1.9} aria-hidden="true" />
+            <span>回复</span>
+          </button>
+          <button type="button" onClick={() => onReply("reply_all")}>
+            <ReplyAll size={18} strokeWidth={1.9} aria-hidden="true" />
+            <span>回复全部</span>
+          </button>
+          <button type="button" onClick={() => onReply("forward")}>
+            <Forward size={18} strokeWidth={1.9} aria-hidden="true" />
+            <span>转发</span>
+          </button>
+        </div>
+      )}
     </article>
   );
 }
