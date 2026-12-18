@@ -15,7 +15,7 @@ import {
   ReplyAll,
   Forward,
 } from "lucide-react";
-import { formatChineseDetailTime, formatDetailTime, pickTime } from "../time";
+import { formatChineseDetailTime, pickTime } from "../time";
 import type { Message, MessageBody } from "../types";
 import { formatAddress, isStarred, isUnread } from "../types";
 import { avatarHue, avatarInitial } from "../avatar";
@@ -35,18 +35,24 @@ interface Props {
    * 附件拉不出来不该让整封信消失，所以这里给一条独立的通道。
    */
   onAttachmentError: (message: string) => void;
-  /** 窄屏下「返回列表」：桌面三栏并排时不会触发（按钮由 CSS 隐藏）。 */
+  /** 两栏模式与窄屏下的「返回列表」：桌面三栏并排时按钮由 CSS 隐藏。 */
   onBack: () => void;
-  /** 当前账户的邮箱（手机详情页的「账号」徽章）。 */
+  /** 当前账户的邮箱（「账号」徽章）。 */
   accountEmail?: string | null;
-  /** 切换星标（手机详情页顶部星标钮）。 */
+  /** 切换星标（工具条 / 手机顶部圆钮）。 */
   onToggleStar?: () => void;
-  /** 手机详情页底部动作条：回复 / 回复全部 / 转发。 */
+  /** 手机底部动作条：回复 / 回复全部 / 转发。 */
   onReply?: (kind: "reply" | "reply_all" | "forward") => void;
 }
 
 /**
  * 邮件正文。
+ *
+ * ## 两端同一套结构
+ *
+ * 大标题 → 发件人块（头像 + 名字 + 邮箱）→ 字段区（收件人 / 抄送 / 时间 /
+ * 账号）→ 正文 → 附件卡。桌面与移动端**只差密度与外框**（手机多一圈圆钮头
+ * 和底部的回复条），颜色与字号节奏是 tokens.css 的同一套。
  *
  * ## 为什么可以渲染 HTML
  *
@@ -86,8 +92,7 @@ function MessageView({
   const [body, setBody] = useState<MessageBody | null>(null);
   const [loading, setLoading] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  // 手机专属件（圆钮头、发件人行、字段区、底部动作条）只在窄屏**渲染**：
-  // 桌面 DOM 里不该有第二套「星标 / 标记为已读」按钮（同名的无障碍控件会重复）。
+  // 手机专属件（圆钮头、更多菜单、底部动作条）只在窄屏渲染。
   const narrow = useNarrow();
 
   const starred = isStarred(message);
@@ -158,8 +163,8 @@ function MessageView({
   return (
     <article className="reader">
       {/* ---- 手机专属（参考设计第 3 张）----
-          圆钮头 + 更多菜单 + 发件人行 + 字段区。只在窄屏**渲染**：
-          桌面 DOM 里不该有第二套「星标 / 标记为已读」按钮（同名控件会重复）。 */}
+          圆钮头 + 更多菜单。只在窄屏渲染：桌面有工具条，DOM 里不该有
+          第二套「星标 / 标记为已读」按钮。 */}
       {narrow && (
         <>
           <div className="mob-detail-top">
@@ -208,19 +213,15 @@ function MessageView({
         </>
       )}
 
-      {/* 工具条：**sticky**，读长邮件时"归档/删除"始终在眼前。 */}
+      {/* 工具条：读长邮件时"归档/标记已读/星标"始终在眼前；删除靠右。 */}
       <div className="reader-toolbar">
-        {/* 返回列表：只在窄屏与两栏模式出现（桌面三栏并排时不需要）。 */}
+        {/* 返回列表：两栏模式出现（桌面三栏并排时不需要；手机用上面的圆钮）。 */}
         <button type="button" className="tool-btn reader-back" aria-label="返回列表" title="返回列表" onClick={onBack}>
-          <ArrowLeft size={19} strokeWidth={2} />
+          <ArrowLeft size={18} strokeWidth={1.9} />
         </button>
         <button type="button" className="tool-btn" title="归档" aria-label="归档">
           <Archive size={17} strokeWidth={1.9} />
         </button>
-        <button type="button" className="tool-btn" title="删除" aria-label="删除">
-          <Trash2 size={17} strokeWidth={1.9} />
-        </button>
-        {/* 标记已读/未读收进工具条（用户要求：头部字段区不再放这个按钮）。 */}
         <button
           type="button"
           className="tool-btn"
@@ -230,97 +231,70 @@ function MessageView({
         >
           <MailOpen size={17} strokeWidth={1.9} />
         </button>
+        {onToggleStar && (
+          <button
+            type="button"
+            className={starred ? "tool-btn tool-btn-star-on" : "tool-btn"}
+            title={starred ? "取消星标" : "加星标"}
+            aria-label={starred ? "取消星标" : "加星标"}
+            aria-pressed={starred}
+            onClick={onToggleStar}
+          >
+            <Star size={17} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
+          </button>
+        )}
+        <button type="button" className="tool-btn" title="删除" aria-label="删除">
+          <Trash2 size={17} strokeWidth={1.9} />
+        </button>
       </div>
 
       <div className="reader-scroll">
         <div className="reader-inner">
           <h2 className="reader-subject">{message.subject || "（无主题）"}</h2>
 
-          {narrow && (
-            <>
-              {/* 发件人行：头像 + 名字 + 邮箱 */}
-              <div className="mob-sender">
-                <span className="row-avatar" aria-hidden="true" data-hue={avatarHue(senderEmail)}>
-                  {avatarInitial(senderName)}
-                </span>
-                <div className="mob-sender-text">
-                  <div className="mob-sender-name">
-                    {senderName}
-                    <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
-                  </div>
-                  {senderEmail && <div className="mob-sender-email">{senderEmail}</div>}
-                </div>
+          {/* 发件人块：头像 + 名字 + 邮箱 */}
+          <div className="reader-sender">
+            <span className="row-avatar" aria-hidden="true" data-hue={avatarHue(senderEmail)}>
+              {avatarInitial(senderName)}
+            </span>
+            <div className="reader-sender-text">
+              <div className="reader-sender-name">
+                {senderName}
+                <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
               </div>
+              {senderEmail && <div className="reader-sender-email">{senderEmail}</div>}
+            </div>
+          </div>
 
-              {/* 字段区：收件人 / 抄送（如有） / 时间 / 账号 */}
-              <div className="mob-detail-meta">
-                <div className="mob-meta-row">
-                  <span className="mob-meta-label">收件人</span>
-                  <span className="mob-meta-value">
-                    {message.to.length > 0
-                      ? message.to.map(formatAddress).join(", ")
-                      : "（无收件人）"}
-                  </span>
-                </div>
-                {message.cc.length > 0 && (
-                  <div className="mob-meta-row">
-                    <span className="mob-meta-label">抄送</span>
-                    <span className="mob-meta-value">{message.cc.map(formatAddress).join(", ")}</span>
-                  </div>
-                )}
-                <div className="mob-meta-row">
-                  <span className="mob-meta-label">时间</span>
-                  <span className="mob-meta-value">
-                    {formatChineseDetailTime(pickTime(message.dateSent, message.internalDate))}
-                  </span>
-                </div>
-                <div className="mob-meta-row">
-                  <span className="mob-meta-label">账号</span>
-                  <span className="mob-meta-value">
-                    <span className="mob-account-badge">{accountEmail ?? "当前账户"}</span>
-                  </span>
-                </div>
+          {/* 字段区：收件人 / 抄送（如有） / 时间 / 账号 */}
+          <div className="detail-meta">
+            <div className="meta-row">
+              <span className="meta-label">收件人</span>
+              <span className="meta-value">
+                {message.to.length > 0
+                  ? message.to.map(formatAddress).join(", ")
+                  : "（无收件人）"}
+              </span>
+            </div>
+            {message.cc.length > 0 && (
+              <div className="meta-row">
+                <span className="meta-label">抄送</span>
+                <span className="meta-value">{message.cc.map(formatAddress).join(", ")}</span>
               </div>
-            </>
-          )}
-
-        {/* 头部字段：发件人 / 收件人 / 抄送（如有） / 附件（如有） / 时间。
-            QQ 邮件式的排法——比「头像+两行小字」信息更全、更易扫。
-            列表里已经显示过名字，这里给**完整**形式（含邮箱）。 */}
-        <div className="reader-meta">
-          <div className="meta-row">
-            <span className="meta-label">发件人</span>
-            <span className="meta-value">
-              {message.from.map(formatAddress).join(", ") || "（未知发件人）"}
-            </span>
-          </div>
-          <div className="meta-row">
-            <span className="meta-label">收件人</span>
-            <span className="meta-value">
-              {message.to.length > 0
-                ? message.to.map(formatAddress).join(", ")
-                : "（无收件人）"}
-            </span>
-          </div>
-          {message.cc.length > 0 && (
+            )}
             <div className="meta-row">
-              <span className="meta-label">抄送</span>
-              <span className="meta-value">{message.cc.map(formatAddress).join(", ")}</span>
+              <span className="meta-label">时间</span>
+              <span className="meta-value">
+                {formatChineseDetailTime(pickTime(message.dateSent, message.internalDate))}
+              </span>
             </div>
-          )}
-          {message.hasAttachment && (
             <div className="meta-row">
-              <span className="meta-label">附件</span>
-              <span className="meta-value">有（正文下方可下载）</span>
+              <span className="meta-label">账号</span>
+              <span className="meta-value">
+                <span className="account-badge">{accountEmail ?? "当前账户"}</span>
+              </span>
             </div>
-          )}
-          <div className="meta-row">
-            <span className="meta-label">时间</span>
-            <span className="meta-value">
-              {formatDetailTime(pickTime(message.dateSent, message.internalDate))}
-            </span>
           </div>
-        </div>
 
           {loading && <p className="reader-empty">正在取正文…</p>}
 

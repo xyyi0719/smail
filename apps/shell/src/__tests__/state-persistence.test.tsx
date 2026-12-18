@@ -4,8 +4,11 @@
  * 前端不在本地「猜」标记位：写完标记会重新拉一次列表，用后端
  * （服务器快照 + 未提交意图账本）返回的状态当准。这组用例盯的就是
  * 这条链路——标记完再拉一次，星标 / 已读的高亮还得在。
+ *
+ * 星标按钮在**列表行**与**正文工具条**各有一个（打开邮件后同时在场），
+ * 所以断言限定在列表里查。
  */
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { createBackend } from "../test/backend";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
 import { ACCOUNT_EMAIL, renderApp, settle } from "../test/harness";
@@ -43,13 +46,13 @@ describe("重新拉取列表后状态不丢", () => {
 
     const before = backend.callsTo("list_messages").length;
 
-    await user.click(screen.getByRole("button", { name: "加星标" }));
+    await user.click(within(screen.getByTestId("message-list")).getByRole("button", { name: "加星标" }));
     await settle();
 
     // 写完之后确实重新拉了一次列表（状态来自后端，不是前端自己改的）。
     expect(backend.callsTo("list_messages").length).toBeGreaterThan(before);
     // 重新拉回来的那一份，星标高亮还在。
-    const starred = screen.getByRole("button", { name: "取消星标" });
+    const starred = within(screen.getByTestId("message-list")).getByRole("button", { name: "取消星标" });
     expect(starred).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -59,14 +62,14 @@ describe("重新拉取列表后状态不丢", () => {
     await openFolder();
 
     // 加星标 + 标记已读。
-    await user.click(screen.getByRole("button", { name: "加星标" }));
+    await user.click(within(screen.getByTestId("message-list")).getByRole("button", { name: "加星标" }));
     await settle();
     await user.click(screen.getByRole("button", { name: /测试邮件/ }));
     await settle();
     await user.click(screen.getByRole("button", { name: "标记为已读" }));
     await settle();
 
-    expect(screen.getByRole("button", { name: "取消星标" })).toHaveAttribute(
+    expect(within(screen.getByTestId("message-list")).getByRole("button", { name: "取消星标" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -82,7 +85,7 @@ describe("重新拉取列表后状态不丢", () => {
     await settle();
 
     expect(backend.callsTo("sync_account")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "取消星标" })).toHaveAttribute(
+    expect(within(screen.getByTestId("message-list")).getByRole("button", { name: "取消星标" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );

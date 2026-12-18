@@ -5,14 +5,13 @@ import MobileTabBar from "./components/MobileTabBar";
 import MobileSearch from "./components/MobileSearch";
 import MobileMailboxSheet from "./components/MobileMailboxSheet";
 import { useNarrow } from "./useNarrow";
-import AccountSwitcher from "./components/AccountSwitcher";
-import { Settings, Mail, RefreshCw, Columns2, Columns3, Search, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { Mail, RefreshCw, Columns2, Columns3, Search, ChevronDown, SlidersHorizontal } from "lucide-react";
 import ComposePanel, { type ComposeSeed } from "./components/ComposePanel";
 import MessageList from "./components/MessageList";
 import MessageView from "./components/MessageView";
 import HeaderSearch, { type SearchHit } from "./components/HeaderSearch";
 import VaultSyncPanel from "./components/VaultSyncPanel";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
@@ -28,7 +27,7 @@ import { describeFlagIntent, isStarred, isUnread } from "./types";
 import { loadAttachmentLimits } from "./attachmentLimits";
 import "./tailwind.css";
 import { Skeleton } from "./components/ui/skeleton";
-import { Sheet, SheetTrigger, SheetContent, SheetHeader, SheetTitle, SheetBody } from "./components/ui/sheet";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetBody } from "./components/ui/sheet";
 import "./tokens.css";
 import "./App.css";
 import "./mail.css";
@@ -68,8 +67,6 @@ function App() {
   // 设置区才看到邮件——日常收发时那半屏是纯粹的干扰，而且每次滚动都要
   // 重新布局整页。收起之后首屏就是「文件夹 + 列表 + 正文」三栏。
   const [settingsOpen, setSettingsOpen] = useState(false);
-  // Ctrl+K 打开抽屉时，`onOpenAutoFocus` 里要把焦点交给**搜索框**而不是默认的第一格。
-  const focusSearchOnOpen = useRef(false);
   const narrow = useNarrow();
 
   // 手机端的「搜索页」与「邮箱/文件夹弹层」。
@@ -140,6 +137,22 @@ function App() {
 
   /** 当前列表里未读的封数（手机头部「未读 N」徽章）。 */
   const unreadCount = useMemo(() => messages.filter((item) => isUnread(item)).length, [messages]);
+
+  /** 侧栏标题：账户的显示名，没有就显示完整邮箱（只取本地部分会变成「me」这种没信息量的词）。 */
+  const accountTitle = useMemo(() => {
+    const account = accounts?.find((one) => one.id === accountId);
+    if (!account) return "邮件";
+    return account.displayName || account.email;
+  }, [accounts, accountId]);
+
+  /** 侧栏副标题：「N 账号 · M 未读」。 */
+  const accountSubtitle = `${accounts?.length ?? 0} 账号 · ${unreadCount} 未读`;
+
+  /** 文件夹右侧的封数：只给选中的那个（其它文件夹我们没有统计，不编造）。 */
+  const folderCounts = useMemo(
+    () => (folderId ? { [folderId]: messages.length } : {}),
+    [folderId, messages.length],
+  );
 
   const refresh = useCallback(async () => {
     try {
@@ -490,8 +503,8 @@ function App() {
       // 抽屉是非模态的（UI_DESIGN §4.1），聚焦后主界面仍可用。
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        focusSearchOnOpen.current = true;
-        setSettingsOpen(true);
+        // 搜索框在列表头里（桌面）；手机端没有全局搜索框，不处理。
+        document.querySelector<HTMLInputElement>(".topbar-search-form input")?.focus();
         return;
       }
 
@@ -586,76 +599,31 @@ function App() {
 
   return (
     <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
-      <header className="topbar">
-        <div className="topbar-brand">
-          <span className="topbar-mark" aria-hidden="true">
-            <Mail size={16} strokeWidth={2.2} />
-          </span>
-          <h1 className="topbar-name">Xremail</h1>
-        </div>
-
-        <HeaderSearch onOpen={handleOpenHit} onError={handleError} />
-
-        <div className="topbar-right">
-          {accounts !== null && (
-            <AccountSwitcher
-              accounts={accounts}
-              selectedId={accountId}
-              onSelect={(account) => setAccountId(account.id)}
-            />
-          )}
-          {/* 「账户与设置」收进右侧抽屉：设置是低频动作，不该把邮件推走。 */}
-          <Sheet modal={false} open={settingsOpen} onOpenChange={setSettingsOpen}>
-            <SheetTrigger asChild>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                data-testid="settings-toggle"
-                aria-label="账户与设置"
-                title="账户与设置"
-              >
-                <Settings size={18} strokeWidth={1.9} />
-              </button>
-            </SheetTrigger>
-            <SheetContent
-              onOpenAutoFocus={(event) => {
-                if (!focusSearchOnOpen.current) {
-                  // ⚙ 点开：让 Radix 默认聚焦第一格表单。
-                  return;
-                }
-                // **Ctrl+K 进来：焦点必须落在搜索框上**。
-                // 不能用 setTimeout/rAF 去抢——Radix 的默认聚焦会在挂载后
-                // 再移一次焦点，比任何定时器都晚（实测输入落空）。
-                // 正确姿势是拦下它自己的 onOpenAutoFocus，此刻内容已挂载。
-                event.preventDefault();
-                focusSearchOnOpen.current = false;
-                document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
-              }}
-            >
-              <SheetHeader>
-                <SheetTitle className="text-lg font-semibold">账户与设置</SheetTitle>
-              </SheetHeader>
-              <SheetBody className="flex flex-col gap-6">
-                {/* `accounts` 在首帧是 `null`（还没拉回来）。加载态由下面的
-                    「加载中…」负责，这里只在拿到了之后才渲染管理卡。 */}
-                {accounts !== null && (
-                  <AccountList
-                    accounts={accounts}
-                    onSelect={(account) => setAccountId(account.id)}
-                    onDelete={handleDelete}
-                    onSynced={handleSynced}
-                    onError={handleError}
-                    onNotice={handleNotice}
-                    onChanged={refresh}
-                  />
-                )}
-                <AccountForm onCreated={refresh} />
-                <VaultSyncPanel onImported={refresh} />
-              </SheetBody>
-            </SheetContent>
-          </Sheet>
-        </div>
-      </header>
+      {/* 「账户与设置」是低频动作：入口在侧栏底部（手机在 dock 的「设置」），
+          面板本身挂在根部——抽屉非模态，开着的时候主界面照常能用。 */}
+      <Sheet modal={false} open={settingsOpen} onOpenChange={setSettingsOpen}>
+        <SheetContent>
+          <SheetHeader>
+            <SheetTitle className="text-lg font-semibold">账户与设置</SheetTitle>
+          </SheetHeader>
+          <SheetBody className="flex flex-col gap-6">
+            {/* `accounts` 在首帧是 `null`（还没拉回来）。这里只在拿到了之后才渲染管理卡。 */}
+            {accounts !== null && (
+              <AccountList
+                accounts={accounts}
+                onSelect={(account) => setAccountId(account.id)}
+                onDelete={handleDelete}
+                onSynced={handleSynced}
+                onError={handleError}
+                onNotice={handleNotice}
+                onChanged={refresh}
+              />
+            )}
+            <AccountForm onCreated={refresh} />
+            <VaultSyncPanel onImported={refresh} />
+          </SheetBody>
+        </SheetContent>
+      </Sheet>
 
       {/* ---- 手机（≤760px）顶部：大标题 + 未读徽章 + 搜索钮 + 筛选行 ---- */}
       {narrow && !mobileSearchOpen && message === null && (
@@ -787,41 +755,54 @@ function App() {
           >
             {!narrow && (
               <FolderNav
+                title={accountTitle}
+                subtitle={accountSubtitle}
                 folders={folders}
                 selectedId={folderId}
+                counts={folderCounts}
                 onSelect={(folder) => setFolderId(folder.id)}
                 onCompose={openCompose}
                 composeDisabled={!accountId}
+                accounts={accounts ?? []}
+                accountId={accountId}
+                onSelectAccount={(account) => setAccountId(account.id)}
+                onOpenSettings={() => setSettingsOpen(true)}
               />
             )}
 
             <section className="list" aria-label="邮件列表">
-              <div className="list-toolbar">
+              {/* 列表头：搜索框（⌘K）+ 刷新 + 两栏/三栏切换。 */}
+              {!narrow && (
+                <div className="list-head">
+                  <HeaderSearch onOpen={handleOpenHit} onError={handleError} />
+                  <button
+                    type="button"
+                    className="tool-btn"
+                    aria-label="刷新"
+                    title="刷新"
+                    onClick={() => void handleSync()}
+                    disabled={!accountId || syncing}
+                  >
+                    <RefreshCw size={16} strokeWidth={1.9} className={syncing ? "spin" : undefined} />
+                  </button>
+                  {/* 两栏 / 三栏切换：三栏 = 列表与正文并排；两栏 = 点开邮件整页显示正文。 */}
+                  <button
+                    type="button"
+                    className="tool-btn"
+                    data-testid="layout-toggle"
+                    aria-label={layout === "3col" ? "切换为两栏" : "切换为三栏"}
+                    title={layout === "3col" ? "切换为两栏（点开邮件后整页显示）" : "切换为三栏（列表与正文并排）"}
+                    onClick={() => setLayout(layout === "3col" ? "2col" : "3col")}
+                  >
+                    {layout === "3col" ? <Columns2 size={16} strokeWidth={1.9} /> : <Columns3 size={16} strokeWidth={1.9} />}
+                  </button>
+                </div>
+              )}
+              <div className="list-caption">
                 <span className="list-count">
                   {folderName ?? "邮件"}
-                  {messages.length > 0 && <span className="list-count-num">{messages.length}</span>}
+                  {messages.length > 0 && <span className="list-count-num">{messages.length} 封</span>}
                 </span>
-                <button
-                  type="button"
-                  className="tool-btn"
-                  aria-label="刷新"
-                  title="刷新"
-                  onClick={() => void handleSync()}
-                  disabled={!accountId || syncing}
-                >
-                  <RefreshCw size={16} strokeWidth={1.9} className={syncing ? "spin" : undefined} />
-                </button>
-                {/* 两栏 / 三栏切换：三栏 = 列表与正文并排；两栏 = 点开邮件整页显示正文。 */}
-                <button
-                  type="button"
-                  className="tool-btn"
-                  data-testid="layout-toggle"
-                  aria-label={layout === "3col" ? "切换为两栏" : "切换为三栏"}
-                  title={layout === "3col" ? "切换为两栏（点开邮件后整页显示）" : "切换为三栏（列表与正文并排）"}
-                  onClick={() => setLayout(layout === "3col" ? "2col" : "3col")}
-                >
-                  {layout === "3col" ? <Columns2 size={16} strokeWidth={1.9} /> : <Columns3 size={16} strokeWidth={1.9} />}
-                </button>
               </div>
               {accountId && folderId && (
                 <MessageList

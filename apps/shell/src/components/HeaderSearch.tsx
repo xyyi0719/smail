@@ -102,6 +102,7 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
             if (event.key === "Escape") setOpen(false);
           }}
         />
+        {query === "" && <kbd className="search-keycap">⌘K</kbd>}
         {query !== "" && (
           <button
             type="button"

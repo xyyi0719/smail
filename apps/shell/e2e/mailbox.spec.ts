@@ -12,7 +12,7 @@ test("打开文件夹后邮件列表按时间倒序显示标题和发件人", as
 
   // 工具条上显示当前文件夹名与条数（两封）。
   await expect(page.locator(".list-count")).toContainText("收件箱");
-  await expect(page.locator(".list-count-num")).toHaveText("2");
+  await expect(page.locator(".list-count-num")).toHaveText("2 封");
 
   const subjects = page.locator(".row-subject");
   await expect(subjects).toHaveCount(2);

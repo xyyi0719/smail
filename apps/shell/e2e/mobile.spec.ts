@@ -118,7 +118,7 @@ test.describe("移动端", () => {
 
     // 详情页头部：圆钮返回 / 更多；底部：回复 / 回复全部 / 转发
     await expect(page.locator(".mob-detail-top")).toBeVisible();
-    await expect(page.locator(".mob-sender")).toBeVisible();
+    await expect(page.locator(".reader-sender")).toBeVisible();
     await expect(page.locator(".mob-actionbar")).toContainText("回复");
     await expect(page.locator(".mob-actionbar")).toContainText("转发");
 
