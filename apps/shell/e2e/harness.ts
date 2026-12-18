@@ -59,7 +59,8 @@ export const test = base.extend<{
         // 没有可点的入口；桌面端仍然点一下，模拟真实用户的选择动作。
         const isMobile = (page.viewportSize()?.width ?? 1280) <= 760;
         if (!isMobile) {
-          const accountButton = page.getByRole("button", { name: ACCOUNT_EMAIL });
+          // 侧栏底部的账户行（无障碍名带「切换到」前缀，避免与设置里的账户按钮重名）。
+          const accountButton = page.getByRole("button", { name: `切换到 ${ACCOUNT_EMAIL}` });
           if (await accountButton.isVisible()) {
             await accountButton.click();
           }

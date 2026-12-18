@@ -22,7 +22,7 @@ interface Props {
    * 「加星 / 取消星」互相抵消，所以请求没回来之前按钮是禁用的。
    */
   onToggleStar: (message: Message) => void | Promise<void>;
-  /** 当前账户的邮箱地址（移动端每行右侧的「账号」小字，屏幕宽才有）。 */
+  /** 当前账户的邮箱（移动端每行右侧的「账号」小字；桌面在侧栏里，不显示）。 */
   accountEmail?: string | null;
 }
 
@@ -30,13 +30,16 @@ interface Props {
 const MOBILE_ROW_HEIGHT = 86;
 
 /**
- * 邮件列表（Gmail 式单行；移动端是三行卡片）。
+ * 邮件列表（桌面与移动端**同一套结构**，只按屏幕改密度）。
  *
- * 一行四段：**发件人 | 主题 — 摘要 | 附件 | 时间**，外加行首星标。
+ * 一行三段（参考 WaftMail）：
  *
- * 为什么是单行而不是两行卡片：分拣邮件时视线是**横向扫**的——
- * 发件人、主题、时间在同一行才能一眼比完。卡片式把每封邮件撑成两块，
- * 一屏少看一半，也更难横向对比。
+ * * 未读点槽（10px）——未读靠字重 + 一个 6px 圆点，不靠底色；
+ * * 头像（浅底彩字，按地址哈希取色相——同一发件人永远同色）；
+ * * 三行文字：发件人 + 时间 / 主题 / 摘要（移动端第二行右侧多一个「账号」）。
+ *
+ * 星标、附件图标与时间在主按钮**外面**的 `.row-side` 里：按钮里不能套按钮。
+ * 点那一小块等同于点这一行，点星标只切星标。
  */
 function MessageList({
   ordered,
@@ -47,8 +50,7 @@ function MessageList({
 }: Props) {
   // 正在提交星标意图的那封邮件（uid）；同一时刻只允许一个。
   const [pendingUid, setPendingUid] = useState<number | null>(null);
-  // 移动端是三行卡片（发件人/主题/摘要），行高与桌面单行不同；
-  // 虚拟列表的滚动位置按行高算，所以必须传进去。
+  // 移动端行高与桌面不同；虚拟列表的滚动位置按行高算，所以必须传进去。
   const narrow = useNarrow();
 
   if (ordered.length === 0) {
@@ -89,27 +91,18 @@ function MessageList({
           onClick={() => onSelect(message)}
           data-testid="message-item"
         >
-          {/* 发件人头像：按地址哈希取固定色相——同一发件人永远同色，扫一眼认人 */}
+          {/* 未读圆点：独立槽位，不挤头像。 */}
+          <span className="row-dot" aria-hidden="true" />
           <span className="row-avatar" aria-hidden="true" data-hue={avatarHue(sender?.email ?? "")}>
             {avatarInitial(sender?.name ?? sender?.email ?? "?")}
           </span>
-          {/* **名字与主题分列**（QQ 邮件桌面版的做法）：视线竖着扫名字列、
-              横着扫主题列，比混排一行更容易对上同一封。 */}
           <span className="row-from">{senderName}</span>
           <span className={unread ? "row-subject row-unread" : "row-subject"}>
             {message.subject || "（无主题）"}
           </span>
-          {message.snippet && <span className="row-snippet">{message.snippet}</span>}
+          <span className="row-snippet">{message.snippet ?? ""}</span>
           {accountEmail && <span className="row-account">{accountEmail}</span>}
-          {message.hasAttachment && (
-            <Paperclip size={13} strokeWidth={2} className="row-clip" aria-label="有附件" />
-          )}
         </button>
-        {/*
-          时间与星标放在主按钮**外面**：按钮里不能再套按钮（无效 HTML）。
-          星标紧贴时间左侧（参考图的排法）；点这一小块等同于点这一行，
-          点星标只切星标（`stopPropagation`）。
-        */}
         <div className="row-side" onClick={() => onSelect(message)}>
           <button
             type="button"
@@ -125,6 +118,9 @@ function MessageList({
           >
             <Star size={15} strokeWidth={1.9} aria-hidden="true" fill={starred ? "currentColor" : "none"} />
           </button>
+          {message.hasAttachment && (
+            <Paperclip size={13} strokeWidth={2} className="row-clip" aria-label="有附件" />
+          )}
           <span className="row-date">{rowTime}</span>
         </div>
       </div>

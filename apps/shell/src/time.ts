@@ -20,21 +20,8 @@ export function pickTime(
 const pad = (n: number): string => String(n).padStart(2, "0");
 
 /**
- * 正文页头部用的**完整时间**：`2026-12-04 15:30`。
+ * 详情页的时间格式：`2026年12月1日 星期二 18:08`（桌面与移动端共用）。
  * 列表的短时间（"昨天"/"09:05"）在正文里不够——读者要知道确切日期。
- */
-export function formatDetailTime(ms: number | null): string {
-  if (ms === null) return "";
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime())) return "";
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
-    d.getHours(),
-  )}:${pad(d.getMinutes())}`;
-}
-
-/**
- * 移动端详情页的时间格式：`2026年12月1日 星期二 18:08`。
- * 参考设计的详情页用的是中文完整日期 + 星期。
  */
 export function formatChineseDetailTime(ms: number | null): string {
   if (ms === null) return "";
