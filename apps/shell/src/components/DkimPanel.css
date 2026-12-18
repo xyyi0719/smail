@@ -1,12 +1,14 @@
+/* 子面板：浅底圆角块，不画虚线框（与授权码那块同一套）。 */
 .dkim-panel {
   display: flex;
   flex-direction: column;
   gap: 6px;
   width: 100%;
   margin-top: 6px;
-  padding: 10px;
-  border: 1px dashed color-mix(in srgb, currentColor 30%, transparent);
-  border-radius: 8px;
+  padding: 12px;
+  background: var(--canvas);
+  border: 0;
+  border-radius: 10px;
 }
 
 .dkim-status {
@@ -14,8 +16,8 @@
 }
 
 .dkim-dns {
-  font-size: 0.85rem;
-  opacity: 0.85;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
 .dkim-record {
@@ -25,7 +27,8 @@
 }
 
 .dkim-label {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
 }
 
 .dkim-key {
