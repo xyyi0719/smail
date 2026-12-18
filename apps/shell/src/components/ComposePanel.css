@@ -11,8 +11,9 @@
 .compose-drafts {
   margin-bottom: 1rem;
   padding: 0.75rem;
-  border: 1px dashed color-mix(in srgb, currentColor 25%, transparent);
-  border-radius: 0.6rem;
+  background: var(--canvas);
+  border: 0;
+  border-radius: 10px;
 }
 
 .compose-drafts-head {
@@ -70,13 +71,13 @@
 }
 
 .compose-draft-open:hover {
-  background: color-mix(in srgb, currentColor 8%, transparent);
+  background: var(--wash);
 }
 
-/* 正在编辑的那份：描一圈，让人一眼看到「我现在改的是这封」。 */
+/* 正在编辑的那份：浅底加粗，让人一眼看到「我现在改的是这封」。 */
 .compose-draft-open[aria-current="true"] {
-  border-color: color-mix(in srgb, currentColor 35%, transparent);
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  background: var(--wash-strong);
+  font-weight: 600;
 }
 
 .compose-draft-subject {
@@ -115,8 +116,9 @@
 }
 
 .compose-mode-button[aria-pressed="true"] {
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  background: var(--wash-strong);
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* ---- 地址提示 ---- */
@@ -215,17 +217,18 @@
 .compose-rich-body {
   min-height: 9rem;
   font: inherit;
-  color: inherit;
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-radius: 0.4rem;
-  padding: 0.4rem 0.55rem;
+  color: var(--text);
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  padding: 0.45rem 0.6rem;
   overflow-wrap: anywhere;
 }
 
 .compose-rich-body:focus-visible {
-  outline: 2px solid color-mix(in srgb, currentColor 45%, transparent);
-  outline-offset: 1px;
+  outline: 0;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--selection);
 }
 
 /* ---- 不确定结果的两个动作 ---- */

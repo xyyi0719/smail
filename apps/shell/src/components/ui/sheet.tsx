@@ -1,6 +1,7 @@
 import * as React from "react";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
+import { X } from "lucide-react";
 import { cn } from "../../lib/utils";
 
 /**
@@ -38,13 +39,15 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
-  "fixed z-30 flex flex-col gap-4 bg-background shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out",
+  // z-50：盖过底部的 dock（z-30）与写邮件圆钮（z-31）——手机上设置就是一整页。
+  "fixed z-50 flex flex-col gap-4 bg-[var(--canvas)] shadow-lg transition ease-in-out data-[state=open]:animate-in data-[state=closed]:animate-out",
   {
     variants: {
       side: {
         // 抽屉从右滑入，占屏幕右侧固定宽度；小屏时占满。
         right:
-          "inset-y-0 right-0 h-full w-3/4 sm:max-w-[30rem] border-l border-border data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right",
+          // 手机上占满（设置在手机上就是一整页）；桌面占右侧一栏。
+          "inset-y-0 right-0 h-full w-full sm:w-3/4 sm:max-w-[30rem] border-l border-border data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right",
       },
     },
     defaultVariants: { side: "right" },
@@ -76,10 +79,10 @@ const SheetContent = React.forwardRef<
     >
       {children}
       <SheetPrimitive.Close
-        className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:outline-ring"
+        className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--wash)] hover:text-[var(--text)]"
         aria-label="关闭设置"
       >
-        ✕
+        <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
       </SheetPrimitive.Close>
     </SheetPrimitive.Content>
   </SheetPortal>
@@ -87,11 +90,11 @@ const SheetContent = React.forwardRef<
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col gap-1 border-b border-border p-4", className)} {...props} />
+  <div className={cn("flex flex-col gap-1 border-b border-border px-5 py-4", className)} {...props} />
 );
 
 const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex-1 overflow-y-auto p-4", className)} {...props} />
+  <div className={cn("flex-1 overflow-y-auto px-5 py-4 pb-8", className)} {...props} />
 );
 
 const SheetTitle = SheetPrimitive.Title;
