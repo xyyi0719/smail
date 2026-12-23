@@ -1,85 +1,61 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import AttachmentPanel from "./AttachmentPanel";
 import {
   Archive,
-  Trash2,
   ArrowLeft,
-  MailOpen,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Star,
+  FolderInput,
+  Forward,
+  Mail,
+  MailOpen,
   MoreHorizontal,
   Reply,
   ReplyAll,
-  Forward,
+  Star,
+  Trash2,
 } from "lucide-react";
-import { formatChineseDetailTime, pickTime } from "../time";
-import type { Message, MessageBody } from "../types";
-import { formatAddress, isStarred, isUnread } from "../types";
+import AttachmentPanel from "./AttachmentPanel";
+import MoveFolderMenu from "./MoveFolderMenu";
+import { Skeleton } from "./ui/skeleton";
+import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
+import type { Folder, Message, MessageBody } from "../types";
+import { findArchiveFolder, formatAddress, isStarred, isUnread } from "../types";
 import { avatarHue, avatarInitial } from "../avatar";
 import { useNarrow } from "../useNarrow";
 
 interface Props {
   accountId: string;
   folderId: string;
+  folders: Folder[];
   message: Message;
-  /** 切换已读 / 未读。 */
   onToggleSeen: (message: Message) => void | Promise<void>;
   onError: (message: string) => void;
-  /**
-   * 附件列表拉不出来时的回调，和 `onError` **分开**。
-   *
-   * `onError`（App 的 `handleError`）除了记错误还会清掉当前选中的邮件；
-   * 附件拉不出来不该让整封信消失，所以这里给一条独立的通道。
-   */
   onAttachmentError: (message: string) => void;
-  /** 两栏模式与窄屏下的「返回列表」：桌面三栏并排时按钮由 CSS 隐藏。 */
   onBack: () => void;
-  /** 当前账户的邮箱（「账号」徽章）。 */
   accountEmail?: string | null;
-  /** 切换星标（工具条 / 手机顶部圆钮）。 */
   onToggleStar?: () => void;
-  /** 手机底部动作条：回复 / 回复全部 / 转发。 */
-  onReply?: (kind: "reply" | "reply_all" | "forward") => void;
+  onArchive?: (message: Message) => void | Promise<void>;
+  onMove?: (message: Message, destination: Folder) => void | Promise<void>;
+  onDelete?: (message: Message) => void | Promise<void>;
+  onReply?: (kind: "reply" | "reply_all" | "forward", body: MessageBody | null) => void;
+  /** 正文加载完通知外层（便于快捷键 r/a/f 引用正文）。 */
+  onBodyChange?: (body: MessageBody | null) => void;
 }
 
 /**
- * 邮件正文。
+ * 邮件正文阅读区（桌面 + 移动共用结构）。
  *
- * ## 两端同一套结构
- *
- * 大标题 → 发件人块（头像 + 名字 + 邮箱）→ 字段区（收件人 / 抄送 / 时间 /
- * 账号）→ 正文 → 附件卡。桌面与移动端**只差密度与外框**（手机多一圈圆钮头
- * 和底部的回复条），颜色与字号节奏是 tokens.css 的同一套。
- *
- * ## 为什么可以渲染 HTML
- *
- * 渲染的是**后端消毒过的** HTML（`htmlSafe`），不是原始邮件正文：
- * 消毒在后端完成（`xremail-core::html`），脚本、事件处理器、
- * 远程图片都已经没了，**原始 HTML 根本不出后端**（ARCHITECTURE §9.1）。
- * 前端再渲染一次，等于让邮件内容拿到一个 XSS 口子。
- *
- * 真实情况：国内服务商的邮件**大多是 HTML-only**（没有 text/plain），
- * 实测 163 / QQ / 沃三家的抽样邮件纯文本都是 0 字。
- * 只显示源码的话，这类邮件等于**读不了**。
- *
- * ## 为什么链接不让应用自己跳
- *
- * 邮件里的 `<a href="https://…">` 一旦让 webview 自己跳，
- * 整个应用窗口就被那个网页顶掉了——用户的邮件客户端**没了**。
- * 所以正文里的链接一律交给**系统浏览器**打开（`opener` 插件）。
- *
- * ## 为什么打开邮件不自动标记已读
- *
- * 用户可能只是瞄一眼、扫一眼列表，结果服务器上的已读位被改了——
- * 那是**改变了他的邮箱状态**，而他并没有要求过。所以这里只给一个
- * 显式的「标记为已读 / 标记为未读」按钮，改不改由用户决定。
+ * - 只渲染后端消毒过的 `htmlSafe`（链接交由系统浏览器打开，不让应用跳走）。
+ * - 打开邮件**不自动**标已读；工具栏保留唯一一份同名「标记为已读 / 标记为未读」。
+ * - 完整接通归档 / 移动到文件夹 / 删除 / 回复 / 回复全部 / 转发。
  */
 function MessageView({
   accountId,
   folderId,
+  folders,
   message,
   onToggleSeen,
   onError,
@@ -87,26 +63,40 @@ function MessageView({
   onBack,
   accountEmail = null,
   onToggleStar,
+  onArchive,
+  onMove,
+  onDelete,
   onReply,
+  onBodyChange,
 }: Props) {
   const [body, setBody] = useState<MessageBody | null>(null);
   const [loading, setLoading] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  // 手机专属件（圆钮头、更多菜单、底部动作条）只在窄屏渲染。
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [mobMoveOpen, setMobMoveOpen] = useState(false);
+  const [metaExpanded, setMetaExpanded] = useState(false);
   const narrow = useNarrow();
 
   const starred = isStarred(message);
+  const unread = isUnread(message);
   const sender = message.from[0] ?? null;
   const senderName = sender ? sender.name || sender.email : "（未知发件人）";
   const senderEmail = sender?.email ?? "";
+  const archiveFolder = findArchiveFolder(folders);
+  const canDirectArchive = archiveFolder !== null && archiveFolder.id !== folderId;
+  const sentMs = pickTime(message.dateSent, message.internalDate);
 
   useEffect(() => {
     setMoreOpen(false);
+    setMoveOpen(false);
+    setMobMoveOpen(false);
+    setMetaExpanded(false);
   }, [message.uid]);
 
   useEffect(() => {
     let disposed = false;
     setBody(null);
+    onBodyChange?.(null);
     setLoading(true);
 
     void invoke<MessageBody | null>("open_message", {
@@ -117,6 +107,7 @@ function MessageView({
       .then((result) => {
         if (!disposed) {
           setBody(result);
+          onBodyChange?.(result);
         }
       })
       .catch((e) => {
@@ -133,38 +124,35 @@ function MessageView({
     return () => {
       disposed = true;
     };
-  }, [accountId, folderId, message.uid, onError]);
+  }, [accountId, folderId, message.uid, onError, onBodyChange]);
 
   const plain = body?.textPlain ?? null;
   const html = body?.htmlSafe ?? null;
 
-  /**
-   * 正文里的链接一律交给系统浏览器。
-   *
-   * 邮件内容不可信：让 webview 自己跳会把整个应用窗口换成那个网页。
-   * 这里 `preventDefault` 掉，然后交给 `opener` 插件开系统浏览器。
-   */
   const handleBodyClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const anchor = (event.target as HTMLElement).closest("a");
     const href = anchor?.getAttribute("href");
-    if (!href) {
-      return;
-    }
-    // 不管什么链接都不让应用自己跳。
+    if (!href) return;
     event.preventDefault();
-    if (!/^(https?:|mailto:)/i.test(href)) {
-      return;
-    }
-    void openUrl(href).catch(() => {
-      // 打开失败（比如系统没有浏览器）不该把整个应用搞崩。
-    });
+    if (!/^(https?:|mailto:)/i.test(href)) return;
+    void openUrl(href).catch(() => undefined);
   };
+
+  const handleArchiveClick = (isMobile: boolean) => {
+    if (canDirectArchive && onArchive) {
+      void onArchive(message);
+    } else if (isMobile) {
+      setMobMoveOpen(true);
+    } else {
+      setMoveOpen(true);
+    }
+  };
+
+  const moveTargets = folders.filter((folder) => folder.id !== folderId);
 
   return (
     <article className="reader">
-      {/* ---- 手机专属（参考设计第 3 张）----
-          圆钮头 + 更多菜单。只在窄屏渲染：桌面有工具条，DOM 里不该有
-          第二套「星标 / 标记为已读」按钮。 */}
+      {/* ---- 移动端专属顶部圆钮栏 + 更多菜单 ---- */}
       {narrow && (
         <>
           <div className="mob-detail-top">
@@ -204,38 +192,155 @@ function MessageView({
                   void onToggleSeen(message);
                 }}
               >
-                {isUnread(message) ? "标记为已读" : "标记为未读"}
+                {unread ? (
+                  <MailOpen size={16} strokeWidth={1.9} aria-hidden="true" />
+                ) : (
+                  <Mail size={16} strokeWidth={1.9} aria-hidden="true" />
+                )}
+                {unread ? "标记为已读" : "标记为未读"}
               </button>
-              <button type="button" role="menuitem">归档</button>
-              <button type="button" role="menuitem">删除</button>
+              {onArchive && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    handleArchiveClick(true);
+                  }}
+                >
+                  <Archive size={16} strokeWidth={1.9} aria-hidden="true" />
+                  {canDirectArchive ? "归档" : "移动到…"}
+                </button>
+              )}
+              {onMove && moveTargets.length > 0 && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    setMobMoveOpen(true);
+                  }}
+                >
+                  <FolderInput size={16} strokeWidth={1.9} aria-hidden="true" />
+                  移动到文件夹…
+                </button>
+              )}
+              {onDelete && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="mob-menu-danger"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    void onDelete(message);
+                  }}
+                >
+                  <Trash2 size={16} strokeWidth={1.9} aria-hidden="true" />
+                  删除
+                </button>
+              )}
+            </div>
+          )}
+          {mobMoveOpen && onMove && (
+            <div
+              className="mob-sheet-backdrop"
+              data-testid="move-sheet"
+              onClick={() => setMobMoveOpen(false)}
+              role="presentation"
+            >
+              <div
+                className="mob-sheet"
+                role="dialog"
+                aria-label="移动到文件夹"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <div className="mob-sheet-handle" aria-hidden="true" />
+                <h2 className="mob-sheet-title">移动到文件夹</h2>
+                {moveTargets.length === 0 ? (
+                  <p className="mob-search-hint">没有其他文件夹</p>
+                ) : (
+                  moveTargets.map((folder) => (
+                    <button
+                      key={folder.id}
+                      type="button"
+                      className="mob-sheet-item"
+                      onClick={() => {
+                        setMobMoveOpen(false);
+                        void onMove(message, folder);
+                      }}
+                    >
+                      <span className="mob-sheet-item-text">{folder.name}</span>
+                    </button>
+                  ))
+                )}
+              </div>
             </div>
           )}
         </>
       )}
 
-      {/* 工具条：读长邮件时"归档/标记已读/星标"始终在眼前；删除靠右。 */}
+      {/* ---- 桌面端顶部操作工具条 ---- */}
       <div className="reader-toolbar">
-        {/* 返回列表：两栏模式出现（桌面三栏并排时不需要；手机用上面的圆钮）。 */}
-        <button type="button" className="tool-btn reader-back" aria-label="返回列表" title="返回列表" onClick={onBack}>
-          <ArrowLeft size={18} strokeWidth={1.9} />
+        <button
+          type="button"
+          className="tool-btn reader-back"
+          aria-label="返回列表"
+          title="返回列表"
+          onClick={onBack}
+        >
+          <ArrowLeft size={17} strokeWidth={1.9} />
         </button>
-        <button type="button" className="tool-btn" title="归档" aria-label="归档">
-          <Archive size={17} strokeWidth={1.9} />
-        </button>
+
+        {onArchive && (
+          <button
+            type="button"
+            className="tool-btn"
+            title={canDirectArchive ? "归档（e）" : "归档（选择目标文件夹）"}
+            aria-label="归档"
+            onClick={() => handleArchiveClick(false)}
+          >
+            <Archive size={17} strokeWidth={1.9} />
+          </button>
+        )}
+
+        {onMove && (
+          <div className="move-menu-anchor">
+            <button
+              type="button"
+              className="tool-btn"
+              title="移动到文件夹"
+              aria-label="移动到"
+              aria-expanded={moveOpen}
+              onClick={() => setMoveOpen((prev) => !prev)}
+            >
+              <FolderInput size={17} strokeWidth={1.9} />
+            </button>
+            {moveOpen && (
+              <MoveFolderMenu
+                folders={folders}
+                currentFolderId={folderId}
+                onSelect={(folder) => void onMove(message, folder)}
+                onClose={() => setMoveOpen(false)}
+              />
+            )}
+          </div>
+        )}
+
         <button
           type="button"
           className="tool-btn"
-          title={isUnread(message) ? "标记为已读" : "标记为未读"}
-          aria-label={isUnread(message) ? "标记为已读" : "标记为未读"}
+          title={unread ? "标记为已读（u）" : "标记为未读（u）"}
+          aria-label={unread ? "标记为已读" : "标记为未读"}
           onClick={() => void onToggleSeen(message)}
         >
-          <MailOpen size={17} strokeWidth={1.9} />
+          {unread ? <MailOpen size={17} strokeWidth={1.9} /> : <Mail size={17} strokeWidth={1.9} />}
         </button>
+
         {onToggleStar && (
           <button
             type="button"
             className={starred ? "tool-btn tool-btn-star-on" : "tool-btn"}
-            title={starred ? "取消星标" : "加星标"}
+            title={starred ? "取消星标（s）" : "加星标（s）"}
             aria-label={starred ? "取消星标" : "加星标"}
             aria-pressed={starred}
             onClick={onToggleStar}
@@ -243,31 +348,86 @@ function MessageView({
             <Star size={17} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
           </button>
         )}
-        <button type="button" className="tool-btn" title="删除" aria-label="删除">
-          <Trash2 size={17} strokeWidth={1.9} />
-        </button>
+
+        {onReply && (
+          <>
+            <span className="reader-toolbar-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="tool-btn"
+              title="回复（r）"
+              aria-label="回复此邮件"
+              onClick={() => onReply("reply", body)}
+            >
+              <Reply size={17} strokeWidth={1.9} />
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="回复全部（a）"
+              aria-label="全部回复此邮件"
+              onClick={() => onReply("reply_all", body)}
+            >
+              <ReplyAll size={17} strokeWidth={1.9} />
+            </button>
+            <button
+              type="button"
+              className="tool-btn"
+              title="转发（f）"
+              aria-label="转发此邮件"
+              onClick={() => onReply("forward", body)}
+            >
+              <Forward size={17} strokeWidth={1.9} />
+            </button>
+          </>
+        )}
+
+        {onDelete && (
+          <button
+            type="button"
+            className="tool-btn tool-btn-danger reader-toolbar-end"
+            title="删除（#）"
+            aria-label="删除"
+            onClick={() => void onDelete(message)}
+          >
+            <Trash2 size={17} strokeWidth={1.9} />
+          </button>
+        )}
       </div>
 
       <div className="reader-scroll">
         <div className="reader-inner">
           <h2 className="reader-subject">{message.subject || "（无主题）"}</h2>
 
-          {/* 发件人块：头像 + 名字 + 邮箱 */}
+          {/* ---- 发件人行（点击展开/收起完整元信息） ---- */}
           <div className="reader-sender">
             <span className="row-avatar" aria-hidden="true" data-hue={avatarHue(senderEmail)}>
               {avatarInitial(senderName)}
             </span>
             <div className="reader-sender-text">
-              <div className="reader-sender-name">
-                {senderName}
-                <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
-              </div>
-              {senderEmail && <div className="reader-sender-email">{senderEmail}</div>}
+              <button
+                type="button"
+                className="reader-sender-toggle"
+                aria-expanded={metaExpanded}
+                onClick={() => setMetaExpanded((prev) => !prev)}
+              >
+                <span>{senderName}</span>
+                {metaExpanded ? (
+                  <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
+              <div className="reader-sender-sub">{senderEmail}</div>
+            </div>
+            <div className="reader-sender-right">
+              <span className="reader-sender-time">{formatRowTime(sentMs)}</span>
+              {accountEmail && <span className="account-badge">{accountEmail}</span>}
             </div>
           </div>
 
-          {/* 字段区：收件人 / 抄送（如有） / 时间 / 账号 */}
-          <div className="detail-meta">
+          {/* 完整元信息（默认紧凑呈现，点击发件人行展开完整时间与账号） */}
+          <div className={metaExpanded ? "detail-meta detail-meta-expanded" : "detail-meta"}>
             <div className="meta-row">
               <span className="meta-label">收件人</span>
               <span className="meta-value">
@@ -282,25 +442,32 @@ function MessageView({
                 <span className="meta-value">{message.cc.map(formatAddress).join(", ")}</span>
               </div>
             )}
-            <div className="meta-row">
-              <span className="meta-label">时间</span>
-              <span className="meta-value">
-                {formatChineseDetailTime(pickTime(message.dateSent, message.internalDate))}
-              </span>
-            </div>
-            <div className="meta-row">
-              <span className="meta-label">账号</span>
-              <span className="meta-value">
-                <span className="account-badge">{accountEmail ?? "当前账户"}</span>
-              </span>
-            </div>
+            {metaExpanded && (
+              <>
+                <div className="meta-row">
+                  <span className="meta-label">时间</span>
+                  <span className="meta-value">{formatChineseDetailTime(sentMs)}</span>
+                </div>
+                <div className="meta-row">
+                  <span className="meta-label">账号</span>
+                  <span className="meta-value">{accountEmail ?? "当前账户"}</span>
+                </div>
+              </>
+            )}
           </div>
 
-          {loading && <p className="reader-empty">正在取正文…</p>}
+          <div className="reader-body-divider" aria-hidden="true" />
+
+          {loading && (
+            <div className="reader-skeleton" aria-label="正在加载正文">
+              <Skeleton className="h-4 w-5/6" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-4/5" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+          )}
 
           {!loading && html && (
-            // 消毒过的 HTML：标签与属性都在白名单里，
-            // 脚本、事件处理器、远程图片都没了（ARCHITECTURE §9.1）。
             <div
               className="message-body message-body-html"
               onClick={handleBodyClick}
@@ -312,10 +479,6 @@ function MessageView({
 
           {!loading && !html && !plain && <p className="reader-empty">这封邮件没有正文。</p>}
 
-          {/*
-            附件在正文**下面**：先读信再看附件，和所有邮件客户端一样。
-            正文还在取的时候先不问附件（省一次往返）。
-          */}
           <AttachmentPanel
             accountId={accountId}
             folderId={folderId}
@@ -323,20 +486,51 @@ function MessageView({
             ready={!loading}
             onError={onAttachmentError}
           />
+
+          {/* ---- 桌面端底部快捷回复栏 ---- */}
+          {!narrow && onReply && (
+            <div className="reader-reply-bar">
+              <button
+                type="button"
+                className="reader-reply-btn"
+                onClick={() => onReply("reply", body)}
+              >
+                <Reply size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>回复</span>
+              </button>
+              <button
+                type="button"
+                className="reader-reply-btn"
+                onClick={() => onReply("reply_all", body)}
+              >
+                <ReplyAll size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>回复全部</span>
+              </button>
+              <button
+                type="button"
+                className="reader-reply-btn"
+                onClick={() => onReply("forward", body)}
+              >
+                <Forward size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>转发</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
+      {/* ---- 移动端底部悬浮动作条 ---- */}
       {narrow && onReply && (
         <div className="mob-actionbar">
-          <button type="button" onClick={() => onReply("reply")}>
+          <button type="button" onClick={() => onReply("reply", body)}>
             <Reply size={18} strokeWidth={1.9} aria-hidden="true" />
             <span>回复</span>
           </button>
-          <button type="button" onClick={() => onReply("reply_all")}>
+          <button type="button" onClick={() => onReply("reply_all", body)}>
             <ReplyAll size={18} strokeWidth={1.9} aria-hidden="true" />
             <span>回复全部</span>
           </button>
-          <button type="button" onClick={() => onReply("forward")}>
+          <button type="button" onClick={() => onReply("forward", body)}>
             <Forward size={18} strokeWidth={1.9} aria-hidden="true" />
             <span>转发</span>
           </button>

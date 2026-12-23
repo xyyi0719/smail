@@ -1,32 +1,40 @@
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Plus } from "lucide-react";
+import {
+  CheckCircle2,
+  Clock,
+  Inbox,
+  KeyRound,
+  MailPlus,
+  Plus,
+  Send,
+  ShieldAlert,
+  Trash2,
+} from "lucide-react";
 import type { Account, Notice, SyncResult } from "../types";
 import { PROVIDER_LABELS, SYNC_MODE_LABELS, TLS_LABELS } from "../types";
-import { avatarHue } from "../avatar";
+import { avatarHue, avatarInitial } from "../avatar";
+import ConfirmDialog from "./ConfirmDialog";
 import SyncPanel from "./SyncPanel";
 import DkimPanel from "./DkimPanel";
 
 interface Props {
   accounts: Account[];
-  /** 当前选中的账户（App 里的 accountId）；找不到就退回第一个。 */
   selectedId: string | null;
   onSelect: (account: Account) => void;
   onDelete: (id: string) => void;
   onSynced: (result: SyncResult) => void;
   onError: (message: string) => void;
   onNotice: (notice: Notice) => void;
-  /** 账户信息变了（凭据存进 / 删掉）之后重新拉一遍账户列表。 */
   onChanged: () => void;
-  /** 打开「添加账户」弹层。 */
   onAddAccount: () => void;
 }
 
 /**
- * 设置里的「账户」页：**账户列表 + 选中账户的详情**（主从式）。
+ * 设置里的「账户」页：顶部精简账户切换条 + 下方 Inset-Grouped 设置分组。
  *
- * 上一版把每个账户的授权码、同步、DKIM、删除全堆在一张卡里，账户一多
- * 就要滚很久。现在列表只放「谁」与「凭据状态」，选中谁，下面就显示谁的
- * 服务器、授权码与签名配置——与 WaftMail / 系统设置的「左选右配」一致。
+ * - 账户条目不嵌套 `<button>`，保持屏幕阅读器与键盘导航无障碍。
+ * - 删除账户接入 Radix 二次确认弹窗，防止误删本地缓存与系统钥匙串凭据。
  */
 function AccountList({
   accounts,
@@ -39,13 +47,9 @@ function AccountList({
   onChanged,
   onAddAccount,
 }: Props) {
+  const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
   const selected = accounts.find((account) => account.id === selectedId) ?? accounts[0] ?? null;
 
-  /**
-   * 从系统凭据库里删掉这个账户的授权码。
-   *
-   * 删完要重新拉账户列表：`secretRef` 变了，「凭据已保存」得变成「未保存授权码」。
-   */
   const forget = async (account: Account) => {
     try {
       const removed = await invoke<boolean>("forget_credential", {
@@ -62,118 +66,243 @@ function AccountList({
     }
   };
 
-  return (
-    <div>
-      <div className="settings-list-head">
-        <p className="settings-card-hint">{accounts.length} 个账户</p>
+  if (accounts.length === 0) {
+    return (
+      <section className="settings-group settings-empty-card">
+        <span className="settings-empty-icon" aria-hidden="true">
+          <MailPlus size={22} strokeWidth={1.8} />
+        </span>
+        <h3 className="settings-empty-title">还没有连接邮箱账户</h3>
+        <p className="settings-empty-desc">
+          添加一个 163、QQ、沃邮箱或自定义 IMAP/SMTP 账户，即可开始在本地同步收发邮件。
+        </p>
         <button type="button" className="btn-primary" onClick={onAddAccount}>
           <Plus size={15} strokeWidth={2.2} aria-hidden="true" />
           添加账户
         </button>
-      </div>
+      </section>
+    );
+  }
 
-      {accounts.length === 0 ? (
-        <p className="settings-empty">还没有账户。点右上角「添加账户」开始。</p>
-      ) : (
-        <ul className="account-list">
+  const selectedHue = selected ? avatarHue(selected.email) : 5;
+  const selectedHasCred = selected !== null && selected.secretRef !== null;
+
+  return (
+    <div className="settings-stack">
+      {/* 顶部精简账户切换条 */}
+      <div className="settings-block">
+        <div className="settings-list-head">
+          <h4 className="settings-group-label">已连接账户（{accounts.length}）</h4>
+          <button type="button" className="settings-add-btn" onClick={onAddAccount}>
+            <Plus size={14} strokeWidth={2.2} aria-hidden="true" />
+            添加账户
+          </button>
+        </div>
+
+        <ul className="acct-switcher" aria-label="已连接账户">
           {accounts.map((account) => {
             const active = selected?.id === account.id;
+            const hasCred = account.secretRef !== null;
             return (
               <li
                 key={account.id}
-                className={active ? "account-item account-item-active" : "account-item"}
+                className={active ? "acct-chip acct-chip-active" : "acct-chip"}
                 data-testid="account-item"
               >
                 <button
                   type="button"
-                  className="account-row"
-                  // 无障碍名就是邮箱本身：测试与读屏都靠它定位这一行。
+                  className="acct-chip-btn"
                   aria-label={account.email}
                   aria-current={active ? "true" : undefined}
                   onClick={() => onSelect(account)}
                 >
                   <span
-                    className="account-dot"
+                    className={
+                      hasCred
+                        ? "acct-status-dot acct-status-dot-ok"
+                        : "acct-status-dot acct-status-dot-warn"
+                    }
                     aria-hidden="true"
-                    style={{ background: `var(--avatar-${avatarHue(account.email)}-ink)` }}
                   />
-                  <span className="account-row-main">
-                    <span className="account-email">{account.email}</span>
-                    <span className="account-row-sub">
-                      {PROVIDER_LABELS[account.provider] ?? account.provider} ·{" "}
-                      {account.secretRef === null ? "未保存授权码" : "凭据已保存"}
-                    </span>
-                  </span>
+                  <span className="acct-chip-email">{account.email}</span>
                 </button>
               </li>
             );
           })}
         </ul>
-      )}
+      </div>
 
       {selected && (
-        <section className="settings-card account-card">
-          <header className="account-card-head">
-            <div>
-              <h3 className="account-card-title">{selected.email}</h3>
-              <p className="account-card-sub">
+        <>
+          {/* 选中账户摘要卡 */}
+          <section className="settings-group acct-hero">
+            <span
+              className="acct-hero-avatar"
+              aria-hidden="true"
+              style={{
+                background: `var(--avatar-${selectedHue}-bg)`,
+                color: `var(--avatar-${selectedHue}-ink)`,
+              }}
+            >
+              {avatarInitial(selected.displayName || selected.email)}
+            </span>
+            <div className="acct-hero-info">
+              <div className="acct-hero-top">
+                <h3 className="acct-hero-email">{selected.email}</h3>
+                <span
+                  className={
+                    selectedHasCred
+                      ? "settings-pill settings-pill-ok"
+                      : "settings-pill settings-pill-warn"
+                  }
+                >
+                  {selectedHasCred ? (
+                    <CheckCircle2 size={12} strokeWidth={2.2} aria-hidden="true" />
+                  ) : (
+                    <ShieldAlert size={12} strokeWidth={2.2} aria-hidden="true" />
+                  )}
+                  {selectedHasCred ? "钥匙串已保存" : "未保存授权码"}
+                </span>
+              </div>
+              <p className="acct-hero-sub">
                 {PROVIDER_LABELS[selected.provider] ?? selected.provider} · 用户名{" "}
                 {selected.username}
               </p>
             </div>
             <button
               type="button"
-              className="btn-ghost btn-danger"
-              onClick={() => onDelete(selected.id)}
+              className="acct-delete-btn"
+              onClick={() => setDeleteTarget(selected)}
             >
+              <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
               删除账户
             </button>
-          </header>
+          </section>
 
-          <dl className="account-servers">
-            <dt>IMAP</dt>
-            <dd>
-              {selected.server.imapHost}:{selected.server.imapPort}（
-              {TLS_LABELS[selected.server.imapTls]}）
-            </dd>
-            <dt>SMTP</dt>
-            <dd>
-              {selected.server.smtpHost}:{selected.server.smtpPort}（
-              {TLS_LABELS[selected.server.smtpTls]}）
-            </dd>
-            <dt>同步</dt>
-            <dd>
-              {SYNC_MODE_LABELS[selected.syncMode]}
-              {selected.syncMode === "poll" ? ` · 每 ${selected.pollIntervalSecs} 秒` : ""}
-            </dd>
-          </dl>
+          {/* 分组一：凭据与同步 */}
+          <div className="settings-block">
+            <h4 className="settings-group-label">授权码与同步</h4>
+            <section className="settings-group">
+              <div className="settings-status-row">
+                <span
+                  className={
+                    selectedHasCred
+                      ? "settings-row-icon settings-row-icon-ok"
+                      : "settings-row-icon settings-row-icon-warn"
+                  }
+                  aria-hidden="true"
+                >
+                  <KeyRound size={15} strokeWidth={1.9} />
+                </span>
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">
+                    {selectedHasCred ? "系统钥匙串已托管授权码" : "尚未保存客户端授权码"}
+                  </div>
+                  <div className="settings-row-desc">
+                    {selectedHasCred
+                      ? "收发邮件与同步将自动读取系统钥匙串，如需更换可在下方输入新授权码。"
+                      : "授权码默认仅本次同步有效；存入系统钥匙串后无需重复输入。"}
+                  </div>
+                </div>
+                {selectedHasCred && (
+                  <button
+                    type="button"
+                    className="settings-row-action settings-row-action-danger"
+                    onClick={() => void forget(selected)}
+                  >
+                    忘记凭据
+                  </button>
+                )}
+              </div>
 
-          <div>
-            <h4 className="account-section-title">授权码</h4>
-            <SyncPanel
-              account={selected}
-              onSynced={onSynced}
-              onError={onError}
-              onNotice={onNotice}
-              onChanged={onChanged}
-            />
-            {selected.secretRef !== null && (
-              <button
-                type="button"
-                className="btn-ghost account-forget"
-                onClick={() => void forget(selected)}
-              >
-                忘记凭据
-              </button>
-            )}
+              <div className="settings-sync-row">
+                <SyncPanel
+                  account={selected}
+                  onSynced={onSynced}
+                  onError={onError}
+                  onNotice={onNotice}
+                  onChanged={onChanged}
+                />
+              </div>
+            </section>
           </div>
 
-          <div>
-            <h4 className="account-section-title">邮件签名（DKIM）</h4>
+          {/* 分组二：服务器与轮询参数 */}
+          <div className="settings-block">
+            <h4 className="settings-group-label">服务器与连接</h4>
+            <section className="settings-group">
+              <div className="settings-kv-row">
+                <span className="settings-kv-key-with-icon">
+                  <Inbox size={14} strokeWidth={1.9} aria-hidden="true" />
+                  收件服务器 (IMAP)
+                </span>
+                <span className="settings-kv-val settings-kv-endpoint">
+                  <code className="settings-endpoint-host tabular">
+                    {selected.server.imapHost}:{selected.server.imapPort}
+                  </code>
+                  <span className="settings-proto-tag">
+                    {TLS_LABELS[selected.server.imapTls]}
+                  </span>
+                </span>
+              </div>
+
+              <div className="settings-kv-row">
+                <span className="settings-kv-key-with-icon">
+                  <Send size={14} strokeWidth={1.9} aria-hidden="true" />
+                  发件服务器 (SMTP)
+                </span>
+                <span className="settings-kv-val settings-kv-endpoint">
+                  <code className="settings-endpoint-host tabular">
+                    {selected.server.smtpHost}:{selected.server.smtpPort}
+                  </code>
+                  <span className="settings-proto-tag">
+                    {TLS_LABELS[selected.server.smtpTls]}
+                  </span>
+                </span>
+              </div>
+
+              <div className="settings-kv-row">
+                <span className="settings-kv-key-with-icon">
+                  <Clock size={14} strokeWidth={1.9} aria-hidden="true" />
+                  同步方式
+                </span>
+                <span className="settings-kv-val tabular">
+                  {SYNC_MODE_LABELS[selected.syncMode]}
+                  {selected.syncMode === "poll" ? ` · 每 ${selected.pollIntervalSecs} 秒` : ""}
+                </span>
+              </div>
+            </section>
+          </div>
+
+          {/* 分组三：DKIM 发信签名 */}
+          <div className="settings-block">
+            <h4 className="settings-group-label">邮件签名（DKIM）</h4>
             <DkimPanel account={selected} onNotice={onNotice} />
           </div>
-        </section>
+        </>
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title="确认删除账户？"
+        description={
+          deleteTarget
+            ? `将删除 ${deleteTarget.email} 的本地缓存邮件、系统钥匙串中的授权码与 DKIM 私钥。服务器上的邮件不会被删除。`
+            : ""
+        }
+        confirmLabel="确认删除"
+        danger
+        testId="delete-account-confirm"
+        onConfirm={() => {
+          if (deleteTarget) {
+            onDelete(deleteTarget.id);
+            setDeleteTarget(null);
+          }
+        }}
+      />
     </div>
   );
 }

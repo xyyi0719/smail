@@ -1,85 +1,108 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Archive,
+  CheckCircle2,
+  CheckSquare,
+  ChevronDown,
+  CloudUpload,
+  Columns2,
+  Columns3,
+  FolderInput,
+  Info,
+  Mail,
+  MailOpen,
+  Plus,
+  RefreshCw,
+  Search,
+  SlidersHorizontal,
+  Square,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import FolderNav from "./components/FolderNav";
 import MobileTabBar from "./components/MobileTabBar";
 import MobileSearch from "./components/MobileSearch";
 import MobileMailboxSheet from "./components/MobileMailboxSheet";
-import { useNarrow } from "./useNarrow";
-import { Mail, RefreshCw, Columns2, Columns3, Search, ChevronDown, SlidersHorizontal } from "lucide-react";
 import ComposePanel, { type ComposeSeed } from "./components/ComposePanel";
 import MessageList from "./components/MessageList";
 import MessageView from "./components/MessageView";
 import HeaderSearch, { type SearchHit } from "./components/HeaderSearch";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import MoveFolderMenu from "./components/MoveFolderMenu";
+import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
+import AddAccountModal from "./components/AddAccountModal";
+import ShortcutsDialog from "./components/ShortcutsDialog";
+import { Skeleton } from "./components/ui/skeleton";
+import { useNarrow } from "./useNarrow";
+import { buildReplySeed } from "./quote";
+import { loadAttachmentLimits } from "./attachmentLimits";
 import type {
   Account,
   FlagIntentResult,
   FlagTarget,
   Folder,
+  MailFilter,
   Message,
+  MessageBody,
   Notice,
   SyncResult,
+  SyncState,
+  TransferIntentResult,
 } from "./types";
-import { describeFlagIntent, isStarred, isUnread } from "./types";
-import { loadAttachmentLimits } from "./attachmentLimits";
+import {
+  describeFlagIntent,
+  describeTransferIntent,
+  findArchiveFolder,
+  isStarred,
+  isUnread,
+} from "./types";
 import "./tailwind.css";
-import { Skeleton } from "./components/ui/skeleton";
-import SettingsModal from "./components/SettingsModal";
-import AddAccountModal from "./components/AddAccountModal";
-import "./tokens.css";
-import "./App.css";
-import "./mail.css";
-// 设置 / 添加账户的样式必须排在最后：它要与 App.css 里同名选择器（`.account-*`）
-// 抢优先级，靠后来者胜。
+import "./styles/tokens.css";
+import "./styles/base.css";
+import "./styles/shell.css";
 import "./components/SettingsModal.css";
 
-/**
- * 账户相关的事件名。
- *
- * 事件是**刷新提示**，不是数据来源（见 ARCHITECTURE §1.6）：
- * 收到后重新查询，漏事件也能靠重查恢复。
- */
 const ACCOUNT_EVENTS = [
   "account://added",
   "account://updated",
   "account://removed",
 ] as const;
 
-/**
- * 后台同步的状态事件。
- *
- * 只对“同步完了”这个状态刷一次：调度器每轮会报两次
- * （`connecting` 开始、`online` 结束），两次都重查等于白拉一倍数据。
- */
 const SYNC_EVENT = "sync://state-changed";
-
-/** 后台一轮同步落地后报的状态（见 Rust 侧 `SyncState::Online`）。 */
+const SYNC_ERROR_EVENT = "sync://error";
+const OPS_CHANGED_EVENT = "operations://changed";
 const SYNC_DONE_STATE = "online";
 
-/** `sync://state-changed` 的载荷形状（对应 Rust 侧 `AppEvent`）。 */
+/** Rust 侧 `AppEvent` 采用 adjacent tagging + snake_case 字段。 */
 type SyncStateEvent = {
-  payload?: { state?: string };
+  payload?: { account_id?: string; state?: SyncState };
+};
+type SyncErrorEvent = {
+  payload?: { account_id?: string; message?: string };
+};
+type OpsChangedEvent = {
+  payload?: { account_id?: string };
 };
 
+type ToastAction = { label: string; onClick: () => void };
+
 function App() {
-  // 设置区（添加账户 / 搜索 / 账户与 DKIM）默认**收起**。
-  //
-  // 以前它们是和邮件列表一起纵向堆在同一页里的：登录之后要先滚过大半屏的
-  // 设置区才看到邮件——日常收发时那半屏是纯粹的干扰，而且每次滚动都要
-  // 重新布局整页。收起之后首屏就是「文件夹 + 列表 + 正文」三栏。
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("accounts");
   const [addAccountOpen, setAddAccountOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const narrow = useNarrow();
 
-  // 手机端的「搜索页」与「邮箱/文件夹弹层」。
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mailboxSheetOpen, setMailboxSheetOpen] = useState(false);
-  // 「筛选」：只看未读（再点一下取消）。
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [filter, setFilter] = useState<MailFilter>("all");
+  const [selectedUids, setSelectedUids] = useState<Set<number>>(() => new Set());
+  const [batchMoveOpen, setBatchMoveOpen] = useState(false);
 
-  // **两栏 / 三栏布局**（仅桌面有意义）：三栏 = 列表与正文并排；
-  // 两栏 = 列表占满，点开邮件整页显示正文（同移动端）。
-  // 存 localStorage：这是界面偏好，不是账户数据，不值得进数据库。
   const [layout, setLayout] = useState<"3col" | "2col">(() => {
     try {
       return window.localStorage.getItem("xremail.layout") === "2col" ? "2col" : "3col";
@@ -91,69 +114,82 @@ function App() {
     try {
       window.localStorage.setItem("xremail.layout", layout);
     } catch {
-      // localStorage 不可用（隐私模式等）就退化为内存态，不影响功能
+      // localStorage 不可用时退化为内存态
     }
   }, [layout]);
+
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // 附件（读信侧）的错误单独一条通道，理由见 `handleAttachmentError`。
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
-  // 「命令成功了，但结果有区别」的反馈走这条通道，跟 `error` 分开：
-  // 成功的操作不能显示成错误。
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [noticeAction, setNoticeAction] = useState<ToastAction | null>(null);
+  const [syncStates, setSyncStates] = useState<Record<string, SyncState>>({});
+  const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
 
-  // 成功类提示 6 秒后自动消失；error / warn 留着（用户必须看到，且可手动关）。
-  // 定时器随 notice 变化重建——连续两条成功提示时，重置计时而不是叠加。
   useEffect(() => {
     if (notice === null || (notice.kind !== "ok" && notice.kind !== "info")) {
       return;
     }
-    const timer = window.setTimeout(() => setNotice(null), 6_000);
+    const timer = window.setTimeout(() => {
+      setNotice(null);
+      setNoticeAction(null);
+    }, 6_000);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  // 当前浏览的账户 / 文件夹 / 邮件。
   const [accountId, setAccountId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [message, setMessage] = useState<Message | null>(null);
+  const [syncing, setSyncing] = useState(false);
 
-  // 写信面板：存的是**打开面板时**那个账户的 id——
-  // 用户中途换账户的话，面板里的收件人还是按开面板时的身份准备的。
   const [composeAccountId, setComposeAccountId] = useState<string | null>(null);
-  // 写信面板的预填（回复/转发时用）：null = 空白的新邮件。
   const [composeSeed, setComposeSeed] = useState<ComposeSeed | null>(null);
-
-  // 待打开的搜索命中。
-  //
-  // 搜索结果点开后要“先切账户 → 再切文件夹 → 再等邮件列表加载完 → 才能打开邮件”，
-  // 中间隔着两次异步加载，所以先把目标记在这儿，等列表到了再兑现。
   const [pendingOpen, setPendingOpen] = useState<SearchHit | null>(null);
 
-  /** 当前账户的邮箱（手机列表每行右侧的「账号」小字 / 详情页「账号」徽章）。 */
-  const accountEmail = useMemo(
-    () => accounts?.find((account) => account.id === accountId)?.email ?? null,
+  /** 当前打开邮件的正文缓存（仅用于快捷键 r/a/f 引用原正文）。 */
+  const activeBodyRef = useRef<MessageBody | null>(null);
+  const activeScopeRef = useRef<{ accountId: string | null; folderId: string | null }>({
+    accountId: null,
+    folderId: null,
+  });
+  activeScopeRef.current = { accountId, folderId };
+  const handleBodyChange = useCallback((body: MessageBody | null) => {
+    activeBodyRef.current = body;
+  }, []);
+
+  const showNotice = useCallback((next: Notice, action?: ToastAction) => {
+    setNotice(next);
+    setNoticeAction(action ?? null);
+  }, []);
+
+  const activeAccount = useMemo(
+    () => accounts?.find((account) => account.id === accountId) ?? null,
     [accounts, accountId],
   );
+  const accountEmail = activeAccount?.email ?? null;
 
-  /** 当前列表里未读的封数（手机头部「未读 N」徽章）。 */
-  const unreadCount = useMemo(() => messages.filter((item) => isUnread(item)).length, [messages]);
+  const unreadCount = useMemo(
+    () => messages.filter((item) => isUnread(item)).length,
+    [messages],
+  );
 
-  /** 侧栏标题：账户的显示名，没有就显示完整邮箱（只取本地部分会变成「me」这种没信息量的词）。 */
   const accountTitle = useMemo(() => {
-    const account = accounts?.find((one) => one.id === accountId);
-    if (!account) return "邮件";
-    return account.displayName || account.email;
-  }, [accounts, accountId]);
+    if (!activeAccount) return "邮件";
+    return activeAccount.displayName || activeAccount.email;
+  }, [activeAccount]);
 
-  /** 侧栏副标题：「N 账号 · M 未读」。 */
   const accountSubtitle = `${accounts?.length ?? 0} 账号 · ${unreadCount} 未读`;
 
-  /** 文件夹右侧的封数：只给选中的那个（其它文件夹我们没有统计，不编造）。 */
   const folderCounts = useMemo(
     () => (folderId ? { [folderId]: messages.length } : {}),
     [folderId, messages.length],
+  );
+
+  const folderName = useMemo(
+    () => folders.find((f) => f.id === folderId)?.name ?? null,
+    [folders, folderId],
   );
 
   const refresh = useCallback(async () => {
@@ -165,32 +201,48 @@ function App() {
     }
   }, []);
 
-  // 账户列表到位后**自动选中第一个**。
-  //
-  // 打开应用就该看到邮件，而不是一个空壳要你先点一下账户。移动端尤其必要：
-  // 窄屏顶栏放不下账户切换器（会横向溢出），那里只能靠设置抽屉切换账户。
+  const reloadMessages = useCallback(
+    async (targetAccountId: string, targetFolderId: string) => {
+      const next = await invoke<Message[]>("list_messages", {
+        accountId: targetAccountId,
+        folderId: targetFolderId,
+      });
+      if (accountId !== targetAccountId || folderId !== targetFolderId) {
+        return null;
+      }
+      setMessages(next);
+      return next;
+    },
+    [accountId, folderId],
+  );
+
+  // 自动选中首个账户；当前账户被删除后回退到下一个账户（或置空）。
   useEffect(() => {
-    if (accounts !== null && accounts.length > 0 && accountId === null) {
+    if (accounts === null) return;
+    if (accounts.length === 0) {
+      if (accountId !== null) setAccountId(null);
+      return;
+    }
+    if (accountId === null || !accounts.some((one) => one.id === accountId)) {
       setAccountId(accounts[0]!.id);
     }
   }, [accounts, accountId]);
 
-  // 文件夹到位后自动选中收件箱（没有收件箱就选第一个）。
-  // 和上面的账户自动选中同理：打开应用就该看到邮件，而不是空壳。
   useEffect(() => {
-    if (folders.length > 0 && folderId === null) {
-      const inbox = folders.find((f) => f.name.includes("收件") || f.name.toLowerCase() === "inbox");
+    if (folders.length > 0 && (folderId === null || !folders.some((f) => f.id === folderId))) {
+      const inbox = folders.find(
+        (f) => f.name.includes("收件") || f.name.toLowerCase() === "inbox",
+      );
       setFolderId(inbox?.id ?? folders[0]!.id);
     }
   }, [folders, folderId]);
 
   useEffect(() => {
     void refresh();
-    // 附件上限在后端（`xremail-core::attachment`），启动时问一次并缓存：
-    // 写信面板的校验是同步的，拿不到就交给后端拦。
     void loadAttachmentLimits((cmd) => invoke<unknown>(cmd));
   }, [refresh]);
 
+  // 订阅账户事件。
   useEffect(() => {
     let disposed = false;
     const unlisteners: UnlistenFn[] = [];
@@ -200,61 +252,85 @@ function App() {
         void refresh();
       })
         .then((unlisten) => {
-          if (disposed) {
-            unlisten();
-          } else {
-            unlisteners.push(unlisten);
-          }
+          if (disposed) unlisten();
+          else unlisteners.push(unlisten);
         })
         .catch((e) => setError(String(e)));
     }
 
     return () => {
       disposed = true;
-      for (const unlisten of unlisteners) {
-        unlisten();
-      }
+      for (const unlisten of unlisteners) unlisten();
     };
   }, [refresh]);
 
-  // 后台同步（调度器的 actor）跑完一轮 → 重查。
-  //
-  // 这是“邮箱自己跟上服务器”对用户可见的唯一途径：没有这条订阅，
-  // 后台拉到的新邮件要等到下一次手动操作才会出现在列表里。
+  // 订阅同步状态 / 同步错误 / 操作队列变更事件。
   useEffect(() => {
     let disposed = false;
-    let unlisten: UnlistenFn | null = null;
+    const unlisteners: UnlistenFn[] = [];
 
-    void listen<SyncStateEvent>(SYNC_EVENT, (event) => {
+    const register = <T,>(eventName: string, handler: (event: { payload: T }) => void) => {
+      void listen<T>(eventName, handler)
+        .then((disposeListener) => {
+          if (disposed) disposeListener();
+          else unlisteners.push(disposeListener);
+        })
+        .catch((e) => setError(String(e)));
+    };
+
+    register<SyncStateEvent>(SYNC_EVENT, (event) => {
+      const accId = event.payload?.payload?.account_id;
       const state = event.payload?.payload?.state;
-      // 未知形状也刷新：宁可多查一次，不要让后台同步看不见。
-      if (state && state !== SYNC_DONE_STATE) {
-        return;
-      }
-      void refresh();
-    })
-      .then((disposeListener) => {
-        if (disposed) {
-          disposeListener();
-        } else {
-          unlisten = disposeListener;
+      if (accId && state) {
+        setSyncStates((prev) => ({ ...prev, [accId]: state }));
+        if (state === SYNC_DONE_STATE) {
+          setSyncErrors((prev) => {
+            if (!(accId in prev)) return prev;
+            const next = { ...prev };
+            delete next[accId];
+            return next;
+          });
         }
-      })
-      .catch((e) => setError(String(e)));
+      }
+      if (!state || state === SYNC_DONE_STATE) {
+        void refresh();
+      }
+    });
+
+    register<SyncErrorEvent>(SYNC_ERROR_EVENT, (event) => {
+      const accId = event.payload?.payload?.account_id;
+      const msg = event.payload?.payload?.message;
+      if (accId && msg) {
+        setSyncErrors((prev) => ({ ...prev, [accId]: msg }));
+      }
+    });
+
+    register<OpsChangedEvent>(OPS_CHANGED_EVENT, (event) => {
+      const accId = event.payload?.payload?.account_id;
+      const scope = activeScopeRef.current;
+      if (accId && accId === scope.accountId && scope.folderId) {
+        void invoke<Message[]>("list_messages", {
+          accountId: accId,
+          folderId: scope.folderId,
+        })
+          .then(setMessages)
+          .catch(() => undefined);
+      }
+    });
 
     return () => {
       disposed = true;
-      unlisten?.();
+      for (const unlisten of unlisteners) unlisten();
     };
   }, [refresh]);
 
-  // 切换账户 → 重新拉文件夹。
   useEffect(() => {
     if (!accountId) {
       setFolders([]);
       setFolderId(null);
       setMessages([]);
       setMessage(null);
+      setSelectedUids(new Set());
       return;
     }
     void invoke<Folder[]>("list_folders", { accountId })
@@ -262,8 +338,9 @@ function App() {
       .catch((e) => setError(String(e)));
   }, [accountId]);
 
-  // 切换文件夹 → 重新拉邮件。
   useEffect(() => {
+    setSelectedUids(new Set());
+    setBatchMoveOpen(false);
     if (!accountId || !folderId) {
       setMessages([]);
       setMessage(null);
@@ -274,14 +351,17 @@ function App() {
       .catch((e) => setError(String(e)));
   }, [accountId, folderId]);
 
-  // 点开一条搜索命中：切到对应的账户与文件夹，等列表到了再打开那封邮件。
+  // 切邮件时清掉上一封的附件错误。
+  useEffect(() => {
+    setAttachmentError(null);
+  }, [message?.uid]);
+
   const handleOpenHit = useCallback((hit: SearchHit) => {
     setPendingOpen(hit);
     setAccountId(hit.accountId);
     setFolderId(hit.folderId);
   }, []);
 
-  // 邮件列表加载完 → 兑现“待打开的命中”。
   useEffect(() => {
     if (!pendingOpen || folderId !== pendingOpen.folderId || messages.length === 0) {
       return;
@@ -293,25 +373,24 @@ function App() {
     }
   }, [pendingOpen, folderId, messages]);
 
-  const handleDelete = useCallback(
+  const handleDeleteAccount = useCallback(
     async (id: string) => {
       try {
         await invoke<boolean>("delete_account", { id });
-        // 事件会触发刷新；这里也直接刷一次，事件丢了也不影响结果。
+        showNotice({ kind: "ok", text: "账户已删除" });
         await refresh();
       } catch (e) {
         setError(String(e));
       }
     },
-    [refresh],
+    [refresh, showNotice],
   );
 
   const handleSynced = useCallback(
     async (_result: SyncResult) => {
-      // 同步完成后刷新文件夹与邮件。
       if (accountId) {
-        const next = await invoke<Folder[]>("list_folders", { accountId });
-        setFolders(next);
+        const nextFolders = await invoke<Folder[]>("list_folders", { accountId });
+        setFolders(nextFolders);
         if (folderId) {
           setMessages(await invoke<Message[]>("list_messages", { accountId, folderId }));
         }
@@ -320,55 +399,62 @@ function App() {
     [accountId, folderId],
   );
 
-  const handleError = useCallback((message: string) => setError(message), []);
+  const handleError = useCallback((msg: string) => setError(msg), []);
+  const handleAttachmentError = useCallback((msg: string) => setAttachmentError(msg), []);
+  const handleNotice = useCallback((n: Notice) => showNotice(n), [showNotice]);
 
-  /** 列表工具条上的「刷新」：立刻同步当前账户一次，然后重拉文件夹与邮件。 */
-  const [syncing, setSyncing] = useState(false);
+  const handleSyncAccount = useCallback(
+    async (targetAccountId: string) => {
+      setSyncing(true);
+      setSyncStates((prev) => ({ ...prev, [targetAccountId]: "syncing" }));
+      try {
+        const result = await invoke<SyncResult>("sync_account", {
+          accountId: targetAccountId,
+          credential: null,
+        });
+        setSyncStates((prev) => ({ ...prev, [targetAccountId]: "online" }));
+        setSyncErrors((prev) => {
+          if (!(targetAccountId in prev)) return prev;
+          const next = { ...prev };
+          delete next[targetAccountId];
+          return next;
+        });
+        if (targetAccountId === accountId) {
+          await handleSynced(result);
+        } else {
+          await refresh();
+        }
+        showNotice({
+          kind: "ok",
+          text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
+        });
+      } catch (e) {
+        setSyncStates((prev) => ({ ...prev, [targetAccountId]: "failed" }));
+        setError(String(e));
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [accountId, handleSynced, refresh, showNotice],
+  );
+
   const handleSync = useCallback(async () => {
     if (!accountId) return;
-    setSyncing(true);
-    try {
-      // credential 传 null：后端会自己去系统钥匙串取（见 cmd::sync_account）。
-      const result = await invoke<SyncResult>("sync_account", {
-        accountId,
-        credential: null,
-      });
-      await handleSynced(result);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSyncing(false);
-    }
-  }, [accountId, handleSynced]);
+    await handleSyncAccount(accountId);
+  }, [accountId, handleSyncAccount]);
 
-  /** 当前文件夹的名字（工具条上显示，比"邮件"两个字有信息量）。 */
-  const folderName = useMemo(
-    () => folders.find((f) => f.id === folderId)?.name ?? null,
-    [folders, folderId],
+  const ordered = useMemo(
+    () =>
+      [...messages]
+        .filter((item) => {
+          if (filter === "unread") return isUnread(item);
+          if (filter === "starred") return isStarred(item);
+          return true;
+        })
+        .sort((a, b) => b.uid - a.uid),
+    [messages, filter],
   );
 
-  /**
-   * 附件的错误单独记一条。
-   *
-   * 正文那边传下来的 `handleError` 除了记错误之外，还会清掉当前选中的邮件
-   * （那是对的：正文拉不出来，留在这一封也没意义）。但附件列表拉不出来
-   * 不该让整封信消失——用户还能读正文、还看得见其他附件。所以附件自己
-   * 一条错误通道，显示在主错误下面，换一封邮件时清掉。
-   */
-  const handleAttachmentError = useCallback(
-    (message: string) => setAttachmentError(message),
-    [],
-  );
-
-  const handleNotice = useCallback((n: Notice) => setNotice(n), []);
-
-  /**
-   * 提交一个标记意图（已读 / 星标），然后重新拉一次列表。
-   *
-   * 为什么不直接在前端把位改了：后端维护着一份「未提交意图」的账本，
-   * `list_messages` 会把它叠在服务器快照上返回。重新拉一次拿到的是
-   * 后端账本的真实状态，前端不用自己猜，也不用维护乐观更新。
-   */
   const handleSetFlag = useCallback(
     async (target: Message, flag: FlagTarget, value: boolean) => {
       try {
@@ -379,37 +465,24 @@ function App() {
           flag,
           value,
         });
-        // 五种状态有五种说法，成功 / 排队 / 不确定各说各的。
-        setNotice(describeFlagIntent(result));
+        showNotice(describeFlagIntent(result));
       } catch (e) {
         setError(String(e));
         return;
       }
 
       try {
-        const next = await invoke<Message[]>("list_messages", {
-          accountId: target.accountId,
-          folderId: target.folderId,
-        });
-        // 提交期间用户可能已经换文件夹了——那这份列表属于旧文件夹，
-        // 写进去会把新文件夹的邮件冲掉。
-        if (accountId !== target.accountId || folderId !== target.folderId) {
-          return;
-        }
-        setMessages(next);
-        // 顺手把打开着的那封也换成最新的：否则正文面板里的
-        // 「标记为已读 / 未读」按钮还按旧位显示。
+        const next = await reloadMessages(target.accountId, target.folderId);
+        if (!next) return;
         setMessage((prev) => {
-          if (!prev || prev.uid !== target.uid) {
-            return prev;
-          }
+          if (!prev || prev.uid !== target.uid) return prev;
           return next.find((m) => m.uid === target.uid) ?? prev;
         });
       } catch (e) {
         setError(String(e));
       }
     },
-    [accountId, folderId],
+    [reloadMessages, showNotice],
   );
 
   const handleToggleStar = useCallback(
@@ -417,70 +490,168 @@ function App() {
     [handleSetFlag],
   );
 
-  /** 手机详情页底部动作条：回复 / 回复全部 / 转发（只预填收件人、主题）。 */
-  const handleReply = useCallback(
-    (kind: "reply" | "reply_all" | "forward") => {
-      if (!message || !accountId) return;
-      const sender = message.from[0] ?? null;
-      const subject = message.subject ?? "";
-      const withPrefix = (prefix: string) =>
-        subject.toLowerCase().startsWith(prefix.toLowerCase()) ? subject : `${prefix}${subject}`;
-      const own = (accountEmail ?? "").toLowerCase();
-      let seed: ComposeSeed;
-      if (kind === "forward") {
-        seed = { subject: withPrefix("Fwd: ") };
-      } else if (kind === "reply_all") {
-        const to = [...new Set([sender?.email ?? "", ...message.to.map((a) => a.email)])].filter(
-          (email) => email && email.toLowerCase() !== own,
-        );
-        seed = {
-          to: to.join(", "),
-          cc: message.cc.map((a) => a.email).join(", "),
-          subject: withPrefix("Re: "),
-        };
-      } else {
-        seed = { to: sender?.email ?? "", subject: withPrefix("Re: ") };
+  const handleToggleSeen = useCallback(
+    (target: Message) => handleSetFlag(target, "seen", isUnread(target)),
+    [handleSetFlag],
+  );
+
+  /** 移除某批邮件后的选中态衔接：三栏模式下自动切到下一封，两栏/窄屏返回列表。 */
+  const advanceAfterRemoval = useCallback(
+    (removedUids: number[], nextList: Message[]) => {
+      if (message && removedUids.includes(message.uid)) {
+        if (narrow || layout === "2col") {
+          setMessage(null);
+        } else {
+          const prevIdx = ordered.findIndex((item) => item.uid === message.uid);
+          const candidate =
+            ordered.slice(prevIdx + 1).find((item) => !removedUids.includes(item.uid)) ??
+            ordered
+              .slice(0, Math.max(0, prevIdx))
+              .reverse()
+              .find((item) => !removedUids.includes(item.uid));
+          setMessage(
+            candidate ? (nextList.find((item) => item.uid === candidate.uid) ?? null) : null,
+          );
+        }
       }
-      setComposeSeed(seed);
+      setSelectedUids((prev) => {
+        if (prev.size === 0) return prev;
+        const next = new Set(prev);
+        for (const uid of removedUids) next.delete(uid);
+        return next;
+      });
+    },
+    [message, narrow, layout, ordered],
+  );
+
+  const handleMoveUids = useCallback(
+    async (targetAccountId: string, sourceFolderId: string, uids: number[], destination: Folder) => {
+      if (uids.length === 0) return;
+      try {
+        const result = await invoke<TransferIntentResult>("move_messages", {
+          accountId: targetAccountId,
+          folderId: sourceFolderId,
+          uids,
+          destinationFolderId: destination.id,
+        });
+        showNotice(describeTransferIntent(result, `移动到「${destination.name}」`));
+        const next = await reloadMessages(targetAccountId, sourceFolderId);
+        if (next) advanceAfterRemoval(uids, next);
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [reloadMessages, advanceAfterRemoval, showNotice],
+  );
+
+  const handleDeleteUids = useCallback(
+    async (targetAccountId: string, sourceFolderId: string, uids: number[]) => {
+      if (uids.length === 0) return;
+      try {
+        const result = await invoke<TransferIntentResult>("delete_messages", {
+          accountId: targetAccountId,
+          folderId: sourceFolderId,
+          uids,
+        });
+        showNotice(describeTransferIntent(result, "删除"));
+        const next = await reloadMessages(targetAccountId, sourceFolderId);
+        if (next) advanceAfterRemoval(uids, next);
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [reloadMessages, advanceAfterRemoval, showNotice],
+  );
+
+  const handleArchiveUids = useCallback(
+    async (targetAccountId: string, sourceFolderId: string, uids: number[]) => {
+      const archiveFolder = findArchiveFolder(folders);
+      if (archiveFolder && archiveFolder.id !== sourceFolderId) {
+        await handleMoveUids(targetAccountId, sourceFolderId, uids, archiveFolder);
+      } else {
+        showNotice({
+          kind: "info",
+          text: "当前账户未识别到「归档」文件夹，请使用「移动到」选择目标文件夹",
+        });
+        if (selectedUids.size > 0) setBatchMoveOpen(true);
+      }
+    },
+    [folders, handleMoveUids, showNotice, selectedUids.size],
+  );
+
+  const handleBatchFlag = useCallback(
+    async (flag: FlagTarget, value: boolean) => {
+      if (!accountId || !folderId || selectedUids.size === 0) return;
+      const targets = messages.filter((m) => selectedUids.has(m.uid));
+      let failed = 0;
+      for (const target of targets) {
+        try {
+          await invoke<FlagIntentResult>("set_message_flag", {
+            accountId: target.accountId,
+            folderId: target.folderId,
+            uid: target.uid,
+            flag,
+            value,
+          });
+        } catch {
+          failed += 1;
+        }
+      }
+      const next = await reloadMessages(accountId, folderId).catch(() => null);
+      if (next && message) {
+        setMessage(next.find((m) => m.uid === message.uid) ?? message);
+      }
+      const label =
+        flag === "seen" ? (value ? "标为已读" : "标为未读") : value ? "加星标" : "取消星标";
+      showNotice(
+        failed > 0
+          ? { kind: "warn", text: `${label}：${targets.length - failed} 封成功，${failed} 封失败` }
+          : { kind: "ok", text: `已将 ${targets.length} 封邮件${label}` },
+      );
+      setSelectedUids(new Set());
+    },
+    [accountId, folderId, selectedUids, messages, message, reloadMessages, showNotice],
+  );
+
+  const handleToggleCheck = useCallback((uid: number) => {
+    setSelectedUids((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  }, []);
+
+  const handleToggleAllChecks = useCallback(() => {
+    setSelectedUids((prev) => {
+      if (prev.size > 0 && prev.size === ordered.length) {
+        return new Set();
+      }
+      return new Set(ordered.map((item) => item.uid));
+    });
+  }, [ordered]);
+
+  const handleReply = useCallback(
+    (kind: "reply" | "reply_all" | "forward", body: MessageBody | null) => {
+      if (!message || !accountId) return;
+      setComposeSeed(buildReplySeed(kind, message, body, accountEmail));
       setComposeAccountId(accountId);
     },
     [message, accountId, accountEmail],
   );
 
-  /** 打开空白写信面板（清掉回复预填）。 */
   const openCompose = useCallback(() => {
     if (!accountId) return;
     setComposeSeed(null);
     setComposeAccountId(accountId);
   }, [accountId]);
 
-  // =========================================================================
-  // 键盘导航（UI_DESIGN §2.3）
-  //
-  // **硬规则：焦点在输入类元素里时必须全部失效**——用户在写收件人时按 `s`
-  // 是打字母，不是加星标。判断的是 `event.target`，不是 document.activeElement：
-  // 事件从哪发出就从哪拦。
-  //
-  // 邮件列表的展示顺序：uid 倒序，新的在上。
-  //
-  // **只在这里排一次**，键盘导航与 <MessageList> 共用这一份结果。
-  // （以前两边各排一遍——同样的 O(n log n) 做两次，注释还写着"共享"。）
-  // =========================================================================
-  const ordered = useMemo(
-    () =>
-      [...messages]
-        .filter((item) => !unreadOnly || isUnread(item))
-        .sort((a, b) => b.uid - a.uid),
-    [messages, unreadOnly],
-  );
+  const openSettingsTab = useCallback((tab: SettingsTab, targetAccountId?: string) => {
+    if (targetAccountId) setAccountId(targetAccountId);
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
-
-  // 把列表里第 index 行滚进视野。
-  //
-  // **必须做 `typeof` 守卫**：jsdom 没有实现 `Element.prototype.scrollIntoView`，
-  // 直接调用在 CI 的单元测试里是 TypeError（本地有 polyfill 时发现不了——
-  // 2026-11-10 CI 上 Frontend job 因此红过一次）。键盘导航的核心是
-  // 「选中会变」，滚动只是锦上添花，环境不支持就安静跳过。
   const scrollToIndex = (index: number) => {
     const row = document.querySelectorAll('[data-testid="message-item"]')[index];
     if (row && typeof row.scrollIntoView === "function") {
@@ -488,6 +659,9 @@ function App() {
     }
   };
 
+  // =========================================================================
+  // 键盘快捷键（PRD F8）：焦点在输入类元素或打开模态时全部失效。
+  // =========================================================================
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -497,39 +671,23 @@ function App() {
           target.tagName === "TEXTAREA" ||
           target.tagName === "SELECT" ||
           target.isContentEditable);
-      if (editable) {
-        return;
-      }
+      if (editable) return;
+      if (settingsOpen || addAccountOpen || shortcutsOpen) return;
 
-      // 设置 / 添加账户是模态：主界面的快捷键全部让位。
-      if (settingsOpen || addAccountOpen) {
-        return;
-      }
-
-      // `Ctrl/⌘+K`：聚焦列表头的搜索框。
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        // 搜索框在列表头里（桌面）；手机端没有全局搜索框，不处理。
         document.querySelector<HTMLInputElement>(".topbar-search-form input")?.focus();
         return;
       }
 
-      if (event.ctrlKey || event.metaKey || event.altKey) {
-        return;
-      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
 
-      // 设置 / 添加账户是模态：开着时主界面的单键导航与 ⌘K 全部让位
-      // （模态里有自己的表单语义，Esc 归最上层的对话框）。
-      if (settingsOpen || addAccountOpen) {
-        return;
-      }
-
-      const currentIndex = message === null ? -1 : ordered.findIndex((m) => m.uid === message.uid);
+      const currentIndex =
+        message === null ? -1 : ordered.findIndex((m) => m.uid === message.uid);
 
       switch (event.key) {
         case "j":
         case "ArrowDown": {
-          // 从「未选中」按 j：选中第一封（最新的）。
           const next = ordered[currentIndex + 1] ?? ordered[0];
           if (next) {
             event.preventDefault();
@@ -548,6 +706,21 @@ function App() {
           }
           return;
         }
+        case "Enter":
+        case "o": {
+          if (message === null && ordered[0]) {
+            event.preventDefault();
+            setMessage(ordered[0]);
+          }
+          return;
+        }
+        case "x": {
+          if (message !== null) {
+            event.preventDefault();
+            handleToggleCheck(message.uid);
+          }
+          return;
+        }
         case "s": {
           if (message !== null) {
             event.preventDefault();
@@ -555,8 +728,66 @@ function App() {
           }
           return;
         }
+        case "u": {
+          if (message !== null) {
+            event.preventDefault();
+            void handleToggleSeen(message);
+          }
+          return;
+        }
+        case "r": {
+          if (message !== null && accountId !== null) {
+            event.preventDefault();
+            handleReply("reply", activeBodyRef.current);
+          }
+          return;
+        }
+        case "a": {
+          if (message !== null && accountId !== null) {
+            event.preventDefault();
+            handleReply("reply_all", activeBodyRef.current);
+          }
+          return;
+        }
+        case "f": {
+          if (message !== null && accountId !== null) {
+            event.preventDefault();
+            handleReply("forward", activeBodyRef.current);
+          }
+          return;
+        }
+        case "e": {
+          if (accountId && folderId) {
+            const uids =
+              selectedUids.size > 0
+                ? [...selectedUids]
+                : message
+                  ? [message.uid]
+                  : [];
+            if (uids.length > 0) {
+              event.preventDefault();
+              void handleArchiveUids(accountId, folderId, uids);
+            }
+          }
+          return;
+        }
+        case "#":
+        case "Delete": {
+          if (accountId && folderId) {
+            const uids =
+              selectedUids.size > 0
+                ? [...selectedUids]
+                : message
+                  ? [message.uid]
+                  : [];
+            if (uids.length > 0) {
+              event.preventDefault();
+              void handleDeleteUids(accountId, folderId, uids);
+            }
+          }
+          return;
+        }
         case "c": {
-          // 写新邮件：需要先有账户。
           if (accountId !== null) {
             event.preventDefault();
             setComposeSeed(null);
@@ -564,11 +795,21 @@ function App() {
           }
           return;
         }
+        case "?": {
+          event.preventDefault();
+          setShortcutsOpen(true);
+          return;
+        }
         case "Escape": {
-          // 关最上层：先关写信浮层，再清空正文选择。
-          if (composeAccountId !== null) {
+          if (batchMoveOpen) {
+            event.preventDefault();
+            setBatchMoveOpen(false);
+          } else if (composeAccountId !== null) {
             event.preventDefault();
             setComposeAccountId(null);
+          } else if (selectedUids.size > 0) {
+            event.preventDefault();
+            setSelectedUids(new Set());
           } else if (message !== null) {
             event.preventDefault();
             setMessage(null);
@@ -585,37 +826,50 @@ function App() {
     ordered,
     message,
     accountId,
+    folderId,
+    selectedUids,
+    batchMoveOpen,
     composeAccountId,
     settingsOpen,
     addAccountOpen,
+    shortcutsOpen,
+    handleToggleCheck,
     handleToggleStar,
+    handleToggleSeen,
+    handleReply,
+    handleArchiveUids,
+    handleDeleteUids,
   ]);
 
-  const handleToggleSeen = useCallback(
-    // `value = true` 的含义是「加上 IMAP 的 \Seen 位」＝标记已读，
-    // 所以当前**未读**时传 true、已读时传 false。
-    // （传反了会变成永远不生效的空操作：未读时去清一个本来就没置的位。）
-    (target: Message) => handleSetFlag(target, "seen", isUnread(target)),
-    [handleSetFlag],
-  );
-
-  // 写信面板挂在哪个账户上（账户列表里找它的邮箱，用来显示给用户看）。
   const composeAccount = useMemo(
     () => accounts?.find((account) => account.id === composeAccountId) ?? null,
     [accounts, composeAccountId],
   );
 
+  const selectedCount = selectedUids.size;
+  const allChecked = ordered.length > 0 && selectedCount === ordered.length;
+  const batchTargetUids = useMemo(() => [...selectedUids], [selectedUids]);
+
+  const noticeIcon =
+    notice?.kind === "ok"
+      ? CheckCircle2
+      : notice?.kind === "warn" || notice?.kind === "unknown"
+        ? AlertTriangle
+        : notice?.kind === "error"
+          ? AlertCircle
+          : Info;
+  const NoticeIcon = noticeIcon;
+
   return (
     <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
-      {/* 设置（居中模态）与「添加账户」弹层都挂在根部：入口在侧栏底部 /
-          手机 dock 的「设置」，面板本身不依赖入口在哪。 */}
       <SettingsModal
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
+        initialTab={settingsTab}
         accounts={accounts ?? []}
         accountId={accountId}
         onSelectAccount={(account) => setAccountId(account.id)}
-        onDeleteAccount={(id) => void handleDelete(id)}
+        onDeleteAccount={(id) => void handleDeleteAccount(id)}
         onSynced={handleSynced}
         onError={handleError}
         onNotice={handleNotice}
@@ -626,135 +880,236 @@ function App() {
       <AddAccountModal
         open={addAccountOpen}
         onOpenChange={setAddAccountOpen}
-        onCreated={(account) => {
+        onCreated={(account, credentialSaved) => {
           void refresh();
           if (account?.id) setAccountId(account.id);
+          if (credentialSaved && account?.id) {
+            showNotice(
+              { kind: "ok", text: `已添加 ${account.email} 并保存授权码` },
+              {
+                label: "立即同步",
+                onClick: () => {
+                  setNotice(null);
+                  setNoticeAction(null);
+                  void handleSyncAccount(account.id);
+                },
+              },
+            );
+          }
         }}
         onError={handleError}
       />
 
-      {/* ---- 手机（≤760px）顶部：大标题 + 未读徽章 + 搜索钮 + 筛选行 ---- */}
-      {narrow && !mobileSearchOpen && message === null && (
-        <div className="mob-head">
-          <div className="mob-head-top">
-            <h1 className="mob-title">邮件</h1>
-            {unreadCount > 0 && <span className="mob-unread-badge">未读 {unreadCount}</span>}
-            <button
-              type="button"
-              className="mob-round-btn"
-              aria-label="搜索邮件"
-              onClick={() => setMobileSearchOpen(true)}
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+
+      {/* ---- 全局左下角浮层 Toast 栈（不推挤三栏布局） ---- */}
+      {(error || attachmentError || notice) && (
+        <div className="toast-stack">
+          {error && (
+            <div className="app-error" data-testid="app-error" role="alert">
+              <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
+              <span className="app-notice-text">操作失败：{error}</span>
+              <button
+                type="button"
+                className="app-notice-close"
+                aria-label="关闭错误"
+                onClick={() => setError(null)}
+              >
+                <X size={13} strokeWidth={2} />
+              </button>
+            </div>
+          )}
+
+          {attachmentError && (
+            <div className="app-error" data-testid="attachment-error" role="alert">
+              <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
+              <span className="app-notice-text">附件：{attachmentError}</span>
+              <button
+                type="button"
+                className="app-notice-close"
+                aria-label="关闭附件错误"
+                onClick={() => setAttachmentError(null)}
+              >
+                <X size={13} strokeWidth={2} />
+              </button>
+            </div>
+          )}
+
+          {notice && (
+            <div
+              className={`app-notice app-notice-${notice.kind}`}
+              role="status"
+              data-testid="app-notice"
             >
-              <Search size={20} strokeWidth={2} />
-            </button>
-          </div>
-          <div className="mob-filterbar">
-            <button
-              type="button"
-              className="mob-mailbox"
-              aria-label="切换邮箱与文件夹"
-              onClick={() => setMailboxSheetOpen(true)}
-            >
-              {folderName ?? "全部邮箱"}
-              <ChevronDown size={14} strokeWidth={2.2} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={unreadOnly ? "mob-filter mob-filter-on" : "mob-filter"}
-              aria-pressed={unreadOnly}
-              onClick={() => setUnreadOnly((value) => !value)}
-            >
-              <SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" />
-              筛选
-            </button>
-          </div>
+              <NoticeIcon size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
+              <span className="app-notice-text">{notice.text}</span>
+              {noticeAction && (
+                <button
+                  type="button"
+                  className="app-notice-action"
+                  onClick={noticeAction.onClick}
+                >
+                  {noticeAction.label}
+                </button>
+              )}
+              <button
+                type="button"
+                className="app-notice-close"
+                aria-label="关闭提示"
+                onClick={() => {
+                  setNotice(null);
+                  setNoticeAction(null);
+                }}
+              >
+                <X size={13} strokeWidth={2} />
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {narrow && mobileSearchOpen && (
-        <MobileSearch
-          onOpen={(hit) => {
-            setMobileSearchOpen(false);
-            handleOpenHit(hit);
-          }}
-          onClose={() => setMobileSearchOpen(false)}
-          onError={handleError}
-        />
-      )}
-
-      {narrow && mailboxSheetOpen && (
-        <MobileMailboxSheet
-          accounts={accounts ?? []}
-          folders={folders}
-          accountId={accountId}
-          folderId={folderId}
-          onSelectAccount={(account) => {
-            setAccountId(account.id);
-            setMailboxSheetOpen(false);
-          }}
-          onSelectFolder={(folder) => {
-            setFolderId(folder.id);
-            setMailboxSheetOpen(false);
-          }}
-          onClose={() => setMailboxSheetOpen(false)}
-        />
-      )}
-
-      {error && (
-        <p className="app-error" data-testid="app-error">
-          操作失败：{error}
-        </p>
-      )}
-
-      {attachmentError && (
-        <p className="app-error" data-testid="attachment-error" role="alert">
-          附件：{attachmentError}
-        </p>
-      )}
-
-      {notice && (
-        <div
-          className={`app-notice app-notice-${notice.kind}`}
-          role="status"
-          data-testid="app-notice"
-        >
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            className="app-notice-close"
-            aria-label="关闭提示"
-            onClick={() => setNotice(null)}
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* 骨架屏：占位与真实三栏**同形状**，数据到位后布局不跳。 */}
+      {/* ---- 骨架屏 ---- */}
       {accounts === null ? (
         <div className="workspace" aria-label="加载中">
           <aside className="sidebar">
-            <Skeleton className="h-10 w-full rounded-full" />
-            <Skeleton className="h-7 w-3/4" />
-            <Skeleton className="h-7 w-2/3" />
-            <Skeleton className="h-7 w-3/4" />
+            <Skeleton className="m-2 h-8 w-3/4" />
+            <Skeleton className="h-10 w-full rounded-lg" />
+            <Skeleton className="mt-3 h-7 w-4/5" />
+            <Skeleton className="mt-2 h-7 w-2/3" />
           </aside>
           <section className="list">
-            <Skeleton className="h-9 w-full" />
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-full" />
-            <Skeleton className="h-11 w-full" />
+            <Skeleton className="m-3 h-9 w-auto" />
+            <Skeleton className="mx-3 mb-2 h-14 w-auto" />
+            <Skeleton className="mx-3 mb-2 h-14 w-auto" />
+            <Skeleton className="mx-3 mb-2 h-14 w-auto" />
           </section>
           <section className="reader-pane">
-            <Skeleton className="h-9 w-full" />
             <Skeleton className="m-6 h-8 w-2/3" />
-            <Skeleton className="m-6 h-24 w-5/6" />
+            <Skeleton className="mx-6 h-24 w-5/6" />
           </section>
         </div>
+      ) : accounts.length === 0 ? (
+        /* ---- 0 账户首启欢迎页 ---- */
+        <section className="welcome-screen" data-testid="welcome-screen">
+          <div className="welcome-card">
+            <div className="welcome-mark" aria-hidden="true">
+              <Mail size={28} strokeWidth={1.7} />
+            </div>
+            <h1 className="welcome-title">欢迎使用 Xremail</h1>
+            <p className="welcome-desc">
+              简洁、隐私优先的多端邮件客户端。邮件与索引默认仅保存在本机，授权码由系统钥匙串托管。
+            </p>
+            <div className="welcome-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setAddAccountOpen(true)}
+              >
+                <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+                添加邮箱账户
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => openSettingsTab("backup")}
+              >
+                <CloudUpload size={16} strokeWidth={1.9} aria-hidden="true" />
+                从 WebDAV 备份恢复
+              </button>
+            </div>
+          </div>
+          {/* 隐藏测试钩子无必要；提供设置入口便于无障碍操作 */}
+          <button
+            type="button"
+            className="btn-ghost"
+            style={{ position: "fixed", right: 16, bottom: 16 }}
+            data-testid="settings-toggle"
+            aria-label="账户与设置"
+            onClick={() => openSettingsTab("accounts")}
+          >
+            账户与设置
+          </button>
+        </section>
       ) : (
         <>
-          {/* `data-mobile-view`：窄屏下「列表 ↔ 正文」整页切换（Gmail 手机端）。
-              桌面三栏并排时这个属性不起作用。 */}
+          {/* ---- 移动端顶部 ---- */}
+          {narrow && !mobileSearchOpen && message === null && (
+            <div className="mob-head">
+              <div className="mob-head-top">
+                <h1 className="mob-title">邮件</h1>
+                {unreadCount > 0 && <span className="mob-unread-badge">未读 {unreadCount}</span>}
+                <button
+                  type="button"
+                  className="mob-round-btn"
+                  aria-label="搜索邮件"
+                  onClick={() => setMobileSearchOpen(true)}
+                >
+                  <Search size={20} strokeWidth={2} />
+                </button>
+              </div>
+              <div className="mob-filterbar">
+                <button
+                  type="button"
+                  className="mob-mailbox"
+                  aria-label="切换邮箱与文件夹"
+                  onClick={() => setMailboxSheetOpen(true)}
+                >
+                  {folderName ?? "全部邮箱"}
+                  <ChevronDown size={14} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+                <div className="mob-filterbar-right">
+                  <button
+                    type="button"
+                    className={filter === "unread" ? "mob-filter mob-filter-on" : "mob-filter"}
+                    aria-pressed={filter === "unread"}
+                    onClick={() => setFilter((prev) => (prev === "unread" ? "all" : "unread"))}
+                  >
+                    <SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" />
+                    未读
+                  </button>
+                  <button
+                    type="button"
+                    className="mob-refresh-btn"
+                    aria-label="刷新"
+                    disabled={!accountId || syncing}
+                    onClick={() => void handleSync()}
+                  >
+                    <RefreshCw size={18} strokeWidth={1.9} className={syncing ? "spin" : undefined} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {narrow && mobileSearchOpen && (
+            <MobileSearch
+              onOpen={(hit) => {
+                setMobileSearchOpen(false);
+                handleOpenHit(hit);
+              }}
+              onClose={() => setMobileSearchOpen(false)}
+              onError={handleError}
+            />
+          )}
+
+          {narrow && mailboxSheetOpen && (
+            <MobileMailboxSheet
+              accounts={accounts}
+              folders={folders}
+              accountId={accountId}
+              folderId={folderId}
+              onSelectAccount={(account) => {
+                setAccountId(account.id);
+                setMailboxSheetOpen(false);
+              }}
+              onSelectFolder={(folder) => {
+                setFolderId(folder.id);
+                setMailboxSheetOpen(false);
+              }}
+              onClose={() => setMailboxSheetOpen(false)}
+            />
+          )}
+
           <div
             className="workspace"
             data-testid="mail-layout"
@@ -771,15 +1126,18 @@ function App() {
                 onSelect={(folder) => setFolderId(folder.id)}
                 onCompose={openCompose}
                 composeDisabled={!accountId}
-                accounts={accounts ?? []}
+                accounts={accounts}
                 accountId={accountId}
+                syncStates={syncStates}
+                syncErrors={syncErrors}
                 onSelectAccount={(account) => setAccountId(account.id)}
-                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenSettings={() => openSettingsTab("accounts")}
+                onOpenAccountSettings={(account) => openSettingsTab("accounts", account.id)}
+                onOpenShortcuts={() => setShortcutsOpen(true)}
               />
             )}
 
             <section className="list" aria-label="邮件列表">
-              {/* 列表头：搜索框（⌘K）+ 刷新 + 两栏/三栏切换。 */}
               {!narrow && (
                 <div className="list-head">
                   <HeaderSearch onOpen={handleOpenHit} onError={handleError} />
@@ -793,42 +1151,203 @@ function App() {
                   >
                     <RefreshCw size={16} strokeWidth={1.9} className={syncing ? "spin" : undefined} />
                   </button>
-                  {/* 两栏 / 三栏切换：三栏 = 列表与正文并排；两栏 = 点开邮件整页显示正文。 */}
                   <button
                     type="button"
                     className="tool-btn"
                     data-testid="layout-toggle"
                     aria-label={layout === "3col" ? "切换为两栏" : "切换为三栏"}
-                    title={layout === "3col" ? "切换为两栏（点开邮件后整页显示）" : "切换为三栏（列表与正文并排）"}
+                    title={
+                      layout === "3col"
+                        ? "切换为两栏（点开邮件后整页显示）"
+                        : "切换为三栏（列表与正文并排）"
+                    }
                     onClick={() => setLayout(layout === "3col" ? "2col" : "3col")}
                   >
-                    {layout === "3col" ? <Columns2 size={16} strokeWidth={1.9} /> : <Columns3 size={16} strokeWidth={1.9} />}
+                    {layout === "3col" ? (
+                      <Columns2 size={16} strokeWidth={1.9} />
+                    ) : (
+                      <Columns3 size={16} strokeWidth={1.9} />
+                    )}
                   </button>
                 </div>
               )}
-              <div className="list-caption">
-                <span className="list-count">
-                  {folderName ?? "邮件"}
-                  {messages.length > 0 && <span className="list-count-num">{messages.length} 封</span>}
-                </span>
-              </div>
+
+              {!narrow && selectedCount > 0 && accountId && folderId ? (
+                <div className="list-batch-bar" data-testid="batch-toolbar">
+                  <button
+                    type="button"
+                    className="batch-check"
+                    aria-label={allChecked ? "取消全选" : "全选"}
+                    onClick={handleToggleAllChecks}
+                  >
+                    {allChecked ? (
+                      <CheckSquare size={16} strokeWidth={2} />
+                    ) : (
+                      <Square size={16} strokeWidth={2} />
+                    )}
+                  </button>
+                  <span className="batch-count">已选 {selectedCount} 封</span>
+                  <div className="batch-actions">
+                    <button
+                      type="button"
+                      className="tool-btn tool-btn-sm"
+                      title="批量归档"
+                      aria-label="批量归档"
+                      onClick={() => void handleArchiveUids(accountId, folderId, batchTargetUids)}
+                    >
+                      <Archive size={14} strokeWidth={1.9} />
+                    </button>
+                    <div className="move-menu-anchor">
+                      <button
+                        type="button"
+                        className="tool-btn tool-btn-sm"
+                        title="批量移动到"
+                        aria-label="批量移动到"
+                        aria-expanded={batchMoveOpen}
+                        onClick={() => setBatchMoveOpen((prev) => !prev)}
+                      >
+                        <FolderInput size={14} strokeWidth={1.9} />
+                      </button>
+                      {batchMoveOpen && (
+                        <MoveFolderMenu
+                          folders={folders}
+                          currentFolderId={folderId}
+                          align="right"
+                          onSelect={(dest) =>
+                            void handleMoveUids(accountId, folderId, batchTargetUids, dest)
+                          }
+                          onClose={() => setBatchMoveOpen(false)}
+                        />
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="tool-btn tool-btn-sm"
+                      title="批量标为已读"
+                      aria-label="批量标为已读"
+                      onClick={() => void handleBatchFlag("seen", true)}
+                    >
+                      <MailOpen size={14} strokeWidth={1.9} />
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-btn tool-btn-sm"
+                      title="批量标为未读"
+                      aria-label="批量标为未读"
+                      onClick={() => void handleBatchFlag("seen", false)}
+                    >
+                      <Mail size={14} strokeWidth={1.9} />
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-btn tool-btn-sm"
+                      title="批量加星标"
+                      aria-label="批量加星标"
+                      onClick={() => void handleBatchFlag("flagged", true)}
+                    >
+                      <Star size={14} strokeWidth={1.9} />
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-btn tool-btn-sm tool-btn-danger"
+                      title="批量删除"
+                      aria-label="批量删除"
+                      onClick={() => void handleDeleteUids(accountId, folderId, batchTargetUids)}
+                    >
+                      <Trash2 size={14} strokeWidth={1.9} />
+                    </button>
+                    <button
+                      type="button"
+                      className="batch-cancel"
+                      onClick={() => setSelectedUids(new Set())}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                !narrow && (
+                  <div className="list-caption">
+                    <span className="list-count">
+                      {folderName ?? "邮件"}
+                      {messages.length > 0 && (
+                        <span className="list-count-num">{messages.length} 封</span>
+                      )}
+                    </span>
+                    {accountId && folderId && (
+                      <div className="list-filters" role="group" aria-label="邮件筛选">
+                        {(
+                          [
+                            ["all", "全部"],
+                            ["unread", "未读"],
+                            ["starred", "星标"],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className={
+                              filter === value
+                                ? "list-filter-btn list-filter-btn-active"
+                                : "list-filter-btn"
+                            }
+                            aria-pressed={filter === value}
+                            onClick={() => setFilter(value)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              )}
+
               {accountId && folderId && (
                 <MessageList
                   ordered={ordered}
                   selectedUid={message?.uid ?? null}
                   onSelect={setMessage}
                   onToggleStar={handleToggleStar}
+                  onQuickToggleSeen={handleToggleSeen}
+                  onQuickArchive={(item) =>
+                    handleArchiveUids(item.accountId, item.folderId, [item.uid])
+                  }
+                  onQuickDelete={(item) =>
+                    handleDeleteUids(item.accountId, item.folderId, [item.uid])
+                  }
+                  selectedUids={selectedUids}
+                  onToggleCheck={handleToggleCheck}
+                  filter={filter}
+                  onClearFilter={() => setFilter("all")}
                   accountEmail={accountEmail}
                 />
               )}
-              {/* 有账户但还没有文件夹（同步没成功过）：给一句解释，
-                  而不是一片空白——用户会以为应用坏了。 */}
+
               {accountId && !folderId && (
                 <div className="list-empty">
                   <p className="list-empty-title">还没有文件夹</p>
                   <p className="list-empty-hint">
-                    首次同步成功后，收件箱等文件夹会出现在这里和底部标签栏。
+                    首次同步成功后，收件箱等文件夹会出现在这里。
                   </p>
+                  {activeAccount?.secretRef ? (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      disabled={syncing}
+                      onClick={() => void handleSync()}
+                    >
+                      {syncing ? "同步中…" : "立即同步"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => openSettingsTab("accounts", accountId)}
+                    >
+                      前往填写授权码
+                    </button>
+                  )}
                 </div>
               )}
             </section>
@@ -838,6 +1357,7 @@ function App() {
                 <MessageView
                   accountId={accountId}
                   folderId={folderId}
+                  folders={folders}
                   message={message}
                   onToggleSeen={handleToggleSeen}
                   onError={handleError}
@@ -845,25 +1365,34 @@ function App() {
                   onBack={() => setMessage(null)}
                   accountEmail={accountEmail}
                   onToggleStar={() => void handleToggleStar(message)}
+                  onArchive={(item) =>
+                    handleArchiveUids(item.accountId, item.folderId, [item.uid])
+                  }
+                  onMove={(item, dest) =>
+                    handleMoveUids(item.accountId, item.folderId, [item.uid], dest)
+                  }
+                  onDelete={(item) =>
+                    handleDeleteUids(item.accountId, item.folderId, [item.uid])
+                  }
                   onReply={handleReply}
+                  onBodyChange={handleBodyChange}
                 />
               ) : (
                 <div className="reader-empty" data-testid="reading-empty">
                   <Mail size={44} strokeWidth={1.1} aria-hidden="true" />
                   <p className="reader-empty-title">选择一封邮件</p>
                   <p className="reader-empty-hint">
-                    从列表里选一封查看正文。按 <kbd>⌘K</kbd> 搜索，<kbd>c</kbd> 写邮件。
+                    按 <kbd>⌘K</kbd> 搜索，<kbd>c</kbd> 写邮件，<kbd>?</kbd> 查看全部快捷键。
                   </p>
                 </div>
               )}
             </section>
           </div>
 
-          {/* 只在窄屏渲染：桌面端 DOM 里不该有第二套「写邮件」按钮。 */}
           {narrow && (
             <MobileTabBar
               onHome={() => setMessage(null)}
-              onSettings={() => setSettingsOpen(true)}
+              onSettings={() => openSettingsTab("accounts")}
               onCompose={openCompose}
               composeDisabled={!accountId}
             />

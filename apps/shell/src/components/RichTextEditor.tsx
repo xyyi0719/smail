@@ -21,6 +21,7 @@
  *   一旦后端的白名单漏了一项，前端就会变成执行点。
  */
 import { useEffect, useRef, useState } from "react";
+import { Bold, Italic, Link2, List, ListOrdered, Underline } from "lucide-react";
 
 /** 允许出现在正文里的标签。 */
 const ALLOWED_TAGS = new Set([
@@ -355,58 +356,64 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
           type="button"
           className="compose-rich-tool"
           aria-label="加粗"
+          title="加粗"
           onMouseDown={keepSelection}
           onClick={() => runCommand("bold")}
         >
-          B
+          <Bold size={15} strokeWidth={2.2} aria-hidden="true" />
         </button>
         <button
           type="button"
           className="compose-rich-tool"
           aria-label="斜体"
+          title="斜体"
           onMouseDown={keepSelection}
           onClick={() => runCommand("italic")}
         >
-          I
+          <Italic size={15} strokeWidth={2} aria-hidden="true" />
         </button>
         <button
           type="button"
           className="compose-rich-tool"
           aria-label="下划线"
+          title="下划线"
           onMouseDown={keepSelection}
           onClick={() => runCommand("underline")}
         >
-          U
+          <Underline size={15} strokeWidth={2} aria-hidden="true" />
         </button>
         <button
           type="button"
           className="compose-rich-tool"
           aria-label="无序列表"
+          title="无序列表"
           onMouseDown={keepSelection}
           onClick={() => runCommand("insertUnorderedList")}
         >
-          •
+          <List size={15} strokeWidth={2} aria-hidden="true" />
         </button>
         <button
           type="button"
           className="compose-rich-tool"
           aria-label="有序列表"
+          title="有序列表"
           onMouseDown={keepSelection}
           onClick={() => runCommand("insertOrderedList")}
         >
-          1.
+          <ListOrdered size={15} strokeWidth={2} aria-hidden="true" />
         </button>
         <button
           type="button"
           className="compose-rich-tool"
           aria-label="插入链接"
+          title="插入链接"
           onMouseDown={keepSelection}
           onClick={() => {
             setLinkOpen((prev) => !prev);
             setLinkError(null);
           }}
         >
-          链接
+          <Link2 size={15} strokeWidth={2} aria-hidden="true" />
         </button>
       </div>
 

@@ -2,9 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Search, X } from "lucide-react";
 
-/**
- * 一条搜索命中（与后端 `SearchHitDto` 一一对应）。
- */
+/** 一条搜索命中（与后端 `SearchHitDto` 一一对应）。 */
 export interface SearchHit {
   messageId: string;
   accountId: string;
@@ -17,25 +15,21 @@ export interface SearchHit {
 }
 
 interface Props {
-  /** 点开一条命中（由 App 切到对应文件夹并打开那封邮件）。 */
   onOpen: (hit: SearchHit) => void;
   onError: (message: string) => void;
 }
 
 /**
- * 顶栏搜索（Gmail 的布局：搜索在顶部居中，不在设置里）。
+ * 列表头内嵌搜索（SQLite FTS5 本地缓存检索）。
  *
- * 搜的是**本地缓存**（SQLite FTS5），不查服务器——163 的 `UID SEARCH` 只认
- * `ALL`，其它关键字静默失效（风险 R23）。所以搜不到还没同步下来的邮件，
- * 这一点在空结果里说清楚。
- *
- * 回车或停顿 350ms 后搜；点命中项或按 Esc 收起下拉。
+ * 支持 350ms 防抖、点击命中、`↑` / `↓` / `Enter` / `Esc` 键盘操作。
  */
 export default function HeaderSearch({ onOpen, onError }: Props) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const run = async (text: string) => {
@@ -43,10 +37,12 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
     if (trimmed === "") {
       setHits(null);
       setOpen(false);
+      setActiveIndex(-1);
       return;
     }
     setSearching(true);
     setOpen(true);
+    setActiveIndex(-1);
     try {
       setHits(await invoke<SearchHit[]>("search_messages", { query: trimmed, limit: 50 }));
     } catch (error) {
@@ -57,18 +53,17 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
     }
   };
 
-  // 输入停顿后再搜：不必每敲一个字都打一次后端。
   useEffect(() => {
     if (query.trim() === "") {
       setHits(null);
       setOpen(false);
+      setActiveIndex(-1);
       return;
     }
     const timer = window.setTimeout(() => void run(query), 350);
     return () => window.clearTimeout(timer);
   }, [query]);
 
-  // 点下拉外面 → 收起。
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -77,6 +72,27 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
     document.addEventListener("mousedown", onPointerDown);
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [open]);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      setOpen(false);
+      setActiveIndex(-1);
+      return;
+    }
+    if (!open || !hits || hits.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % hits.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev <= 0 ? hits.length - 1 : prev - 1));
+    } else if (event.key === "Enter" && activeIndex >= 0 && hits[activeIndex]) {
+      event.preventDefault();
+      onOpen(hits[activeIndex]!);
+      setOpen(false);
+      setActiveIndex(-1);
+    }
+  };
 
   return (
     <div className="topbar-search" ref={rootRef}>
@@ -88,7 +104,7 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
           void run(query);
         }}
       >
-        <Search size={16} strokeWidth={2} aria-hidden="true" />
+        <Search size={15} strokeWidth={2} aria-hidden="true" />
         <input
           type="search"
           value={query}
@@ -98,9 +114,7 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
           onFocus={() => {
             if (hits !== null) setOpen(true);
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setOpen(false);
-          }}
+          onKeyDown={handleKeyDown}
         />
         {query === "" && <kbd className="search-keycap">⌘K</kbd>}
         {query !== "" && (
@@ -112,9 +126,10 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
               setQuery("");
               setHits(null);
               setOpen(false);
+              setActiveIndex(-1);
             }}
           >
-            <X size={14} strokeWidth={2} />
+            <X size={13} strokeWidth={2} />
           </button>
         )}
       </form>
@@ -123,19 +138,23 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
         <div className="search-dropdown" data-testid="search-dropdown">
           {searching && <p className="search-dropdown-hint">搜索中…</p>}
           {!searching && hits !== null && hits.length === 0 && (
-            <p className="search-dropdown-hint">没找到（只搜已经同步到本地的邮件）。</p>
+            <p className="search-dropdown-hint">没找到（仅搜索已同步到本地的邮件）。</p>
           )}
           {!searching && hits !== null && hits.length > 0 && (
-            <ul className="search-dropdown-list">
-              {hits.map((hit) => (
+            <ul className="search-dropdown-list" role="listbox">
+              {hits.map((hit, index) => (
                 <li key={hit.messageId}>
                   <button
                     type="button"
-                    className="search-hit"
+                    className={
+                      index === activeIndex ? "search-hit search-hit-active" : "search-hit"
+                    }
                     data-testid="search-result"
+                    onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => {
                       onOpen(hit);
                       setOpen(false);
+                      setActiveIndex(-1);
                     }}
                   >
                     <span className="search-hit-top">
@@ -155,7 +174,7 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
   );
 }
 
-/** 命中片段：后端用 `**` 包住命中词，这里奇数段加粗高亮。 */
+/** 命中片段：后端用 `**` 包住命中词，这里奇数段高亮。 */
 function Snippet({ text }: { text: string }) {
   const parts = text.split("**");
   return (

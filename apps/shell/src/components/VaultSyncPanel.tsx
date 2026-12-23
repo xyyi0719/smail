@@ -1,23 +1,13 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CloudUpload, CloudDownload, ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  CloudDownload,
+  CloudUpload,
+  Lock,
+  ShieldCheck,
+} from "lucide-react";
 
-/**
- * 账户配置同步（WebDAV + 端到端加密）。
- *
- * ## 用户在做什么
- *
- * 「我在 A 机器配好 5 个邮箱，换到 B 机器同步一下，5 个邮箱直接能用。」
- *
- * * **上传**：把本机全部账户（含授权码）用主密码**加密**后传到 WebDAV。
- * * **下载**：从 WebDAV 取回密文，用同一个主密码解密，导入账户与授权码。
- *
- * ## 安全约束（在 UI 上要如实告诉用户）
- *
- * * 主密码**不上传、不保存**，只用来加解密；忘了它数据就解不开了。
- * * 上传的是**密文**，WebDAV 服务商（坚果云）看不到授权码。
- * * 本机已有的同邮箱账户**不会被覆盖**（导入时跳过）。
- */
 const JIANGUO_BASE = "https://dav.jianguoyun.com/dav/";
 
 interface UploadResult {
@@ -30,13 +20,15 @@ interface ImportResult {
   withoutCredential: string[];
 }
 
+/**
+ * 账户配置备份与迁移（WebDAV + 客户端端到端加密）。
+ * 采用 Inset-Grouped 分组卡片结构，将连接凭据与加密口令清晰分层。
+ */
 export default function VaultSyncPanel({ onImported }: { onImported?: () => void } = {}) {
-  // 服务端固定坚果云，但保留可改（未来支持别的 WebDAV）。
   const [baseUrl, setBaseUrl] = useState(JIANGUO_BASE);
   const [username, setUsername] = useState("");
   const [appPassword, setAppPassword] = useState("");
   const [remoteDir, setRemoteDir] = useState("xremail");
-  // 主密码：每次操作手动输入，用完即弃。
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState<"upload" | "import" | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
@@ -104,68 +96,102 @@ export default function VaultSyncPanel({ onImported }: { onImported?: () => void
   };
 
   return (
-    <section className="panel" data-testid="vault-sync-panel">
-      <h2 className="panel-title">账户同步（WebDAV）</h2>
-      <p className="panel-hint">
-        把账户配置和授权码<strong>加密</strong>后存到坚果云，换设备时同步一下就能用。
-        主密码不上传、不保存——<strong>忘了它数据就解不开</strong>；
-        上传的是密文，坚果云看不到你的授权码。
-      </p>
+    <div className="settings-stack" data-testid="vault-sync-panel">
+      {/* 顶部概览卡 */}
+      <section className="settings-group vault-hero">
+        <span className="settings-row-icon settings-row-icon-brand vault-hero-icon" aria-hidden="true">
+          <CloudUpload size={18} strokeWidth={1.9} />
+        </span>
+        <div className="vault-hero-copy">
+          <h3 className="vault-hero-title">端到端加密账户同步</h3>
+          <p className="vault-hero-desc">
+            将本机账户配置与授权码在本地加密后上传至坚果云等 WebDAV 服务，换设备时输入同一主密码即可一键恢复。
+          </p>
+        </div>
+      </section>
 
-      <form className="account-form" onSubmit={(e) => e.preventDefault()}>
-        <label className="field">
-          <span>服务端地址</span>
-          <input
-            type="url"
-            value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            placeholder={JIANGUO_BASE}
-            spellCheck={false}
-          />
-        </label>
-        <label className="field">
-          <span>坚果云账号（邮箱）</span>
-          <input
-            type="email"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="you@example.com"
-            autoComplete="off"
-          />
-        </label>
-        <label className="field">
-          <span>应用密码</span>
-          <input
-            type="password"
-            value={appPassword}
-            onChange={(e) => setAppPassword(e.target.value)}
-            placeholder="坚果云「第三方应用管理」生成，不是登录密码"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
-        <label className="field">
-          <span>远端目录</span>
-          <input
-            type="text"
-            value={remoteDir}
-            onChange={(e) => setRemoteDir(e.target.value)}
-            placeholder="xremail"
-            spellCheck={false}
-          />
-        </label>
-        <label className="field">
-          <span>主密码</span>
-          <input
-            type="password"
-            value={passphrase}
-            onChange={(e) => setPassphrase(e.target.value)}
-            placeholder="用于加解密同步数据，请牢记"
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
+      <form className="settings-stack" onSubmit={(e) => e.preventDefault()}>
+        {/* 分组一：WebDAV 服务凭据 */}
+        <div className="settings-block">
+          <h4 className="settings-group-label">WebDAV 服务</h4>
+          <section className="settings-group vault-section-pad">
+            <div className="vault-form-grid">
+              <label className="field">
+                <span>坚果云账号（邮箱）</span>
+                <input
+                  type="email"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="off"
+                />
+              </label>
 
+              <label className="field">
+                <span>应用密码</span>
+                <input
+                  type="password"
+                  value={appPassword}
+                  onChange={(e) => setAppPassword(e.target.value)}
+                  placeholder="第三方应用密码，非登录密码"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </label>
+
+              <label className="field">
+                <span>服务端地址</span>
+                <input
+                  type="url"
+                  className="vault-mono-input"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder={JIANGUO_BASE}
+                  spellCheck={false}
+                />
+              </label>
+
+              <label className="field">
+                <span>远端目录</span>
+                <input
+                  type="text"
+                  className="vault-mono-input"
+                  value={remoteDir}
+                  onChange={(e) => setRemoteDir(e.target.value)}
+                  placeholder="xremail"
+                  spellCheck={false}
+                />
+              </label>
+            </div>
+          </section>
+        </div>
+
+        {/* 分组二：端到端加密主密码 */}
+        <div className="settings-block">
+          <h4 className="settings-group-label">端到端加密</h4>
+          <section className="settings-group vault-section-pad">
+            <label className="field">
+              <span>主密码（端到端加密密钥）</span>
+              <input
+                type="password"
+                value={passphrase}
+                onChange={(e) => setPassphrase(e.target.value)}
+                placeholder="用于加解密同步密文，请妥善记忆"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+
+            <div className="vault-security-note">
+              <Lock size={13} strokeWidth={2} aria-hidden="true" />
+              <span>
+                主密码不上传、不保存——遗忘后密文无法解开；服务端只能看到密文，本机已有同邮箱账户不会被覆盖。
+              </span>
+            </div>
+          </section>
+        </div>
+
+        {/* 底部操作条 */}
         <div className="vault-actions">
           <button
             type="button"
@@ -173,16 +199,16 @@ export default function VaultSyncPanel({ onImported }: { onImported?: () => void
             onClick={() => void handleUpload()}
             disabled={!canSubmit}
           >
-            <CloudUpload size={16} strokeWidth={1.9} />
+            <CloudUpload size={15} strokeWidth={1.9} aria-hidden="true" />
             {busy === "upload" ? "上传中…" : "上传到坚果云"}
           </button>
           <button
             type="button"
-            className="btn-secondary"
+            className="vault-secondary-btn"
             onClick={() => void handleImport()}
             disabled={!canSubmit}
           >
-            <CloudDownload size={16} strokeWidth={1.9} />
+            <CloudDownload size={15} strokeWidth={1.9} aria-hidden="true" />
             {busy === "import" ? "下载中…" : "从这里下载"}
           </button>
         </div>
@@ -199,10 +225,14 @@ export default function VaultSyncPanel({ onImported }: { onImported?: () => void
           }
           data-testid="vault-message"
         >
-          {message.kind === "ok" && <ShieldCheck size={14} strokeWidth={2} />}
-          {message.text}
+          {message.kind === "ok" ? (
+            <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
+          )}
+          <span>{message.text}</span>
         </p>
       )}
-    </section>
+    </div>
   );
 }

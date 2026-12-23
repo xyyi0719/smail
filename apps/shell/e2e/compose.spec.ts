@@ -14,7 +14,8 @@ test("写信面板：没写收件人时拦在前端，不会调用发送", async
 
   const panel = page.locator('section[aria-label="写信面板"]');
   await expect(panel).toBeVisible();
-  // 打开时先拉一次草稿列表（空）。
+  // 草稿抽屉默认收起：点标题栏「草稿」展开后能看到空态提示。
+  await page.getByRole("button", { name: /^草稿/ }).click();
   await expect(page.getByTestId("compose-drafts-empty")).toBeVisible();
 
   // 只写主题、不写收件人。顺手给一个地址提醒的场景：
@@ -57,7 +58,8 @@ test("写信面板：改动后自动存草稿，草稿箱里出现这一封", as
     subject: "季度预算评审安排",
   });
 
-  // 草稿箱列表里出现了它（按钮的可访问名带主题）。
+  // 展开草稿抽屉后列表里出现了它（按钮的可访问名带主题）。
+  await page.getByRole("button", { name: /^草稿/ }).click();
   await expect(
     page.getByRole("button", { name: "打开草稿 季度预算评审安排" }),
   ).toBeVisible();

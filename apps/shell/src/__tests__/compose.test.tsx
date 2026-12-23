@@ -239,20 +239,22 @@ describe("写信界面", () => {
     const { user } = await renderApp(backend);
     await openCompose(user);
 
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     await user.type(screen.getByLabelText("收件人"), "to@example.com");
     await user.click(screen.getByRole("button", { name: "关闭" }));
     await settle();
 
-    expect(confirmSpy).toHaveBeenCalled();
-    // 用户说「不关」→ 面板还在。
+    // 弹出自定义确认框：点「继续编辑」面板仍在。
+    expect(screen.getByTestId("compose-close-confirm")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "继续编辑" }));
+    await settle();
     expect(screen.getByLabelText("收件人")).toBeInTheDocument();
 
-    confirmSpy.mockReturnValue(true);
+    // 再次关闭并确认「保存草稿并关闭」→ 存草稿并卸载写信面板。
     await user.click(screen.getByRole("button", { name: "关闭" }));
     await settle();
+    await user.click(screen.getByRole("button", { name: "保存草稿并关闭" }));
+    await settle();
     expect(screen.queryByLabelText("收件人")).toBeNull();
-
-    confirmSpy.mockRestore();
+    expect(backend.callsTo("save_draft").length).toBeGreaterThanOrEqual(1);
   });
 });

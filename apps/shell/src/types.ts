@@ -128,6 +128,83 @@ export interface Folder {
   lastSyncAt: number | null;
 }
 
+/** 邮件列表前端快捷筛选。 */
+export type MailFilter = "all" | "unread" | "starred";
+
+/** 账户同步生命周期状态（对应 `xremail_core::model::SyncState`，snake_case）。 */
+export type SyncState =
+  | "idle"
+  | "connecting"
+  | "authenticating"
+  | "syncing"
+  | "online"
+  | "reconnecting"
+  | "reauth_required"
+  | "failed";
+
+/** 移动 / 删除意图的回写结果（对应 `cmd::TransferIntentResult`）。 */
+export interface TransferIntentResult {
+  queued: boolean;
+  applied: number;
+  retryable: number;
+  failed: number;
+  uncertain: number;
+  message: string | null;
+}
+
+/** 把移动 / 删除结果翻成 Toast 提示。 */
+export function describeTransferIntent(
+  result: TransferIntentResult,
+  actionLabel: string,
+): Notice {
+  if (result.uncertain > 0) {
+    return {
+      kind: "unknown",
+      text: result.message ?? `${actionLabel}结果未确认，请稍后核对服务器`,
+    };
+  }
+  if (result.failed > 0 && result.applied === 0) {
+    return {
+      kind: "error",
+      text: result.message ?? `${actionLabel}失败`,
+    };
+  }
+  if (result.retryable > 0 && result.applied === 0) {
+    return {
+      kind: "warn",
+      text: result.message ?? `${actionLabel}暂未提交，已排队稍后重试`,
+    };
+  }
+  if (result.queued && result.applied === 0) {
+    return {
+      kind: "info",
+      text: result.message ?? `已排队：保存授权码后会自动${actionLabel}`,
+    };
+  }
+  return {
+    kind: "ok",
+    text: result.message ?? `${actionLabel}完成`,
+  };
+}
+
+/** 按文件夹名启发式识别归档箱（P1 后端直出 RFC 6154 role 后替换）。 */
+export function findArchiveFolder(folders: Folder[]): Folder | null {
+  return (
+    folders.find((folder) => {
+      const name = folder.name.trim().toLowerCase();
+      const raw = folder.rawName.trim().toLowerCase();
+      return (
+        name === "归档" ||
+        name === "已归档" ||
+        name === "归档邮件" ||
+        name === "archive" ||
+        name === "all mail" ||
+        raw === "archive"
+      );
+    }) ?? null
+  );
+}
+
 /** 一个邮件地址（对应 `xremail_core::model::Address`）。 */
 export interface Address {
   name: string | null;

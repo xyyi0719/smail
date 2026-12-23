@@ -1,38 +1,236 @@
-/* 子面板：浅底圆角块，不画虚线框（与授权码那块同一套）。 */
+/* DKIM 分组可折叠行：隐藏原生浏览器三角，改用 Lucide 旋转箭头 */
 .dkim-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   width: 100%;
-  margin-top: 6px;
-  padding: 12px;
-  background: var(--canvas);
-  border: 0;
-  border-radius: 10px;
+}
+.dkim-details {
+  width: 100%;
 }
 
+.dkim-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  padding: 13px 16px;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.12s;
+}
+.dkim-summary::-webkit-details-marker {
+  display: none;
+}
+.dkim-summary:hover {
+  background: var(--wash);
+}
+
+.dkim-summary-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dkim-summary-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dkim-summary-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+  margin-right: 8px;
+}
 .dkim-status {
-  font-size: 0.9rem;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.dkim-summary-right {
+  flex: none;
+  margin-left: 12px;
+  display: inline-flex;
+  align-items: center;
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.dkim-summary-cta {
+  white-space: nowrap;
+}
+.dkim-chevron {
+  flex: none;
+  margin-left: 3px;
+  color: var(--text-tertiary);
+  transition: transform 0.15s ease, color 0.12s;
+}
+.dkim-summary:hover .dkim-chevron {
+  color: var(--brand);
+}
+.dkim-details[open] .dkim-chevron {
+  transform: rotate(90deg);
+  color: var(--brand);
+}
+
+/* 展开内容区 */
+.dkim-body {
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+.dkim-body > * + * {
+  margin-top: 12px;
 }
 
 .dkim-dns {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--surface-canvas);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--text-secondary);
 }
-
+.dkim-dns-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.dkim-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  margin-left: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-paper);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.dkim-copy-btn svg {
+  flex: none;
+  margin-right: 4px;
+}
+.dkim-copy-btn:hover {
+  background: var(--wash);
+  color: var(--text-primary);
+}
 .dkim-record {
   display: block;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: var(--surface-paper);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
   user-select: all;
+  color: var(--text-primary);
 }
 
+.dkim-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.dkim-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
 .dkim-label {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.dkim-label code {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+.dkim-key {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
 }
 
-.dkim-key {
-  min-height: 5rem;
-  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-  font-size: 0.8rem;
+.dkim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-top: 2px;
+}
+.dkim-actions > * {
+  margin: 0 8px 4px 0;
+}
+.account-save-dkim {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s, opacity 0.12s;
+}
+.account-save-dkim:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+.account-save-dkim:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+.account-clear-dkim {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-paper);
+  color: var(--danger);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.account-clear-dkim:hover:not(:disabled) {
+  border-color: var(--danger-soft);
+  background: var(--danger-soft);
+}
+.account-clear-dkim:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+@media (max-width: 760px) {
+  .dkim-summary {
+    flex-wrap: wrap;
+  }
+  .dkim-summary-right {
+    margin-left: 42px;
+    margin-top: 6px;
+  }
+  .dkim-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .account-save-dkim,
+  .account-clear-dkim {
+    min-height: 42px;
+  }
 }

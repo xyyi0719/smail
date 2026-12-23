@@ -181,7 +181,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 | 文档 | 内容 |
 |---|---|
-| [docs/PLAN.md](docs/PLAN.md) | 原始详细规划（历史参考，当前执行范围以 ROADMAP 为准） |
+| [docs/PRD.md](docs/PRD.md) | **产品需求文档（当前基线）**：功能范围、后端接线矩阵、P0/P1/P2 分级与验收标准 |
+| [docs/UI_DESIGN.md](docs/UI_DESIGN.md) | **UI 设计与实现规范**：桌面无顶栏三栏 + 移动端规范、设计 Token、样式架构与性能/兼容红线 |
+| [docs/PLAN.md](docs/PLAN.md) | 原始详细规划（历史参考，当前执行范围以 PRD / ROADMAP 为准） |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块职责、线程模型、事件流、数据流时序、扩展指南 |
 | [docs/PROTOCOLS.md](docs/PROTOCOLS.md) | 各服务商 IMAP/SMTP 实测参数与坑（**持续更新，实测即记录**） |
 | [docs/SECURITY.md](docs/SECURITY.md) | 威胁模型、凭据处理、HTML 邮件沙箱规范、密钥派生 |

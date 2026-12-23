@@ -284,8 +284,15 @@ export function createBackend(options: BackendOptions = {}): Backend {
       dataDir: null,
     }),
     list_folders: () => backend.folders.map((folder) => ({ ...folder })),
-    // 每次都返回**新的对象**：后端返回新快照，前端才真的会重渲染。
-    list_messages: () => backend.messages.map((message) => ({ ...message })),
+    // 每次都返回**新的对象**：按账户与文件夹过滤，与真后端一致。
+    list_messages: (args) =>
+      backend.messages
+        .filter((message) => {
+          if (args.accountId && message.accountId !== args.accountId) return false;
+          if (args.folderId && message.folderId !== args.folderId) return false;
+          return true;
+        })
+        .map((message) => ({ ...message })),
     search_messages: (args) => {
       const query = String(args.query ?? "").trim().toLowerCase();
       if (query === "") {
@@ -320,6 +327,41 @@ export function createBackend(options: BackendOptions = {}): Backend {
         state: "succeeded",
         message: null,
       };
+    },
+    move_messages: (args) => {
+      const uids = Array.isArray(args.uids) ? (args.uids as number[]) : [];
+      const destId = String(args.destinationFolderId ?? "");
+      for (const message of backend.messages) {
+        if (uids.includes(message.uid)) {
+          message.folderId = destId;
+        }
+      }
+      return {
+        queued: false,
+        applied: uids.length,
+        retryable: 0,
+        failed: 0,
+        uncertain: 0,
+        message: `${uids.length} 封已提交`,
+      };
+    },
+    delete_messages: (args) => {
+      const uids = Array.isArray(args.uids) ? (args.uids as number[]) : [];
+      backend.messages = backend.messages.filter((m) => !uids.includes(m.uid));
+      return {
+        queued: false,
+        applied: uids.length,
+        retryable: 0,
+        failed: 0,
+        uncertain: 0,
+        message: `${uids.length} 封已提交`,
+      };
+    },
+    delete_account: (args) => {
+      const id = String(args.id ?? "");
+      const before = backend.accounts.length;
+      backend.accounts = backend.accounts.filter((a) => a.id !== id);
+      return backend.accounts.length < before;
     },
     forget_credential: () => {
       if (backend.forgetError) {

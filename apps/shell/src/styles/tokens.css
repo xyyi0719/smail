@@ -1,0 +1,162 @@
+/* ===========================================================================
+   Xremail 设计 Token（v3 — 桌面端与移动端共用唯一来源）
+   ===========================================================================
+
+   原则：
+   1. 三层平面递进：frame（侧栏）→ canvas（列表）→ paper（阅读纸面）→ elevated（浮层/选中卡）。
+   2. 单一强调色 `--brand`，其余色只服务明确语义（star / danger / success / warning）。
+   3. 严禁组件内硬编码 hex/rgb；严禁 `color-mix(in srgb, currentColor ...)` 做背景。
+   4. 移动端兼容 Android WebView 83：本文件全部使用基础 hex 与 rgb(r g b / a) 语法。
+*/
+
+:root {
+  color-scheme: light dark;
+
+  /* ---- 平面阶梯 ---- */
+  --surface-frame: #f2f4f7;
+  --surface-canvas: #f7f8fa;
+  --surface-paper: #ffffff;
+  --surface-elevated: #ffffff;
+
+  /* ---- 文字层级 ---- */
+  --text-primary: #16181d;
+  --text-secondary: #525663;
+  --text-tertiary: #878c99;
+
+  /* ---- 单一强调色 ---- */
+  --brand: #2563eb;
+  --brand-hover: #1d4ed8;
+  --brand-soft: rgb(37 99 235 / 10%);
+
+  /* ---- 语义色 ---- */
+  --star: #eab308;
+  --danger: #dc2626;
+  --danger-soft: rgb(220 38 38 / 9%);
+  --success: #15803d;
+  --success-soft: rgb(21 128 61 / 10%);
+  --warning: #b45309;
+  --warning-soft: rgb(217 119 6 / 12%);
+  --highlight-bg: #fef08a;
+  --badge-bg: #f4ebe6;
+  --badge-ink: #8f472c;
+
+  /* ---- 分隔线与轻底 ---- */
+  --line: rgb(15 23 42 / 7%);
+  --line-strong: rgb(15 23 42 / 12%);
+  --wash: rgb(15 23 42 / 4.5%);
+  --wash-strong: rgb(15 23 42 / 8%);
+
+  /* ---- 形状与投影 ---- */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --radius: var(--radius-sm);
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 5%), 0 0 0 0.5px rgb(15 23 42 / 8%);
+  --shadow-float: 0 12px 32px rgb(15 23 42 / 12%), 0 2px 6px rgb(15 23 42 / 4%), 0 0 0 0.5px rgb(15 23 42 / 7%);
+
+  /* ---- 字号与间距 ---- */
+  --text-xs: 0.71875rem;   /* 11.5px */
+  --text-sm: 0.78125rem;   /* 12.5px */
+  --text-base: 0.875rem;   /* 14px */
+  --text-lg: 1rem;         /* 16px */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+
+  /* ---- 发件人头像 12 档低饱和色相 ---- */
+  --avatar-1-bg: #fbe0ea; --avatar-1-ink: #b63f6b;
+  --avatar-2-bg: #fdecd4; --avatar-2-ink: #a8681a;
+  --avatar-3-bg: #e3f3dc; --avatar-3-ink: #3f7c36;
+  --avatar-4-bg: #d9f0ee; --avatar-4-ink: #1f7d72;
+  --avatar-5-bg: #dce8fd; --avatar-5-ink: #2f63c4;
+  --avatar-6-bg: #e9e1fd; --avatar-6-ink: #6d51c3;
+  --avatar-7-bg: #f6e0d8; --avatar-7-ink: #ae5a3a;
+  --avatar-8-bg: #fae0ee; --avatar-8-ink: #b24f82;
+  --avatar-9-bg: #fdf3d7; --avatar-9-ink: #8a6a12;
+  --avatar-10-bg: #d8f1f6; --avatar-10-ink: #1f7a8c;
+  --avatar-11-bg: #e0e3fb; --avatar-11-ink: #4a55b8;
+  --avatar-12-bg: #f1e0f7; --avatar-12-ink: #8a4a9e;
+
+  /* ---- 兼容别名（供 Tailwind @theme 与组件共用） ---- */
+  --frame: var(--surface-frame);
+  --canvas: var(--surface-canvas);
+  --paper: var(--surface-paper);
+  --card: var(--surface-paper);
+  --card-foreground: var(--text-primary);
+  --text: var(--text-primary);
+  --text-muted: var(--text-secondary);
+  --ink-3: var(--text-tertiary);
+  --selection: var(--brand-soft);
+  --background: var(--surface-frame);
+  --foreground: var(--text-primary);
+  --muted: var(--wash);
+  --muted-foreground: var(--text-secondary);
+  --primary: var(--brand);
+  --primary-foreground: #ffffff;
+  --accent: var(--brand-soft);
+  --accent-foreground: var(--text-primary);
+  --hover: var(--wash);
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: rgb(37 99 235 / 35%);
+  --error: var(--danger);
+  --row-active: var(--surface-elevated);
+
+  /* ---- 布局尺寸 ---- */
+  --sidebar-w: 240px;
+  --row-h: 72px; /* 桌面行高：与 VirtualList.ROW_HEIGHT 严格同步 */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface-frame: #111318;
+    --surface-canvas: #15171e;
+    --surface-paper: #1b1e27;
+    --surface-elevated: #232734;
+
+    --text-primary: #eef0f6;
+    --text-secondary: #9ca2b2;
+    --text-tertiary: #676d7d;
+
+    --brand: #4f8df9;
+    --brand-hover: #639bfa;
+    --brand-soft: rgb(79 141 249 / 16%);
+
+    --star: #f5b83d;
+    --danger: #f87171;
+    --danger-soft: rgb(248 113 113 / 14%);
+    --success: #34d399;
+    --success-soft: rgb(52 211 153 / 14%);
+    --warning: #fbbf24;
+    --warning-soft: rgb(251 191 36 / 14%);
+    --highlight-bg: rgb(250 204 21 / 28%);
+    --badge-bg: #362824;
+    --badge-ink: #e8a88f;
+
+    --line: rgb(255 255 255 / 7%);
+    --line-strong: rgb(255 255 255 / 13%);
+    --wash: rgb(255 255 255 / 5%);
+    --wash-strong: rgb(255 255 255 / 10%);
+
+    --shadow-card: inset 0 1px 0 rgb(255 255 255 / 6%), 0 1px 3px rgb(0 0 0 / 34%);
+    --shadow-float: 0 14px 36px rgb(0 0 0 / 48%), inset 0 0 0 0.5px rgb(255 255 255 / 9%);
+
+    --ring: rgb(79 141 249 / 40%);
+    --primary-foreground: #ffffff;
+
+    --avatar-1-bg: #3b2430; --avatar-1-ink: #e58aae;
+    --avatar-2-bg: #3b2e1e; --avatar-2-ink: #dcae5e;
+    --avatar-3-bg: #24361f; --avatar-3-ink: #8cc57e;
+    --avatar-4-bg: #1d3735; --avatar-4-ink: #6fc7bb;
+    --avatar-5-bg: #1f2f46; --avatar-5-ink: #7aa6e8;
+    --avatar-6-bg: #2d2745; --avatar-6-ink: #a893e8;
+    --avatar-7-bg: #3a2a22; --avatar-7-ink: #d99a7d;
+    --avatar-8-bg: #3a2531; --avatar-8-ink: #dd8bb5;
+    --avatar-9-bg: #3a3320; --avatar-9-ink: #d8c06a;
+    --avatar-10-bg: #1d353a; --avatar-10-ink: #6fc3d4;
+    --avatar-11-bg: #252a45; --avatar-11-ink: #9aa3e8;
+    --avatar-12-bg: #33263a; --avatar-12-ink: #d59be0;
+  }
+}
