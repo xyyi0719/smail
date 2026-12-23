@@ -90,8 +90,16 @@ export function installDaemon(config: TauriDaemonConfig): void {
       dataDir: null,
     }),
     list_folders: () => config.folders,
-    // 每次都返回新的对象：后端返回新快照，前端才会真的重渲染。
-    list_messages: () => config.messages.map((one) => ({ ...one })),
+    // 每次都返回新的对象：按文件夹过滤（与真后端一致）。
+    list_messages: (args) =>
+      config.messages
+        .filter((one) => {
+          if (args.folderId && "folderId" in one && one.folderId !== args.folderId) {
+            return false;
+          }
+          return true;
+        })
+        .map((one) => ({ ...one })),
     // 本地搜索：按查询词做大小写不敏感的子串匹配（多个词是 AND），
     // 命中词用 `**` 包住——前端靠这个高亮。真后端走 SQLite FTS5，
     // 这里只是让「搜到了 → 点开」这条路径能被测到。
@@ -149,6 +157,44 @@ export function installDaemon(config: TauriDaemonConfig): void {
       message.flags =
         args.value === true ? message.flags | bit : message.flags & ~bit;
       return { queued: false, applied: true, state: "succeeded", message: null };
+    },
+    move_messages: (args) => {
+      const uids = Array.isArray(args.uids) ? (args.uids as number[]) : [];
+      const destId = String(args.destinationFolderId ?? "");
+      for (const one of messages) {
+        if (uids.includes(one.uid)) {
+          one.folderId = destId;
+        }
+      }
+      return {
+        queued: false,
+        applied: uids.length,
+        retryable: 0,
+        failed: 0,
+        uncertain: 0,
+        message: `${uids.length} 封已提交`,
+      };
+    },
+    delete_messages: (args) => {
+      const uids = Array.isArray(args.uids) ? (args.uids as number[]) : [];
+      const kept = messages.filter((one) => !uids.includes(one.uid));
+      messages.length = 0;
+      messages.push(...kept);
+      return {
+        queued: false,
+        applied: uids.length,
+        retryable: 0,
+        failed: 0,
+        uncertain: 0,
+        message: `${uids.length} 封已提交`,
+      };
+    },
+    delete_account: (args) => {
+      const id = String(args.id ?? "");
+      const kept = config.accounts.filter((a) => a.id !== id);
+      const removed = kept.length < config.accounts.length;
+      config.accounts = kept;
+      return removed;
     },
     sync_account: () => ({
       folders: config.folders.length,
@@ -239,6 +285,9 @@ export function installDaemon(config: TauriDaemonConfig): void {
     },
   };
 
+  internals.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener: () => undefined,
+  };
   internals.__TAURI_INTERNALS__ = {
     invoke: async (cmd: string, args: Args = {}) => {
       daemon.calls.push({ cmd, args });

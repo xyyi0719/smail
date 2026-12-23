@@ -27,6 +27,12 @@ export async function openCompose(user: AppHarness["user"]): Promise<void> {
   await settle();
 }
 
+/** 展开写信窗口标题栏里的「草稿」抽屉。 */
+export async function openDrafts(user: AppHarness["user"]): Promise<void> {
+  await user.click(screen.getByRole("button", { name: /^草稿/ }));
+  await settle();
+}
+
 /** 等过自动存草稿的防抖窗口（800ms），再把异步刷新排空。 */
 export async function waitForAutosave(): Promise<void> {
   await act(async () => {

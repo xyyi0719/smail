@@ -1,33 +1,24 @@
 import {
-  Inbox,
-  Star,
-  Send,
-  FileText,
+  AlertCircle,
   Archive,
-  Trash2,
-  PenLine,
-  Settings,
+  FileText,
   Folder as FolderIcon,
+  Inbox,
+  Keyboard,
+  PenLine,
+  RefreshCw,
+  Send,
+  Settings,
+  Star,
+  Trash2,
 } from "lucide-react";
-import type { Account, Folder } from "../types";
+import type { Account, Folder, SyncState } from "../types";
 import { PROVIDER_LABELS } from "../types";
 import { avatarHue } from "../avatar";
 
 /**
- * 桌面侧栏（WaftMail 的三层平面之一）：账户标题 + 副标题、写邮件、文件夹、
- * 账户与设置。
- *
- * ## 为什么从图标轨改回文字（2026-11 的结论，保留）
- *
- * 认图标比认文字慢，而文件夹是低频切换、名称又各不相同的入口——恰恰最需要文字。
- *
- * ## 这一版加了什么（2026-12-18）
- *
- * * 顶部是**账户名 + 「N 账号 · M 未读」**（WaftMail 的头部形态）。
- * * 文件夹右侧显示**当前文件夹的封数**（只有选中的那个有数——我们没有
- *   其它文件夹的未读统计，不编造）。
- * * 底部是账户列表（彩色圆点 + 邮箱）与「账户与设置」入口：账户切换从
- *   顶栏搬到这里，顶栏因此可以整个去掉。
+ * 桌面左侧导航栏（240px）：当前账户头部、写邮件主按钮、文件夹列表、
+ * 账户快速切换（含实时同步状态指示）与设置 / 快捷键入口。
  */
 export default function FolderNav({
   title,
@@ -40,23 +31,33 @@ export default function FolderNav({
   composeDisabled,
   accounts,
   accountId,
+  syncStates,
+  syncErrors,
   onSelectAccount,
   onOpenSettings,
+  onOpenAccountSettings,
+  onOpenShortcuts,
 }: {
   title: string;
   subtitle: string;
   folders: Folder[];
   selectedId: string | null;
-  /** 文件夹 id → 封数（只给选中的那个传）。 */
   counts?: Record<string, number>;
   onSelect: (folder: Folder) => void;
   onCompose: () => void;
   composeDisabled: boolean;
   accounts: Account[];
   accountId: string | null;
+  syncStates?: Record<string, SyncState>;
+  syncErrors?: Record<string, string>;
   onSelectAccount: (account: Account) => void;
   onOpenSettings: () => void;
+  onOpenAccountSettings?: (account: Account) => void;
+  onOpenShortcuts?: () => void;
 }) {
+  const activeSyncState = accountId ? syncStates?.[accountId] : undefined;
+  const activeAccount = accounts.find((one) => one.id === accountId) ?? null;
+
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
@@ -69,9 +70,9 @@ export default function FolderNav({
         className="compose-button"
         onClick={onCompose}
         disabled={composeDisabled}
-        title={composeDisabled ? "先添加一个账户" : "写邮件"}
+        title={composeDisabled ? "先添加一个账户" : "写邮件（c）"}
       >
-        <PenLine size={17} strokeWidth={2} />
+        <PenLine size={16} strokeWidth={2} aria-hidden="true" />
         <span>写邮件</span>
       </button>
 
@@ -88,7 +89,7 @@ export default function FolderNav({
               onClick={() => onSelect(folder)}
               aria-current={active ? "page" : undefined}
             >
-              <Icon size={17} strokeWidth={1.9} aria-hidden="true" />
+              <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
               <span className="folder-link-label">{folder.name}</span>
               {count !== undefined && count > 0 && (
                 <span className="folder-link-count">{count}</span>
@@ -99,51 +100,111 @@ export default function FolderNav({
       </nav>
 
       <div className="sidebar-foot">
-        {accounts.map((account) => (
+        {accounts.map((account) => {
+          const state = syncStates?.[account.id];
+          const err = syncErrors?.[account.id];
+          const isSyncing =
+            state === "connecting" || state === "authenticating" || state === "syncing";
+          const isReconnecting = state === "reconnecting";
+          const isAlert = state === "reauth_required" || state === "failed";
+
+          return (
+            <button
+              key={account.id}
+              type="button"
+              className={
+                account.id === accountId
+                  ? "sidebar-account-row sidebar-account-row-active"
+                  : "sidebar-account-row"
+              }
+              aria-label={`切换到 ${account.email}`}
+              aria-current={account.id === accountId ? "true" : undefined}
+              title={err ? `${account.email}：${err}` : account.email}
+              onClick={() => onSelectAccount(account)}
+            >
+              <span
+                className="sidebar-account-dot"
+                aria-hidden="true"
+                style={{ background: `var(--avatar-${avatarHue(account.email)}-ink)` }}
+              />
+              <span className="sidebar-account-label">
+                {PROVIDER_LABELS[account.provider] ?? account.provider} · {account.email}
+              </span>
+              {isSyncing && (
+                <span className="sidebar-sync-indicator" title="同步中">
+                  <RefreshCw
+                    size={12}
+                    strokeWidth={2}
+                    className="spin sidebar-sync-spin"
+                    aria-label="同步中"
+                  />
+                </span>
+              )}
+              {isReconnecting && (
+                <span className="sidebar-sync-indicator" title="重连中">
+                  <span className="sidebar-sync-warn-dot" aria-label="重连中" />
+                </span>
+              )}
+              {isAlert && (
+                <span
+                  className="sidebar-sync-indicator"
+                  title={
+                    state === "reauth_required"
+                      ? "授权码已失效，请重新填写"
+                      : err || "同步失败"
+                  }
+                >
+                  <AlertCircle
+                    size={13}
+                    strokeWidth={2}
+                    className="sidebar-sync-alert"
+                    aria-label={state === "reauth_required" ? "需要重新授权" : "同步失败"}
+                  />
+                </span>
+              )}
+            </button>
+          );
+        })}
+
+        {activeAccount && activeSyncState === "reauth_required" && (
           <button
-            key={account.id}
             type="button"
-            className={
-              account.id === accountId ? "account-row account-row-active" : "account-row"
-            }
-            // 无障碍名带「切换到」前缀：设置抽屉里的账户按钮也叫邮箱，
-            // 两个同名控件会让读屏与测试都分不清（单元测试脚手架会报 multiple）。
-            aria-label={`切换到 ${account.email}`}
-            aria-current={account.id === accountId ? "true" : undefined}
-            title={account.email}
-            onClick={() => onSelectAccount(account)}
+            className="sidebar-reauth-banner"
+            onClick={() => onOpenAccountSettings?.(activeAccount)}
           >
-            <span
-              className="account-dot"
-              aria-hidden="true"
-              style={{ background: `var(--avatar-${avatarHue(account.email)}-ink)` }}
-            />
-            <span className="account-row-label">
-              {PROVIDER_LABELS[account.provider] ?? account.provider} · {account.email}
-            </span>
+            授权码已失效，点击前往账户设置重新填写
           </button>
-        ))}
-        <button
-          type="button"
-          className="sidebar-settings"
-          data-testid="settings-toggle"
-          aria-label="账户与设置"
-          onClick={onOpenSettings}
-        >
-          <Settings size={16} strokeWidth={1.9} aria-hidden="true" />
-          <span>账户与设置</span>
-        </button>
+        )}
+
+        <div className="sidebar-foot-actions">
+          <button
+            type="button"
+            className="sidebar-settings"
+            data-testid="settings-toggle"
+            aria-label="账户与设置"
+            onClick={onOpenSettings}
+          >
+            <Settings size={16} strokeWidth={1.9} aria-hidden="true" />
+            <span>账户与设置</span>
+          </button>
+          {onOpenShortcuts && (
+            <button
+              type="button"
+              className="sidebar-shortcut-btn"
+              title="键盘快捷键（?）"
+              aria-label="键盘快捷键"
+              onClick={onOpenShortcuts}
+            >
+              <Keyboard size={15} strokeWidth={1.9} aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );
 }
 
-/**
- * 按文件夹名挑图标。
- *
- * 认得出的用专用图标，用户自建文件夹统一用 `FolderIcon`——**不按名字猜**，
- * 猜错比统一更难理解。
- */
+/** 按文件夹名挑选语义图标；自建文件夹统一用 `FolderIcon`。 */
 function iconFor(folder: Folder) {
   const name = folder.name.toLowerCase();
   if (name.includes("收件") || name === "inbox") return Inbox;

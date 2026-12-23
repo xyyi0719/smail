@@ -1,24 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { avatarHue, avatarInitial } from "../avatar";
 import { formatRowTime } from "../time";
 import type { SearchHit } from "./HeaderSearch";
 
 interface Props {
-  /** 点开一条命中（由 App 切到对应文件夹并打开那封邮件）。 */
   onOpen: (hit: SearchHit) => void;
-  /** 关掉搜索页，回到列表。 */
   onClose: () => void;
   onError: (message: string) => void;
 }
 
 /**
- * 移动端的全屏搜索页（参考设计第 4 张：顶部搜索框 → 筛选行 → 结果列表）。
- *
- * 搜的是**本地缓存**（SQLite FTS5）——和桌面顶栏的 HeaderSearch 同一条
- * `search_messages` 命令。桌面是下拉结果，手机上是整页（屏幕小，下拉会
- * 把结果挤成一条缝）。
+ * 移动端全屏本地搜索页（去除无交互的占位筛选条，避免死按钮）。
  */
 export default function MobileSearch({ onOpen, onClose, onError }: Props) {
   const [query, setQuery] = useState("");
@@ -43,7 +37,6 @@ export default function MobileSearch({ onOpen, onClose, onError }: Props) {
     }
   };
 
-  // 输入停顿 300ms 再搜（与桌面搜索同款防抖）。
   useEffect(() => {
     if (query.trim() === "") {
       setHits(null);
@@ -72,7 +65,7 @@ export default function MobileSearch({ onOpen, onClose, onError }: Props) {
           ref={inputRef}
           type="search"
           value={query}
-          placeholder="搜索邮件"
+          placeholder="搜索已同步的邮件"
           aria-label="搜索邮件"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -94,21 +87,13 @@ export default function MobileSearch({ onOpen, onClose, onError }: Props) {
         </button>
       </form>
 
-      <div className="mob-filterbar">
-        <span className="mob-mailbox">
-          全部邮箱
-          <ChevronDown size={14} strokeWidth={2.2} aria-hidden="true" />
-        </span>
-        <span className="mob-filter">
-          <SlidersHorizontal size={14} strokeWidth={2} aria-hidden="true" />
-          筛选
-        </span>
-      </div>
-
       <div className="mob-search-results">
+        {query.trim() === "" && (
+          <p className="mob-search-hint">输入主题、发件人或正文关键词（仅搜索本地已同步邮件）。</p>
+        )}
         {searching && <p className="mob-search-hint">搜索中…</p>}
         {!searching && hits !== null && hits.length === 0 && (
-          <p className="mob-search-hint">没找到（只搜已经同步到本地的邮件）。</p>
+          <p className="mob-search-hint">没找到（仅搜索已同步到本地的邮件）。</p>
         )}
         {!searching &&
           hits !== null &&
@@ -140,7 +125,7 @@ export default function MobileSearch({ onOpen, onClose, onError }: Props) {
   );
 }
 
-/** 命中片段：后端用 `**` 包住命中词，这里奇数段加粗高亮。 */
+/** 命中片段：后端用 `**` 包住命中词，这里奇数段高亮。 */
 function Snippet({ text }: { text: string }) {
   const parts = text.split("**");
   return (

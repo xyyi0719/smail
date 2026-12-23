@@ -2,6 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
+import {
+  File as FileIcon,
+  FileArchive,
+  FileCode,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+} from "lucide-react";
 import type { Attachment, AttachmentDownload, Message } from "../types";
 
 interface Props {
@@ -13,7 +21,7 @@ interface Props {
   onError: (message: string) => void;
 }
 
-/** 字节数格式成人能读的形式（与写信面板同一套写法）。 */
+/** 字节数格式成人能读的形式。 */
 export function formatAttachmentSize(bytes: number): string {
   if (bytes <= 0) {
     return "大小未知";
@@ -27,32 +35,35 @@ export function formatAttachmentSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/**
- * 下载 / 打开过程中的状态。
- *
- * 只有「这个附件正在下载」「这个附件下载好了」这两种瞬态需要记；
- * 下载好之后的正经状态在 `attachment.downloaded` 里（后端说了算）。
- */
+/** 按文件扩展名或 MIME 挑图标。 */
+function iconForAttachment(filename: string, contentType: string) {
+  const lower = filename.toLowerCase();
+  const mime = contentType.toLowerCase();
+  if (mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|bmp)$/.test(lower)) {
+    return FileImage;
+  }
+  if (/\.(zip|rar|7z|tar|gz|bz2|xz)$/.test(lower) || mime.includes("zip")) {
+    return FileArchive;
+  }
+  if (/\.(xlsx?|csv|ods)$/.test(lower) || mime.includes("spreadsheet")) {
+    return FileSpreadsheet;
+  }
+  if (/\.(js|ts|tsx|jsx|rs|py|json|xml|html|css|sh|go|java|c|cpp)$/.test(lower)) {
+    return FileCode;
+  }
+  if (/\.(pdf|docx?|txt|md|rtf)$/.test(lower) || mime.startsWith("text/")) {
+    return FileText;
+  }
+  return FileIcon;
+}
+
 interface PendingState {
   attachmentId: string;
   kind: "downloading" | "opening" | "saving";
 }
 
 /**
- * 一封邮件的附件列表。
- *
- * ## 为什么字节不走 IPC
- *
- * 附件可能有十几 MB。把字节塞进 IPC 消息里（哪怕 base64 包一层），
- * 意味着整份内容要在 webview 和 Rust 之间复制一遍、并且在 JS 堆里再存一份。
- * 所以后端只回**元数据**，要「打开」就传路径给系统，要「另存为」就让后端复制文件
- * （`save_attachment_as`）。前端从头到尾没见过附件内容。
- *
- * ## 内联图片（`cid:`）不在这里
- *
- * 正文里 `cid:` 图片由**后端**替换成 `data:` URI（只对本封邮件里真正下载过的
- * `image/*` 部件，见 `xremail_core::inline_image`）。这里只列「当成文件」的附件，
- * 免得同一张图在正文里出现一次、在列表里又出现一次。
+ * 一封邮件的附件列表（字节不走 IPC，只返回元数据与本地路径）。
  */
 export default function AttachmentPanel({
   accountId,
@@ -63,11 +74,6 @@ export default function AttachmentPanel({
 }: Props) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [pending, setPending] = useState<PendingState | null>(null);
-  /**
-   * 刚刚落盘的那份文件（用于「已保存到 …」的可点击提示）。
-   *
-   * 路径来自后端的返回，不是前端拼的——用户要的是「这次下载的东西在哪」。
-   */
   const [lastSaved, setLastSaved] = useState<{
     attachmentId: string;
     path: string;
@@ -98,7 +104,6 @@ export default function AttachmentPanel({
     };
   }, [ready, message.id, onError]);
 
-  /** 把列表里的某一条换成下载后的状态。 */
   const markDownloaded = useCallback(
     (attachmentId: string, download: AttachmentDownload) => {
       setAttachments((current) =>
@@ -139,18 +144,12 @@ export default function AttachmentPanel({
         setPending(null);
       }
     },
-    [accountId, folderId, message.uid, markDownloaded, onError],
+    [accountId, folderId, message.id, message.uid, markDownloaded, onError],
   );
 
-  /**
-   * 打开：先确保本地有，再交给系统默认程序。
-   *
-   * 已经下载过的不会再去服务器取（后端 `existing()` 短路）。
-   */
   const open = useCallback(
     async (attachment: Attachment) => {
       if (!attachment.downloaded) {
-        // 没下载过就先下载，成功了再开。
         const result = await download(attachment);
         if (!result) {
           return;
@@ -158,8 +157,6 @@ export default function AttachmentPanel({
       }
       setPending({ attachmentId: attachment.id, kind: "opening" });
       try {
-        // 打开的是**后端给过的本地路径**，不是前端拼出来的：
-        // 后端只放行它自己记账过、且确实落在数据目录里的文件。
         await invoke("open_attachment", {
           messageId: message.id,
           attachmentId: attachment.id,
@@ -173,11 +170,6 @@ export default function AttachmentPanel({
     [download, message.id, onError],
   );
 
-  /**
-   * 另存为：先问用户存哪，再让后端把文件复制过去。
-   *
-   * 复制在 Rust 侧做（`std::fs::copy`），内容不过 JS。
-   */
   const saveAs = useCallback(
     async (attachment: Attachment) => {
       const target = await saveFileDialog({
@@ -204,7 +196,6 @@ export default function AttachmentPanel({
   );
 
   const revealSaved = useCallback((path: string) => {
-    // 交给系统文件管理器；失败不该影响阅读。
     void openPath(path).catch(() => undefined);
   }, []);
 
@@ -214,25 +205,29 @@ export default function AttachmentPanel({
 
   return (
     <div className="message-attachments" data-testid="message-attachments">
-      <h3 className="message-attachments-title">
-        附件（{attachments.length}）
-      </h3>
+      <h3 className="message-attachments-title">附件（{attachments.length}）</h3>
       <ul className="message-attachment-list">
         {attachments.map((attachment) => {
           const busy = pending?.attachmentId === attachment.id;
+          const Icon = iconForAttachment(attachment.filename, attachment.contentType);
           return (
             <li
               key={attachment.id}
               className="message-attachment"
               data-testid="message-attachment"
             >
-              <span className="message-attachment-name" title={attachment.contentType}>
-                {attachment.filename}
+              <span className="message-attachment-icon" aria-hidden="true">
+                <Icon size={16} strokeWidth={1.9} />
               </span>
-              <span className="message-detail">
-                {formatAttachmentSize(attachment.size)}
-                {attachment.downloaded ? " · 已在本地" : ""}
-              </span>
+              <div className="message-attachment-info">
+                <span className="message-attachment-name" title={attachment.contentType}>
+                  {attachment.filename}
+                </span>
+                <span className="message-detail">
+                  {formatAttachmentSize(attachment.size)}
+                  {attachment.downloaded ? " · 已在本地" : ""}
+                </span>
+              </div>
               <span className="message-attachment-actions">
                 <button
                   type="button"
@@ -241,11 +236,7 @@ export default function AttachmentPanel({
                   disabled={busy || attachment.downloaded}
                   onClick={() => void download(attachment)}
                 >
-                  {attachment.downloaded
-                    ? "已下载"
-                    : busy
-                      ? "下载中…"
-                      : "下载"}
+                  {attachment.downloaded ? "已下载" : busy ? "下载中…" : "下载"}
                 </button>
                 <button
                   type="button"
@@ -282,16 +273,9 @@ export default function AttachmentPanel({
           >
             {lastSaved.path}
           </button>
-          <span className="message-detail">
-            （点一下用文件管理器打开所在位置）
-          </span>
+          <span className="message-detail">（点一下用文件管理器打开所在位置）</span>
         </p>
       )}
     </div>
   );
 }
-
-
-
-
-

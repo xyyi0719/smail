@@ -16,6 +16,7 @@ import type { DraftAttachment, DraftDto } from "../types";
 import {
   backendWithAccount,
   openCompose,
+  openDrafts,
   waitForAutosave,
 } from "./compose-support";
 
@@ -140,6 +141,7 @@ describe("附件", () => {
     seedOversizedDraft(backend, 30 * 1024 * 1024);
     const { user } = await renderApp(backend);
     await openCompose(user);
+    await openDrafts(user);
 
     await user.click(screen.getByRole("button", { name: "打开草稿 带大附件的草稿" }));
     await settle();

@@ -13,6 +13,7 @@ import {
   backendWithAccount,
   draftOf,
   openCompose,
+  openDrafts,
   waitForAutosave,
 } from "./compose-support";
 
@@ -50,6 +51,7 @@ describe("草稿箱", () => {
     const backend = backendWithAccount();
     const { user } = await renderApp(backend);
     await openCompose(user);
+    await openDrafts(user);
 
     expect(screen.getByTestId("compose-drafts-empty")).toHaveTextContent(
       "还没有草稿",
@@ -62,6 +64,7 @@ describe("草稿箱", () => {
 
     const { user } = await renderApp(backend);
     await openCompose(user);
+    await openDrafts(user);
 
     const item = screen.getByRole("button", { name: "打开草稿 上次的草稿" });
     expect(item).toHaveTextContent("上次的草稿");
@@ -79,6 +82,7 @@ describe("草稿箱", () => {
 
     const { user } = await renderApp(backend);
     await openCompose(user);
+    await openDrafts(user);
 
     await user.click(screen.getByRole("button", { name: "打开草稿 上次的草稿" }));
     await settle();
@@ -95,6 +99,7 @@ describe("草稿箱", () => {
 
     const { user } = await renderApp(backend);
     await openCompose(user);
+    await openDrafts(user);
 
     await user.click(screen.getByRole("button", { name: "打开草稿 上次的草稿" }));
     await settle();
@@ -122,6 +127,7 @@ describe("草稿箱", () => {
 
     const { user } = await renderApp(backend);
     await openCompose(user);
+    await openDrafts(user);
 
     await user.click(screen.getByRole("button", { name: "打开草稿 上次的草稿" }));
     await settle();
@@ -139,11 +145,13 @@ describe("草稿箱", () => {
 
     const { user } = await renderApp(backend);
     await openCompose(user);
+    await openDrafts(user);
 
     await user.click(screen.getByRole("button", { name: "打开草稿 上次的草稿" }));
     await settle();
     expect(screen.getByLabelText("主题")).toHaveValue("上次的草稿");
 
+    await openDrafts(user);
     await user.click(screen.getByRole("button", { name: "新建一封" }));
     await settle();
 
