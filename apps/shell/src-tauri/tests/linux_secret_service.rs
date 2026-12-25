@@ -21,7 +21,7 @@
 //! 这些用例**必须**在干净环境里跑：如果开发者恰好开着 GNOME 桌面，
 //! `set` 会真的成功、往用户的真实钥匙串里写条目。所以它们：
 //!
-//! * 只在 `XREMAIL_SECRET_SERVICE_PROBE=1` 时运行，默认 `cargo test` 跳过——
+//! * 只在 `SMAIL_SECRET_SERVICE_PROBE=1` 时运行，默认 `cargo test` 跳过——
 //!   避免在用户机器上留下垃圾条目。跑法是：
 //!
 //!   ```bash
@@ -38,13 +38,13 @@
 
 #![cfg(target_os = "linux")]
 
-use xremail_api::SecretStoreError;
-use xremail_api::secret::{SecretStore, SecretValue};
-use xremail_shell_lib::secrets::linux_store::LinuxSecretStore;
+use smail_api::SecretStoreError;
+use smail_api::secret::{SecretStore, SecretValue};
+use smail_shell_lib::secrets::linux_store::LinuxSecretStore;
 
 /// 探针用例只在显式要求时跑（见模块文档）。
 fn probe_enabled() -> bool {
-    std::env::var("XREMAIL_SECRET_SERVICE_PROBE").as_deref() == Ok("1")
+    std::env::var("SMAIL_SECRET_SERVICE_PROBE").as_deref() == Ok("1")
 }
 
 /// 一个不会被误认成真凭据的假机密。
@@ -62,7 +62,7 @@ async fn without_a_secret_service_every_operation_fails_loudly() {
 
     let store = LinuxSecretStore::new();
     // 用一个独立的名字，且用完会删，不会碰到真实账户的条目。
-    let secret_ref = format!("xremail:probe:{}", std::process::id());
+    let secret_ref = format!("smail:probe:{}", std::process::id());
 
     let set_result = store
         .set(&secret_ref, &SecretValue::from_str_lossless(FAKE_SECRET))
@@ -125,7 +125,7 @@ async fn a_missing_entry_is_not_the_same_as_an_unavailable_store() {
     }
 
     let store = LinuxSecretStore::new();
-    let secret_ref = format!("xremail:probe-absent:{}", std::process::id());
+    let secret_ref = format!("smail:probe-absent:{}", std::process::id());
 
     // 先确认设施可用（不可用就跳过——另一条用例负责那种情况）。
     if store

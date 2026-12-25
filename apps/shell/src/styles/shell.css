@@ -1,5 +1,5 @@
 /* ===========================================================================
-   Xremail 主工作台：无顶栏极简三栏（默认）/ 两栏 / 移动端（≤ 760px）
+   Smail 主工作台：无顶栏极简三栏（默认）/ 两栏 / 移动端（≤ 760px）
    ===========================================================================
 
    布局与交互规范见 docs/UI_DESIGN.md v3：
@@ -477,9 +477,9 @@
   color: var(--star);
 }
 .spin {
-  animation: xremail-spin 0.9s linear infinite;
+  animation: smail-spin 0.9s linear infinite;
 }
-@keyframes xremail-spin {
+@keyframes smail-spin {
   to {
     transform: rotate(360deg);
   }

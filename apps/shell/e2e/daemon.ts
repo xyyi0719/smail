@@ -84,7 +84,7 @@ export function installDaemon(config: TauriDaemonConfig): void {
     // 缺这个桩会让正文上方出现一条红色「附件：…」报错。
     list_attachments: () => [],
     app_info: () => ({
-      name: "Xremail",
+      name: "Smail",
       version: "0.1.0",
       platform: "e2e",
       dataDir: null,

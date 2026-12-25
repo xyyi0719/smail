@@ -4,13 +4,13 @@
 //!
 //! 把一条机密安全地放进**操作系统的凭据保管设施**，并能取回来。
 //!
-//! **不是** SQLite 里的 `local_secret` 表——那是 `xremail-api` 的 `vault` 的事。
-//! **不是** `xremail-crypto` 的密文封装——那是加解密的事。
+//! **不是** SQLite 里的 `local_secret` 表——那是 `smail-api` 的 `vault` 的事。
+//! **不是** `smail-crypto` 的密文封装——那是加解密的事。
 //!
 //! ## 库里只存不透明引用
 //!
-//! 库里 [`xremail_core::model::Account::secret_ref`] 存的是**引用**
-//! （如 `xremail:account:<account_id>`），不是凭据本身。
+//! 库里 [`smail_core::model::Account::secret_ref`] 存的是**引用**
+//! （如 `smail:account:<account_id>`），不是凭据本身。
 //! 凭据只待在平台钥匙串里。这样做的收益：
 //!
 //! * 数据库文件即使被拷走，也**不含**可直接使用的口令；
@@ -38,7 +38,7 @@
 //!
 //! 为什么需要它：钥匙串是**机器级**的设施。集成测试若真往 Windows 凭据管理器里
 //! 写条目，跑在开发机 / CI 上的用例就会互相抢同一个条目名（测试是并行跑的），
-//! 还会在用户机器上留下 `xremail:account:<随机 uuid>` 这种垃圾条目；
+//! 还会在用户机器上留下 `smail:account:<随机 uuid>` 这种垃圾条目；
 //! 而 Linux 上根本没有实现，那几条 DKIM 用例就只能靠「跳过」来装绿——
 //! 可它们验的是「签的字节 == 发的字节」「私钥不出门」这种与平台无关的承诺，
 //! 跳过等于让承诺在所有平台上都失去看护。
@@ -49,7 +49,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use xremail_api::SecretStore;
+use smail_api::SecretStore;
 
 /// Android Keystore 适配（R08）。见该文件的模块文档——**那里写明了
 /// 这一层还没有真机验证**。
@@ -180,13 +180,13 @@ pub fn clear_platform_store_for_test() {
 
 /// 账户凭据在平台钥匙串里的条目名。
 ///
-/// 格式固定为 `xremail:account:<account_id>`：
+/// 格式固定为 `smail:account:<account_id>`：
 ///
-/// * 前缀 `xremail:` 让本应用的条目在系统钥匙串里**可辨认、可批量清理**；
+/// * 前缀 `smail:` 让本应用的条目在系统钥匙串里**可辨认、可批量清理**；
 /// * 用账户 id（不是邮箱地址）做后缀，邮箱会变，id 不会。
 ///
 /// 这是一个**不透明引用**：应用只拿它去 [`platform_store`] 取值，
 /// 不解析它。格式若要改，这里是唯一的地方。
 pub fn secret_ref_for(account_id: &str) -> String {
-    format!("xremail:account:{account_id}")
+    format!("smail:account:{account_id}")
 }

@@ -6,7 +6,7 @@ R06（HTML 安全边界）/ ROADMAP P5-L 的**本地手工验收工具**。只�
 
 ## 验什么
 
-`docs/ARCHITECTURE.md` §9.1 的防线有三层：后端消毒（`xremail-core::html::sanitize_html`）、
+`docs/ARCHITECTURE.md` §9.1 的防线有三层：后端消毒（`smail-core::html::sanitize_html`）、
 前端把消毒结果 `dangerouslySetInnerHTML` 进**主文档**（没有 iframe 隔离）、
 以及 `apps/shell/src-tauri/tauri.conf.json` 里的 CSP。前两层在 CI 有单测，
 **「WebKit 会不会照做」只在 Chromium 上量过**。本脚本在宿主上起一个真的 `WebKit2.WebView`，
@@ -32,11 +32,11 @@ export CARGO_TARGET_DIR="$PWD/.devcache/cargo-target"
 export SQLX_OFFLINE=true
 
 # 1) 把真消毒器包成「stdin → stdout」的小 CLI（不给仓库加 example、不加依赖）
-cargo build -p xremail-core
+cargo build -p smail-core
 mkdir -p "$CARGO_TARGET_DIR/htmlcli"
 python3 scripts/webkit_sandbox_probe.py --write-cli-rs > "$CARGO_TARGET_DIR/htmlcli/main.rs"
 rustc --edition 2021 -L "$CARGO_TARGET_DIR/debug/deps" \
-      --extern xremail_core="$CARGO_TARGET_DIR/debug/libxremail_core.rlib" \
+      --extern smail_core="$CARGO_TARGET_DIR/debug/libsmail_core.rlib" \
       "$CARGO_TARGET_DIR/htmlcli/main.rs" -o "$CARGO_TARGET_DIR/htmlcli/sanitize"
 
 # 2) WebKitGTK 侧（脚本自己起 Xvfb 外层的虚拟显示与本地监听端；CSP 默认走 <meta>）
@@ -148,13 +148,13 @@ PNG_B64 = base64.b64encode(PNG_1PX).decode()
 # 放在脚本里而不是仓库的 `examples/`：仓库约束是「只加脚本、不加 Rust 目标」。
 EMBEDDED_CLI = """\
 // 由 scripts/webkit_sandbox_probe.py --write-cli-rs 生成。
-// 用途：把 xremail_core::html::sanitize_html 包成 stdin -> stdout，供 Python 探针调用。
+// 用途：把 smail_core::html::sanitize_html 包成 stdin -> stdout，供 Python 探针调用。
 use std::io::{Read, Write};
 
 fn main() {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).expect("读 stdin");
-    let out = xremail_core::html::sanitize_html(&input);
+    let out = smail_core::html::sanitize_html(&input);
     std::io::stdout().write_all(out.as_bytes()).expect("写 stdout");
 }
 """
@@ -166,14 +166,14 @@ fn main() {
 
 
 def sanitize(html: str) -> str:
-    """交给 `xremail_core::html::sanitize_html` 处理。
+    """交给 `smail_core::html::sanitize_html` 处理。
 
     不在这里用 Python 重写：那测到的会是「我理解的消毒器」，而不是用户机器上跑的那份。
     """
     if not SANITIZER_CLI.exists():
         raise SystemExit(
             f"[环境] 找不到消毒器 CLI：{SANITIZER_CLI}\n"
-            "按本文件开头「怎么跑」第 1 步编出来（先 cargo build -p xremail-core，再 rustc）。"
+            "按本文件开头「怎么跑」第 1 步编出来（先 cargo build -p smail-core，再 rustc）。"
         )
     done = subprocess.run(
         [str(SANITIZER_CLI)],
@@ -1040,7 +1040,7 @@ class ChromiumEngine:
             text=True,
             bufsize=1,
             cwd=str(ROOT / "apps" / "shell"),
-            env=({**os.environ, "XREMAIL_PROBE_CONSOLE": "1"} if console_messages else os.environ.copy()),
+            env=({**os.environ, "SMAIL_PROBE_CONSOLE": "1"} if console_messages else os.environ.copy()),
         )
         self._hello = self._call({"op": "init"})
 

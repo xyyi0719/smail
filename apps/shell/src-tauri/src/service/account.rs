@@ -3,11 +3,11 @@
 //! 把「前端来的请求」变成「落库的账户」，并把「库里的账户」变成「前端要的 DTO」。
 //! 中间不出现 Tauri 类型。
 
+use smail_api::NewAccountRequest;
+use smail_core::AppResult;
+use smail_core::model::Account;
+use smail_store::dao::account as account_dao;
 use sqlx::SqlitePool;
-use xremail_api::NewAccountRequest;
-use xremail_core::AppResult;
-use xremail_core::model::Account;
-use xremail_store::dao::account as account_dao;
 
 use super::current_time_ms;
 

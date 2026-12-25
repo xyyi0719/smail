@@ -6,16 +6,16 @@
 //! 不依赖真实邮箱、凭据、网络或本机绝对路径
 //! （见 [TESTING_STRATEGY §5.2](../../../../docs/TESTING_STRATEGY.md)）。
 
-use xremail_api::NewAccountRequest;
-use xremail_core::model::{ProviderKind, SmtpAuth, SyncMode, TlsMode};
-use xremail_shell_lib::service::AccountService;
+use smail_api::NewAccountRequest;
+use smail_core::model::{ProviderKind, SmtpAuth, SyncMode, TlsMode};
+use smail_shell_lib::service::AccountService;
 
 /// 造一个已应用迁移的内存库与账户服务。
 async fn service() -> AccountService {
-    let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+    let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
         .await
         .expect("打开内存库失败");
-    xremail_store::migrate(&pool).await.expect("应用迁移失败");
+    smail_store::migrate(&pool).await.expect("应用迁移失败");
     AccountService::new(pool)
 }
 
@@ -156,19 +156,19 @@ async fn account_survives_a_database_reopen() {
     // 这一条验证「真的落库」而不只是「在内存里存着」：
     // 关掉连接、重新打开同一个文件，数据还在。
     let dir = tempfile::tempdir().expect("创建临时目录失败");
-    let path = dir.path().join("xremail-test.db");
+    let path = dir.path().join("smail-test.db");
 
     let id = {
-        let pool = xremail_store::open_pool_path(&path, &xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_path(&path, &smail_store::PoolConfig::default())
             .await
             .expect("打开文件库失败");
-        xremail_store::migrate(&pool).await.expect("应用迁移失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
         let service = AccountService::new(pool);
         let created = service.create(request("user@163.com")).await.unwrap();
         created.id
     };
 
-    let pool = xremail_store::open_pool_path(&path, &xremail_store::PoolConfig::default())
+    let pool = smail_store::open_pool_path(&path, &smail_store::PoolConfig::default())
         .await
         .expect("重新打开文件库失败");
     let service = AccountService::new(pool);

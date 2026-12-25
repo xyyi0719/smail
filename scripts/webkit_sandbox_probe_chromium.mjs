@@ -46,17 +46,17 @@ async function init() {
     const text = message.text();
     if (text.startsWith("__PROBE__:")) {
       beats.push(text.slice("__PROBE__:".length));
-    } else if (process.env.XREMAIL_PROBE_CONSOLE) {
+    } else if (process.env.SMAIL_PROBE_CONSOLE) {
       // 控制台里的 CSP 拒绝信息（「Refused to load …」）是引擎给出的理由，
-      // 打开 XREMAIL_PROBE_CONSOLE=1 时会打到 stderr，供人工核对。
+      // 打开 SMAIL_PROBE_CONSOLE=1 时会打到 stderr，供人工核对。
       process.stderr.write(`[chromium] ${message.type()}: ${text}\n`);
     }
   });
   page.on("request", (request) => {
     requests.push(request.url());
   });
-  // 「Security」面板里的 CSP 违规（DevTools 的 Log 域），只在打开 XREMAIL_PROBE_CONSOLE 时打印。
-  if (process.env.XREMAIL_PROBE_CONSOLE) {
+  // 「Security」面板里的 CSP 违规（DevTools 的 Log 域），只在打开 SMAIL_PROBE_CONSOLE 时打印。
+  if (process.env.SMAIL_PROBE_CONSOLE) {
     const client = await context.newCDPSession(page);
     await client.send("Log.enable");
     client.on("Log.entryAdded", ({ entry }) => {

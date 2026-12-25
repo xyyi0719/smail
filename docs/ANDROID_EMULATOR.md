@@ -11,7 +11,7 @@
 |---|---|---|
 | emulator 37.2.13 | `.devcache/emu/` | 从 `dl.google.com` 直接下 zip 解压（`sdkmanager` 拉 manifest 会失败） |
 | 系统镜像 android-30 | `.devcache/sdk-local/system-images/android-30/google_apis/x86_64/` | 1.44 GB，SQLite/system.img 等齐全 |
-| AVD | `.devcache/android-avd/xremail-api30.{ini,avd}` | **手写**的 config（`avdmanager` 认不出镜像，见 §3） |
+| AVD | `.devcache/android-avd/smail-api30.{ini,avd}` | **手写**的 config（`avdmanager` 认不出镜像，见 §3） |
 | APK | `apps/shell/src-tauri/gen/android/app/build/outputs/apk/universal/debug/` | 254 MB，universal debug |
 
 > SDK 根目录 `/home/xl/Android/Sdk` 是**只读**的（容器限制），所以建了
@@ -24,7 +24,7 @@ cd .devcache
 export ANDROID_HOME=$PWD/sdk-local ANDROID_SDK_ROOT=$PWD/sdk-local
 export ANDROID_AVD_HOME=$PWD/android-avd ANDROID_SDK_HOME=$PWD
 export XDG_RUNTIME_DIR=$PWD/xdg-run        # 默认 /run/user/1000 是只读的
-./emu/emulator/emulator -avd xremail-api30 \
+./emu/emulator/emulator -avd smail-api30 \
   -accel off -gpu swiftshader -no-window -no-audio -no-boot-anim \
   -no-snapshot -read-only
 ```
@@ -63,7 +63,7 @@ export XDG_RUNTIME_DIR=$PWD/xdg-run        # 默认 /run/user/1000 是只读的
 
 对应 `docs/ROADMAP.md` P4 的第 2、3 项：
 
-1. `adb install -r <apk>` → `adb shell am start -n com.xremail.app/.MainActivity`
+1. `adb install -r <apk>` → `adb shell am start -n com.smail.app/.MainActivity`
 2. 在应用里**添加账户**（选服务商 → 邮箱 + 授权码）。
    **注意**：这一步会真正写入 Android Keystore（`secrets/android_store.rs`），
    是本轮代码**从未被真实执行过**的地方。
@@ -73,12 +73,12 @@ export XDG_RUNTIME_DIR=$PWD/xdg-run        # 默认 /run/user/1000 是只读的
 
 ## 6. 用完必须关（2026-12-04 用户要求）
 
-模拟器是 `systemd --user` 常驻服务（`xremail-emu`），**不会自己退出**，
+模拟器是 `systemd --user` 常驻服务（`smail-emu`），**不会自己退出**，
 会一直占着 CPU 和内存。每次验收做完，必须：
 
 ```bash
-systemctl --user stop xremail-emu
+systemctl --user stop smail-emu
 ```
 
-确认方式：`systemctl --user is-active xremail-emu` 应为 `inactive`，
+确认方式：`systemctl --user is-active smail-emu` 应为 `inactive`，
 且 `ps aux | grep qemu-system` 无残留进程。

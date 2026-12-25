@@ -144,7 +144,7 @@ export default function SettingsModal({
               </span>
               <span className="settings-brand-text">
                 <span className="settings-brand-name">偏好设置</span>
-                <span className="settings-brand-sub">Xremail</span>
+                <span className="settings-brand-sub">Smail</span>
               </span>
             </div>
 
@@ -223,7 +223,7 @@ export default function SettingsModal({
                         </span>
                         <div className="about-hero-copy">
                           <div className="about-hero-title-row">
-                            <h3 className="about-hero-name">{info?.name || "Xremail"}</h3>
+                            <h3 className="about-hero-name">{info?.name || "Smail"}</h3>
                             <span className="settings-pill settings-pill-neutral tabular">
                               v{info?.version ?? "—"}
                             </span>

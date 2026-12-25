@@ -29,18 +29,18 @@
 //! 代价是中文正文会膨胀到 3 倍左右——但正确性优先。
 
 use serde::{Deserialize, Serialize};
-use sqlx::SqlitePool;
-use xremail_api::SecretValue;
-use xremail_core::address::validate_addresses;
-use xremail_core::attachment::{AttachmentInput, check_attachment_limits_all};
-use xremail_core::model::{Account, SendAttachment, SendQueueEntry, SendState, TlsMode};
-use xremail_core::{AppError, AppResult};
-use xremail_message::compose::{BuildOptions, OutgoingMessage, build_message};
-use xremail_protocol_imap::TlsTrust as ImapTlsTrust;
-use xremail_protocol_smtp::{
+use smail_api::SecretValue;
+use smail_core::address::validate_addresses;
+use smail_core::attachment::{AttachmentInput, check_attachment_limits_all};
+use smail_core::model::{Account, SendAttachment, SendQueueEntry, SendState, TlsMode};
+use smail_core::{AppError, AppResult};
+use smail_message::compose::{BuildOptions, OutgoingMessage, build_message};
+use smail_protocol_imap::TlsTrust as ImapTlsTrust;
+use smail_protocol_smtp::{
     Envelope, SmtpConfig, SmtpError, SubmitOutcome, SubmitRequest, TlsTrust, submit_message,
 };
-use xremail_store::dao::send_queue as send_queue_dao;
+use smail_store::dao::send_queue as send_queue_dao;
+use sqlx::SqlitePool;
 
 use super::account::AccountService;
 use super::dkim::DkimService;
@@ -456,7 +456,7 @@ impl ComposeService {
         let claimed = send_queue_dao::claim_for_sending(
             &self.pool,
             id,
-            xremail_sync::boot_id(),
+            smail_sync::boot_id(),
             now_ms,
             send_queue_dao::MAX_SEND_ATTEMPTS,
         )
@@ -646,7 +646,7 @@ impl ComposeService {
             body_html: input
                 .body_html
                 .as_deref()
-                .map(xremail_core::html::sanitize_html)
+                .map(smail_core::html::sanitize_html)
                 .filter(|html| !html.is_empty()),
             attachments,
             in_reply_to: None,
@@ -757,7 +757,7 @@ impl ComposeService {
         // `owner_boot` 等于这个值的 `running` 行，否则会误伤同一封邮件上
         // 别的在途记录。`claim_or_explain` 用的是同一个 `boot_id()`——它是
         // 本进程的常量，两次调用必然相等。
-        let boot_id = xremail_sync::boot_id();
+        let boot_id = smail_sync::boot_id();
 
         match outcome {
             SubmitOutcome::Accepted { .. } => {
@@ -845,7 +845,7 @@ impl ComposeService {
                 let text = describe_smtp_error(&error);
                 let (kind, permanent) = classify_smtp_error(&error);
                 // 与 `record_outcome` 同一个口径：写终态必须带认领时的 boot id（R50 配套）。
-                let boot_id = xremail_sync::boot_id();
+                let boot_id = smail_sync::boot_id();
                 if permanent {
                     let _ = send_queue_dao::mark_failed(
                         &self.pool, entry_id, boot_id, kind, &text, now,
@@ -1004,7 +1004,7 @@ fn message_id_domain(email: &str) -> String {
         .rsplit_once('@')
         .map(|(_, domain)| domain.trim())
         .filter(|domain| !domain.is_empty())
-        .unwrap_or("xremail.local")
+        .unwrap_or("smail.local")
         .to_string()
 }
 
@@ -1079,8 +1079,8 @@ fn classify_smtp_error(error: &SmtpError) -> (&'static str, bool) {
 }
 
 /// 提交阶段的中文名（给用户看的）。
-fn stage_name(stage: xremail_protocol_smtp::SubmitStage) -> &'static str {
-    use xremail_protocol_smtp::SubmitStage;
+fn stage_name(stage: smail_protocol_smtp::SubmitStage) -> &'static str {
+    use smail_protocol_smtp::SubmitStage;
     match stage {
         SubmitStage::Connect => "连接时",
         SubmitStage::Auth => "认证时",
@@ -1143,9 +1143,9 @@ fn draft_id(input: &DraftInput) -> String {
 
 /// 单个附件的大小上限（10 MiB）。
 ///
-/// 转发自 [`xremail_core::attachment::MAX_ATTACHMENT_BYTES`]：
+/// 转发自 [`smail_core::attachment::MAX_ATTACHMENT_BYTES`]：
 /// 限额本身归 core 管（前后端、前后端与服务层都引用同一处）。
-const MAX_ATTACHMENT_BYTES: u64 = xremail_core::attachment::MAX_ATTACHMENT_BYTES;
+const MAX_ATTACHMENT_BYTES: u64 = smail_core::attachment::MAX_ATTACHMENT_BYTES;
 
 /// 读一个附件文件。
 ///

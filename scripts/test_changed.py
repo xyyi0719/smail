@@ -5,18 +5,18 @@
 
 `cargo test --workspace` 现在是 **1147 个用例**（`--list` 口径，2026-11-10 实测）。
 纯执行约 **18 秒**；但**改一行源码**会触发重新编译，全量变成 **约 29 秒**
-（`touch crates/xremail-core/src/lib.rs` 实测）。改一行注释也跑一遍全量，
+（`touch crates/smail-core/src/lib.rs` 实测）。改一行注释也跑一遍全量，
 等于把最贵的一步做成了最高频的一步。
 
 （这段以前写的是「790 个用例、几分钟一次」——那是 2026-10 的数字，早就过时了。
-用例数一路涨到 1147，但**耗时反而降下来了**：早期 `xremail-testkit` 有一个
+用例数一路涨到 1147，但**耗时反而降下来了**：早期 `smail-testkit` 有一个
 `1:*` 被展开成 1.79 亿个元素的坑，把一次全量拖到几分钟，后来修掉了。）
 
 这个脚本做的事：**从 git 的改动文件反推「哪些包被影响」，只测那些包。**
 
-判据是**反向依赖**：改了 `xremail-store`，那所有 `use xremail_store` 的包
+判据是**反向依赖**：改了 `smail-store`，那所有 `use smail_store` 的包
 都必须重测——它们吃的是它的 API，行为变了它们才可能坏。
-反过来，只改了 `xremail-diagnostics` 这一个叶子包，就没有别的包要陪跑。
+反过来，只改了 `smail-diagnostics` 这一个叶子包，就没有别的包要陪跑。
 
 ## 用法
 
@@ -119,7 +119,7 @@ def workspace_map() -> tuple[dict[str, Path], dict[str, set[str]], dict[str, set
 
 
 def owning_package(path: str, dirs: dict[str, Path]) -> str | None:
-    """文件属于哪个包（取最长前缀，避免 `crates/xremail-sync` 抢走 `-sync-smoke`）。"""
+    """文件属于哪个包（取最长前缀，避免 `crates/smail-sync` 抢走 `-sync-smoke`）。"""
     target = (REPO / path).resolve()
     best: tuple[int, str] | None = None
     for name, directory in dirs.items():

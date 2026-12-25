@@ -16,7 +16,7 @@ import {
  * 这些用例立刻会红——这正是它存在的意义。
  *
  * 真后端那侧有一组对称的用例（`apps/shell/src-tauri/tests/attachment_limits.rs`），
- * 断言 `attachment_limits` 命令返回的就是 `xremail_core::attachment` 的三个常量。
+ * 断言 `attachment_limits` 命令返回的就是 `smail_core::attachment` 的三个常量。
  */
 
 /** 一组刻意与真后端默认值不同的上限。 */

@@ -6,13 +6,13 @@
 //! * **状态提交后才发事件**（见 [ARCHITECTURE §1.6](../../../../docs/ARCHITECTURE.md)。
 
 use serde::Serialize;
+use smail_api::NewAccountRequest;
+use smail_api::SecretValue;
+use smail_core::AppError;
+use smail_core::AppEvent;
+use smail_core::model::{Account, MailOperation, Message, OperationState, SyncState};
+use smail_store::dao::operation as operation_dao;
 use tauri::{AppHandle, Emitter, Runtime, State};
-use xremail_api::NewAccountRequest;
-use xremail_api::SecretValue;
-use xremail_core::AppError;
-use xremail_core::AppEvent;
-use xremail_core::model::{Account, MailOperation, Message, OperationState, SyncState};
-use xremail_store::dao::operation as operation_dao;
 
 use crate::service::AttachmentDownload;
 use crate::service::compose::{DraftDetail, DraftDto, DraftInput, SendResult};
@@ -41,7 +41,7 @@ pub struct AppInfo {
 #[tauri::command]
 pub fn app_info(state: State<'_, AppState>) -> AppInfo {
     AppInfo {
-        name: "Xremail",
+        name: "Smail",
         version: env!("CARGO_PKG_VERSION"),
         platform: std::env::consts::OS,
         data_dir: Some(state.data_dir.display().to_string()),
@@ -50,7 +50,7 @@ pub fn app_info(state: State<'_, AppState>) -> AppInfo {
 
 /// 写信侧的附件上限，供前端校验时**直接取用**而不是自己抄一遍。
 ///
-/// 三个数字都从 `xremail_core::attachment` 读：那份常量是唯一事实来源
+/// 三个数字都从 `smail_core::attachment` 读：那份常量是唯一事实来源
 /// （发信校验在 `service::compose`，收信侧的落盘上限也在用它）。
 /// 前端如果把数字写死，就会出现「前端放行 20 MiB、后端只收 18 MiB、
 /// 用户点发送才被拒」这类事故——所以这里**不重写数字，只转发**。
@@ -68,7 +68,7 @@ pub struct AttachmentLimits {
 /// 返回附件上限（发明细用，不需要任何状态）。
 #[tauri::command]
 pub fn attachment_limits() -> AttachmentLimits {
-    use xremail_core::attachment::{
+    use smail_core::attachment::{
         MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE, MAX_TOTAL_ATTACHMENT_BYTES,
     };
     AttachmentLimits {
@@ -89,7 +89,7 @@ pub async fn list_accounts(state: State<'_, AppState>) -> Result<Vec<Account>, S
 /// 新增一个账户。
 ///
 /// 凭据（P0 尚无平台钥匙串）不在这条链路上，详见
-/// [`xremail_api::NewAccountRequest`]。
+/// [`smail_api::NewAccountRequest`]。
 #[tauri::command]
 pub async fn create_account<R: Runtime>(
     state: State<'_, AppState>,
@@ -130,7 +130,7 @@ pub async fn delete_account<R: Runtime>(
         // `stop` 对一个没被调度的账户是幂等的（直接返回），不用先查。
         let _ = state.scheduler.stop(&id);
         state.forget_credential(&id);
-        // DKIM 私钥在另一条钥匙串条目里（`xremail:dkim:<id>`），
+        // DKIM 私钥在另一条钥匙串条目里（`smail:dkim:<id>`），
         // 账户行删掉之后它就是孤儿了，一并清掉。
         let _ = DkimService::new(state.accounts.clone())
             .clear(state.pool(), &id)
@@ -145,7 +145,7 @@ pub async fn delete_account<R: Runtime>(
 
 /// 同步结果（给前端看的）。
 ///
-/// Command 层定义自己的响应形状，不让 `xremail-sync` 依赖 serde。
+/// Command 层定义自己的响应形状，不让 `smail-sync` 依赖 serde。
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncResult {
@@ -315,12 +315,12 @@ pub async fn open_message(
         .ok_or_else(|| "授权码不是合法的 UTF-8 文本".to_string())?
         .to_string();
 
-    let mut config = xremail_protocol_imap::ImapConfig::imaps(&account.server.imap_host);
+    let mut config = smail_protocol_imap::ImapConfig::imaps(&account.server.imap_host);
     config.port = account.server.imap_port;
 
-    let (mut session, _caps, _tls) = xremail_protocol_imap::connect_and_login_with(
+    let (mut session, _caps, _tls) = smail_protocol_imap::connect_and_login_with(
         &config,
-        &xremail_protocol_imap::TlsTrust::SystemRoots,
+        &smail_protocol_imap::TlsTrust::SystemRoots,
         &account.username,
         &password,
     )
@@ -340,7 +340,7 @@ pub async fn open_message(
         .uidvalidity
         .ok_or_else(|| "该文件夹还没同步过，不知道 epoch".to_string())?;
 
-    xremail_sync::fetch_body(
+    smail_sync::fetch_body(
         state.pool(),
         &mut session,
         &account_id,
@@ -436,21 +436,22 @@ pub async fn download_attachment(
         .map_err(|e| user_error(&e))?;
 
     let remote_name = folder.raw_name.clone();
-    let download = state
-        .attachments
-        .download_with(
-            &message,
-            &attachment_id,
-            &remote_name,
-            |_, remote, uid, part| {
-                let remote = remote.clone();
-                async move {
-                    xremail_sync::fetch_attachment_part(&mut session, &remote, uid, &part).await
-                }
-            },
-        )
-        .await
-        .map_err(|e| user_error(&e))?;
+    let download =
+        state
+            .attachments
+            .download_with(
+                &message,
+                &attachment_id,
+                &remote_name,
+                |_, remote, uid, part| {
+                    let remote = remote.clone();
+                    async move {
+                        smail_sync::fetch_attachment_part(&mut session, &remote, uid, &part).await
+                    }
+                },
+            )
+            .await
+            .map_err(|e| user_error(&e))?;
 
     Ok(download)
 }
@@ -518,7 +519,7 @@ pub struct AttachmentDto {
 }
 
 impl AttachmentDto {
-    fn from_domain(attachment: &xremail_core::model::Attachment) -> Self {
+    fn from_domain(attachment: &smail_core::model::Attachment) -> Self {
         Self {
             id: attachment.id.clone(),
             filename: attachment.filename.clone(),
@@ -588,7 +589,7 @@ pub async fn forget_credential(
 
 /// 保存某个账户的 DKIM 配置（选择器 / 签名域 / 私钥）。
 ///
-/// * 私钥只写进平台钥匙串（引用名 `xremail:dkim:<accountId>`），
+/// * 私钥只写进平台钥匙串（引用名 `smail:dkim:<accountId>`），
 ///   数据库 `account_dkim` 表只存选择器、签名域、算法与引用名；
 /// * 返回的是**可以给用户看的那一份**：选择器、签名域、DNS 记录，
 ///   **不含私钥**；
@@ -732,7 +733,7 @@ pub async fn set_message_flag(
             let _ = operation_dao::mark_operation_retryable(
                 state.pool(),
                 &operation.id,
-                xremail_sync::boot_id(),
+                smail_sync::boot_id(),
                 "connect_failed",
                 &detail,
                 now,
@@ -786,7 +787,7 @@ pub async fn set_message_flag(
         let _ = operation_dao::mark_operation_retryable(
             state.pool(),
             &operation.id,
-            xremail_sync::boot_id(),
+            smail_sync::boot_id(),
             "submit_failed",
             &detail,
             now,
@@ -829,7 +830,7 @@ pub struct TransferIntentResult {
 ///
 /// 1. 意图落库（`mail_operation`，`kind = move`，带目标文件夹）；
 /// 2. 能连上就立刻回写并**回读确认**；连不上就留在队列里，
-///    由同步轮次（[`xremail_sync::sync_account`]）自动排空。
+///    由同步轮次（[`smail_sync::sync_account`]）自动排空。
 ///
 /// 目标文件夹传**本地 `folder_id`**，不是邮箱名：邮箱名会被服务器改写。
 #[tauri::command]
@@ -852,7 +853,7 @@ pub async fn move_messages(
 /// 删除一批邮件。
 ///
 /// 有垃圾箱就挪进去（等于移动，能撤销），没有就就地标删——
-/// 具体走哪条路由由同步层按服务器能力决定（见 `xremail_sync::push_transfers`）。
+/// 具体走哪条路由由同步层按服务器能力决定（见 `smail_sync::push_transfers`）。
 #[tauri::command]
 pub async fn delete_messages(
     state: State<'_, AppState>,
@@ -1075,7 +1076,7 @@ pub async fn resend_uncertain(
 ) -> Result<SendResult, String> {
     // 账户 id 由**库里那条记录**决定，不信前端传的：
     // 前端手里只有条目 id，账户是这条发信记录的属性。
-    let entry = xremail_store::dao::send_queue::get_entry(state.pool(), &entry_id)
+    let entry = smail_store::dao::send_queue::get_entry(state.pool(), &entry_id)
         .await
         .map_err(|e| user_error(&e))?
         .ok_or_else(|| format!("发信记录 {entry_id} 不存在"))?;
@@ -1211,13 +1212,13 @@ pub struct WebDavParams {
     pub username: String,
     /// **应用密码**，不是登录密码。
     pub app_password: String,
-    /// 远端目录，默认 `xremail`。
+    /// 远端目录，默认 `smail`。
     #[serde(default = "default_remote_dir")]
     pub remote_dir: String,
 }
 
 fn default_remote_dir() -> String {
-    "xremail".to_string()
+    "smail".to_string()
 }
 
 impl std::fmt::Debug for WebDavParams {
@@ -1233,8 +1234,8 @@ impl std::fmt::Debug for WebDavParams {
 }
 
 impl WebDavParams {
-    fn into_config(self) -> xremail_vault::webdav::WebDavConfig {
-        xremail_vault::webdav::WebDavConfig {
+    fn into_config(self) -> smail_vault::webdav::WebDavConfig {
+        smail_vault::webdav::WebDavConfig {
             base_url: self.base_url,
             username: self.username,
             app_password: self.app_password,

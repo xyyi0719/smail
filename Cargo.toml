@@ -2,18 +2,18 @@
 # edition 2024 隐含 resolver 3（MSRV 感知的特性解析），显式写出避免旧默认值。
 resolver = "3"
 members = [
-    "crates/xremail-core",
-    "crates/xremail-store",
-    "crates/xremail-crypto",
-    "crates/xremail-api",
-    "crates/xremail-sync",
-    "crates/xremail-protocol-imap",
-    "crates/xremail-protocol-smtp",
-    "crates/xremail-testkit",
-    "crates/xremail-message",
-    "crates/xremail-dkim",
-    "crates/xremail-diagnostics",
-    "crates/xremail-vault",
+    "crates/smail-core",
+    "crates/smail-store",
+    "crates/smail-crypto",
+    "crates/smail-api",
+    "crates/smail-sync",
+    "crates/smail-protocol-imap",
+    "crates/smail-protocol-smtp",
+    "crates/smail-testkit",
+    "crates/smail-message",
+    "crates/smail-dkim",
+    "crates/smail-diagnostics",
+    "crates/smail-vault",
     "apps/shell/src-tauri",
 ]
 
@@ -28,28 +28,28 @@ edition = "2024"
 rust-version = "1.94"
 license = "MIT OR Apache-2.0"
 authors = ["xyyi0719"]
-repository = "https://github.com/xyyi0719/xremail"
+repository = "https://github.com/xyyi0719/smail"
 
 # ---------------------------------------------------------------------------
 # 工作区共享依赖
 # 升级版本时只改这里一处。
 # ---------------------------------------------------------------------------
 [workspace.dependencies]
-xremail-core = { path = "crates/xremail-core" }
-xremail-store = { path = "crates/xremail-store" }
+smail-core = { path = "crates/smail-core" }
+smail-store = { path = "crates/smail-store" }
 # **当前没有任何 crate 依赖它**——它服务的是 P6 的 L2（端到端加密同步），
-# 见 ARCHITECTURE §8。`xremail-api` 的 L2 契约与 `xremail-crypto` 的密文封装
+# 见 ARCHITECTURE §8。`smail-api` 的 L2 契约与 `smail-crypto` 的密文封装
 # 都已就位并有测试，只是还没有调用方。`cargo +nightly clippy` 会报
 # 「unused workspace dependency」——那是**预期**的，不是缺陷。
-xremail-crypto = { path = "crates/xremail-crypto" }
-xremail-vault = { path = "crates/xremail-vault" }
-xremail-api = { path = "crates/xremail-api" }
-xremail-sync = { path = "crates/xremail-sync" }
-xremail-protocol-imap = { path = "crates/xremail-protocol-imap" }
-xremail-protocol-smtp = { path = "crates/xremail-protocol-smtp" }
-xremail-message = { path = "crates/xremail-message" }
-xremail-dkim = { path = "crates/xremail-dkim" }
-xremail-testkit = { path = "crates/xremail-testkit" }
+smail-crypto = { path = "crates/smail-crypto" }
+smail-vault = { path = "crates/smail-vault" }
+smail-api = { path = "crates/smail-api" }
+smail-sync = { path = "crates/smail-sync" }
+smail-protocol-imap = { path = "crates/smail-protocol-imap" }
+smail-protocol-smtp = { path = "crates/smail-protocol-smtp" }
+smail-message = { path = "crates/smail-message" }
+smail-dkim = { path = "crates/smail-dkim" }
+smail-testkit = { path = "crates/smail-testkit" }
 
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

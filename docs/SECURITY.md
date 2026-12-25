@@ -39,7 +39,7 @@
 
 **实现状态（2026-10-26）**：Windows 侧已落地——`apps/shell/src-tauri/src/secrets/windows_store.rs`
 走 Windows 凭据管理器（`CredWriteW` / `CredReadW` / `CredDeleteW`），条目名
-`xremail:account:<account_id>`，通用凭据类型，持久化范围 `CRED_PERSIST_LOCAL_MACHINE`。
+`smail:account:<account_id>`，通用凭据类型，持久化范围 `CRED_PERSIST_LOCAL_MACHINE`。
 要点：
 
 - **不静默降级**：平台没有钥匙串适配（Android / Linux / macOS 现在是
@@ -58,11 +58,11 @@
 这意味着**授权码必须离开本机钥匙串**。这与 §2.1「凭据只存平台钥匙串、
 数据库里只有指针」的默认规则是**有意为之的例外**，记录在这里以免被误认为违规。
 
-**做法**（`crates/xremail-vault`）：
+**做法**（`crates/smail-vault`）：
 
 - 授权码与账户配置组装成明文 JSON（`VaultPayload`），**只在内存里存在**；
 - 用**用户主密码**经 argon2id 派生密钥、ChaCha20-Poly1305 AEAD 加密成密文
-  （复用 `xremail-crypto` 的 `SecretEnvelope`，其 `to_bytes` 本就是为设备间
+  （复用 `smail-crypto` 的 `SecretEnvelope`，其 `to_bytes` 本就是为设备间
   搬运设计的）；
 - 上传到 WebDAV 的**永远只有密文**。有单元测试断言「密文里不得出现明文授权码」。
 - **主密码不落盘**：每次同步由用户输入，用完即弃（不进钥匙串、不进数据库、不进日志）。
@@ -98,7 +98,7 @@
 
 **已实现的部分**：
 
-- 第 1 层的清洗在 `xremail-core::html::sanitize_html`——**不是 ammonia**，是手写的白名单消毒器：
+- 第 1 层的清洗在 `smail-core::html::sanitize_html`——**不是 ammonia**，是手写的白名单消毒器：
   标签 / 属性白名单，删 `script` / `style` / `iframe` / `on*` 事件属性、
   `javascript:` / `data:` 协议，删**远程图片**（跟踪像素与信息泄露的通道）；
   **未知标签只删标签、留着内容**——真实邮件的正文全被 `html` / `body` 包着，
@@ -120,7 +120,7 @@
 3. **重定向警告页未实现**：链接直接交给系统浏览器，没有本应用内的警告页。
 4. `ammonia` 未引入；CSS 的处理是**整块丢弃** `<style>`，不保留任何内联样式。
 
-### 第 1 层：Rust 侧清洗（`xremail-core::html`）
+### 第 1 层：Rust 侧清洗（`smail-core::html`）
 
 > 下面写的是**规范**；实际实现见 §3.0（手写消毒器，不用 ammonia）。
 
@@ -183,7 +183,7 @@
    ├─ Argon2id(salt = 服务端分配的 per-group salt, m=64MiB, t=3, p=1)
    │     └─ 32 字节主密钥  ← 只存在于内存，退出即销毁
    │
-   ├─ vault_key = HKDF(master_key, info="xremail-vault-v1")
+   ├─ vault_key = HKDF(master_key, info="smail-vault-v1")
    │
    └─ vault = XChaCha20-Poly1305(vault_key, nonce, plaintext)
          └─ plaintext = JSON{ accounts_meta, signatures, rules, labels,
@@ -266,7 +266,7 @@ cargo deny check licenses bans       # 许可证 / 禁用项（不需要网络�
 
 ## 9. 漏洞报告
 
-请**不要**开公开 issue。发送邮件至 `security@xremail.example`（占位，正式发布前替换），或使用 GitHub 私密漏洞报告。
+请**不要**开公开 issue。发送邮件至 `security@smail.example`（占位，正式发布前替换），或使用 GitHub 私密漏洞报告。
 我们会在 72 小时内确认收到，14 天内给出修复或缓解方案。
 
 ---

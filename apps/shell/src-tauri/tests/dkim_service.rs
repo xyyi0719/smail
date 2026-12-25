@@ -9,7 +9,7 @@
 //!    数据库里也没有它；
 //! 4. **重发不重签**：签名发生在冻结之前，冻结之后重发的是同一份字节。
 //!
-//! 私钥从 `crates/xremail-dkim/tests/fixtures/` 借（那是 crate 自己测试用的
+//! 私钥从 `crates/smail-dkim/tests/fixtures/` 借（那是 crate 自己测试用的
 //! 那把 2048 位钥，公钥也在同一个目录里）——本文件里不出现任何密钥材料。
 //!
 //! ## 钥匙串用内存实现，**每个平台**都一样
@@ -17,7 +17,7 @@
 //! 这些承诺与平台无关，所以不能靠「Linux 上跳过」来装绿。处理器里有一条真实的
 //! 钥匙串，但测试**不**去碰它：
 //!
-//! * 钥匙串是机器级设施，多条用例并行跑，会抢同一个 `xremail:dkim:<account_id>`；
+//! * 钥匙串是机器级设施，多条用例并行跑，会抢同一个 `smail:dkim:<account_id>`；
 //! * 用例建的账户 id 是随机 uuid，真写进去等于在跑测试的人机器上留一堆垃圾条目；
 //! * Linux 上压根没有实现，那四条用例此前就是因为这个红的。
 //!
@@ -37,20 +37,20 @@
 
 use std::sync::Arc;
 
+use smail_api::mock::InMemorySecretStore;
+use smail_api::{NewAccountRequest, SecretStore, SecretValue};
+use smail_core::model::{ProviderKind, SendState, SmtpAuth, SyncMode, TlsMode};
+use smail_dkim::{PublicComponents, SigningKey, canonicalize, key, sign};
+use smail_protocol_imap::TlsTrust as ImapTlsTrust;
+use smail_protocol_smtp::TlsTrust;
+use smail_shell_lib::secrets::test_hooks::{Injection, assert_installed, install, serial_guard};
+use smail_shell_lib::service::account::AccountService;
+use smail_shell_lib::service::compose::{ComposeService, DraftInput, SendResultState};
+use smail_shell_lib::service::dkim::{DkimConfigInput, DkimService};
+use smail_store::dao::send_queue as send_queue_dao;
+use smail_testkit::smtp::{FakeSmtpServer, SmtpServerConfig};
+use smail_testkit::{FakeImapServer, MailboxFixture, ServerConfig};
 use sqlx::SqlitePool;
-use xremail_api::mock::InMemorySecretStore;
-use xremail_api::{NewAccountRequest, SecretStore, SecretValue};
-use xremail_core::model::{ProviderKind, SendState, SmtpAuth, SyncMode, TlsMode};
-use xremail_dkim::{PublicComponents, SigningKey, canonicalize, key, sign};
-use xremail_protocol_imap::TlsTrust as ImapTlsTrust;
-use xremail_protocol_smtp::TlsTrust;
-use xremail_shell_lib::secrets::test_hooks::{Injection, assert_installed, install, serial_guard};
-use xremail_shell_lib::service::account::AccountService;
-use xremail_shell_lib::service::compose::{ComposeService, DraftInput, SendResultState};
-use xremail_shell_lib::service::dkim::{DkimConfigInput, DkimService};
-use xremail_store::dao::send_queue as send_queue_dao;
-use xremail_testkit::smtp::{FakeSmtpServer, SmtpServerConfig};
-use xremail_testkit::{FakeImapServer, MailboxFixture, ServerConfig};
 
 /// 装一把**空的**内存钥匙串，并把它交给调用方（用例要拿它核对条目）。
 ///
@@ -74,9 +74,9 @@ const PASSWORD: &str = "smtp-auth-code";
 
 /// 测试用的 2048 位 RSA 私钥（PKCS#1 PEM）与它的公钥（base64）。
 const PRIVATE_KEY_PEM: &str =
-    include_str!("../../../../crates/xremail-dkim/tests/fixtures/test_private_key.pem");
+    include_str!("../../../../crates/smail-dkim/tests/fixtures/test_private_key.pem");
 const PUBLIC_KEY: &str =
-    include_str!("../../../../crates/xremail-dkim/tests/fixtures/test_public_key.txt");
+    include_str!("../../../../crates/smail-dkim/tests/fixtures/test_public_key.txt");
 
 /// 一套「内存库 + 服务 + 账户 + 假服务器」。
 struct Fixture {
@@ -107,10 +107,10 @@ impl Fixture {
         .await
         .expect("假 IMAP 服务器启动失败");
 
-        let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
             .await
             .expect("打开内存库失败");
-        xremail_store::migrate(&pool).await.expect("应用迁移失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
 
         let accounts = AccountService::new(pool.clone());
         let account_id = accounts
@@ -169,7 +169,7 @@ impl Fixture {
     }
 
     /// 库里那封信。
-    async fn stored(&self) -> xremail_core::model::SendQueueEntry {
+    async fn stored(&self) -> smail_core::model::SendQueueEntry {
         let rows = send_queue_dao::list_entries(&self.pool, &self.account_id)
             .await
             .unwrap();
@@ -380,7 +380,7 @@ async fn the_private_key_stays_in_the_keychain_and_never_comes_back() {
     );
 
     // 数据库里也没有：只有选择器、域名、算法、引用名与启用位。
-    let row = xremail_store::dao::dkim::get_dkim_config(&fixture.pool, &fixture.account_id)
+    let row = smail_store::dao::dkim::get_dkim_config(&fixture.pool, &fixture.account_id)
         .await
         .unwrap()
         .expect("库里应当有配置行");
@@ -391,7 +391,7 @@ async fn the_private_key_stays_in_the_keychain_and_never_comes_back() {
     );
     assert_eq!(
         row.private_key_ref,
-        format!("xremail:dkim:{}", fixture.account_id)
+        format!("smail:dkim:{}", fixture.account_id)
     );
 
     // 私钥**确实**在钥匙串里（否则上面那些「没出门」的断言可能只是因为根本没存）：
@@ -502,7 +502,7 @@ async fn clearing_the_dkim_config_removes_the_key_from_the_keychain() {
     let secret_ref = DkimService::secret_ref_for(&fixture.account_id);
     // 用 `platform_store()` 读、而不直接用注入进去的那个：验的是**应用真正会走的**
     // 取值路径（服务里就是调它），顺便证明注入已经生效。
-    let store = xremail_shell_lib::secrets::platform_store();
+    let store = smail_shell_lib::secrets::platform_store();
     assert!(
         stored_secret(&store, &secret_ref).await.is_some(),
         "配置之后钥匙串里应当有这把钥"
@@ -630,10 +630,10 @@ impl Fixture {
         .await
         .expect("假 IMAP 服务器启动失败");
 
-        let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
             .await
             .expect("打开内存库失败");
-        xremail_store::migrate(&pool).await.expect("应用迁移失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
 
         let accounts = AccountService::new(pool.clone());
         let account_id = accounts

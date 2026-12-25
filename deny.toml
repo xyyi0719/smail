@@ -82,7 +82,7 @@ license-files = [{ path = "LICENSE", hash = 0xbd0eed23 }]
 [bans]
 multiple-versions = "warn"
 # **不能设成 `deny`**：本项目整个就是靠 `{ workspace = true }` 与
-# `{ path = "../xremail-xxx" }` 组织的，`cargo deny` 把这两种都判成
+# `{ path = "../smail-xxx" }` 组织的，`cargo deny` 把这两种都判成
 # 「wildcard dependency」。第一次配上 `deny` 时它报出了几十条——
 # 拦的全是本仓库自己的内部依赖，跟供应链风险无关。
 #

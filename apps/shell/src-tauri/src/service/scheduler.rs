@@ -1,4 +1,4 @@
-//! 把 `xremail-sync` 的调度器接到 Tauri 上。
+//! 把 `smail-sync` 的调度器接到 Tauri 上。
 //!
 //! 这一层只做三件翻译，不含任何同步逻辑：
 //!
@@ -15,11 +15,11 @@
 
 use std::sync::Arc;
 
+use smail_api::SecretValue;
+use smail_core::model::{Account, SyncState};
+use smail_core::{AppError, AppEvent};
+use smail_sync::{AccountConnector, AccountEvent, ConnectFuture, EventSink};
 use tauri::{AppHandle, Emitter, Runtime};
-use xremail_api::SecretValue;
-use xremail_core::model::{Account, SyncState};
-use xremail_core::{AppError, AppEvent};
-use xremail_sync::{AccountConnector, AccountEvent, ConnectFuture, EventSink};
 
 use crate::service::{AccountService, CredentialService, SyncService};
 use crate::state::Credentials;
@@ -33,7 +33,7 @@ use crate::state::Credentials;
 /// 单个账户叫醒失败**不打断其余账户**（某个 actor 刚自己退出是正常情形，
 /// `wake` 那时会报错），只记日志。返回真正叫醒了的账户数：
 /// 托盘那边不弹窗，一条日志就是全部反馈，调用方不该假装「都醒了」。
-pub fn wake_all(scheduler: &xremail_sync::Scheduler) -> usize {
+pub fn wake_all(scheduler: &smail_sync::Scheduler) -> usize {
     let mut woken = 0;
     for account_id in scheduler.running() {
         match scheduler.wake(&account_id) {
@@ -121,7 +121,7 @@ impl<R: Runtime> TauriSink<R> {
     /// 有新邮件就弹一条通知（判据写在 [`crate::notify`] 的模块文档里）。
     ///
     /// 失败全部吞掉并降级成日志：通知发不出去不该让一轮同步变成失败。
-    fn notify(&self, account_id: &str, reports: &[xremail_sync::pull::FolderSyncReport]) {
+    fn notify(&self, account_id: &str, reports: &[smail_sync::pull::FolderSyncReport]) {
         // 先做**最便宜的**判断：没有新邮件就不必去查账户。
         if crate::notify::inbox_added(reports).is_none() {
             return;

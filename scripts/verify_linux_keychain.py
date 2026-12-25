@@ -4,7 +4,7 @@
 ## 解决什么问题
 
 `apps/shell/src-tauri/tests/linux_secret_service.rs` 里那两条用例默认**空跑**：
-不设 `XREMAIL_SECRET_SERVICE_PROBE=1` 就直接 `return`——这是有意的，
+不设 `SMAIL_SECRET_SERVICE_PROBE=1` 就直接 `return`——这是有意的，
 免得在日常 `cargo test` 里往用户的真实钥匙串里写条目。
 
 麻烦在于**怎么把它们真跑起来**：
@@ -35,7 +35,7 @@ python3 scripts/verify_linux_keychain.py
 
 * 不启动守护进程。起 `gnome-keyring` 需要图形会话与解锁口令，
   不是脚本能替人做的决定。
-* 不碰你真实的账户条目——用例用的是 `xremail:probe*` 这种独立名字，
+* 不碰你真实的账户条目——用例用的是 `smail:probe*` 这种独立名字，
   且写完立刻删。
 """
 
@@ -100,11 +100,11 @@ def main() -> int:
         print("  ✗ 找不到 dbus-run-session（`apt install dbus-x11` / `dnf install dbus-tools`）")
         return 1
 
-    probe_env = {**env, "XREMAIL_SECRET_SERVICE_PROBE": "1"}
+    probe_env = {**env, "SMAIL_SECRET_SERVICE_PROBE": "1"}
     result = subprocess.run(
         [
             "dbus-run-session", "--",
-            "cargo", "test", "-p", "xremail-shell",
+            "cargo", "test", "-p", "smail-shell",
             "--test", "linux_secret_service",
             "--", "--test-threads=1",
         ],

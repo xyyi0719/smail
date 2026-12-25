@@ -105,14 +105,14 @@ function App() {
 
   const [layout, setLayout] = useState<"3col" | "2col">(() => {
     try {
-      return window.localStorage.getItem("xremail.layout") === "2col" ? "2col" : "3col";
+      return window.localStorage.getItem("smail.layout") === "2col" ? "2col" : "3col";
     } catch {
       return "3col";
     }
   });
   useEffect(() => {
     try {
-      window.localStorage.setItem("xremail.layout", layout);
+      window.localStorage.setItem("smail.layout", layout);
     } catch {
       // localStorage 不可用时退化为内存态
     }
@@ -1010,7 +1010,7 @@ function App() {
             <div className="welcome-mark" aria-hidden="true">
               <Mail size={28} strokeWidth={1.7} />
             </div>
-            <h1 className="welcome-title">欢迎使用 Xremail</h1>
+            <h1 className="welcome-title">欢迎使用 Smail</h1>
             <p className="welcome-desc">
               简洁、隐私优先的多端邮件客户端。邮件与索引默认仅保存在本机，授权码由系统钥匙串托管。
             </p>

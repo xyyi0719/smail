@@ -258,7 +258,7 @@ echo "PUSH_FAIL: $TRIES 次尝试内未完成推送；停下报给维护者，�
 
 | 文件 | 正确层级 |
 |---|---|
-| `crates/xremail-core/src/*.rs` | `../../../docs/X.md`（src → crate → crates → 根） |
+| `crates/smail-core/src/*.rs` | `../../../docs/X.md`（src → crate → crates → 根） |
 | `apps/shell/src-tauri/src/*.rs` | `../../../../docs/X.md`（src → src-tauri → shell → apps → 根） |
 
 > 曾在 4 个文件里全部写成少一层，被 CI 的 doc-comment 检查抓出。

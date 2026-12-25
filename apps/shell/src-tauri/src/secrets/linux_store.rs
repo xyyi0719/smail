@@ -12,10 +12,10 @@
 //!
 //! ## 条目长什么样
 //!
-//! * **服务名**：[`SERVICE`]（`xremail`），固定值。它让本应用的条目在钥匙串
-//!   里**可辨认、可批量清理**，与 Windows 那边的 `xremail:` 前缀是同一个用途。
+//! * **服务名**：[`SERVICE`]（`smail`），固定值。它让本应用的条目在钥匙串
+//!   里**可辨认、可批量清理**，与 Windows 那边的 `smail:` 前缀是同一个用途。
 //! * **用户名（attribute `username`）**：**原样**用传进来的 `secret_ref`
-//!   （如 `xremail:account:<uuid>`）。`get` / `set` / `delete` 对同一个
+//!   （如 `smail:account:<uuid>`）。`get` / `set` / `delete` 对同一个
 //!   `secret_ref` 必须给出**完全一样**的属性——差一个字符就是另一个条目。
 //! * **机密内容**：原始字节。`SecretValue` 已经是字节（文本机密由调用方按
 //!   UTF-8 构造），这里**原样写入**，读回来也原样返回：再编一次 UTF-8
@@ -38,13 +38,13 @@
 use async_trait::async_trait;
 use keyring::{Entry, Error as KeyringError};
 
-use xremail_api::SecretStoreError;
-use xremail_api::secret::{SecretStore, SecretValue};
+use smail_api::SecretStoreError;
+use smail_api::secret::{SecretStore, SecretValue};
 
-/// 钥匙串里的服务名（对应 Windows 那边条目名的 `xremail:` 前缀）。
+/// 钥匙串里的服务名（对应 Windows 那边条目名的 `smail:` 前缀）。
 ///
 /// 固定值，不含账户信息：具体是哪个账户由 attribute 表达（见模块文档）。
-const SERVICE: &str = "xremail";
+const SERVICE: &str = "smail";
 
 /// Linux Secret Service 适配。
 ///
@@ -100,7 +100,7 @@ impl SecretStore for LinuxSecretStore {
 /// 把 `keyring` 的错误按语义映射到 [`SecretStoreError`]。
 ///
 /// 与 Windows 实现的原则一致：**说明要留，机密不能留**。
-/// `secret_ref` 是不透明引用（`xremail:account:<id>`），不含凭据本身，可以出现在消息里。
+/// `secret_ref` 是不透明引用（`smail:account:<id>`），不含凭据本身，可以出现在消息里。
 fn map_error(error: &KeyringError, secret_ref: &str) -> SecretStoreError {
     match error {
         // 平台不支持该后端 / 没有 D-Bus 会话 / 没有守护进程。
@@ -135,18 +135,18 @@ mod tests {
         // 不含任何写入的机密。这里用一条假机密做反向检查。
         let error = map_error(
             &KeyringError::PlatformFailure(Box::new(std::io::Error::other("no dbus"))),
-            "xremail:account:abc",
+            "smail:account:abc",
         );
         let text = error.to_string();
         assert!(!text.contains("AUTOTEST-AUTH-CODE"), "错误信息里不该有机密");
-        assert!(text.contains("xremail:account:abc"), "但应当指出是哪个条目");
+        assert!(text.contains("smail:account:abc"), "但应当指出是哪个条目");
     }
 
     #[test]
     fn no_entry_maps_to_unavailable_not_silent_success() {
         // 这个分支在正常流程里走不到（get/delete 各自先拦了 `NoEntry`），
         // 所以它必须是**明确的失败**，不能是 Ok。
-        let error = map_error(&KeyringError::NoEntry, "xremail:account:abc");
+        let error = map_error(&KeyringError::NoEntry, "smail:account:abc");
         assert!(matches!(error, SecretStoreError::Unavailable(_)));
     }
 
@@ -154,7 +154,7 @@ mod tests {
     fn platform_failure_is_unavailable_and_mentions_the_likely_cause() {
         let error = map_error(
             &KeyringError::PlatformFailure(Box::new(std::io::Error::other("no session bus"))),
-            "xremail:account:abc",
+            "smail:account:abc",
         );
         let text = error.to_string();
         assert!(matches!(error, SecretStoreError::Unavailable(_)));
@@ -165,7 +165,7 @@ mod tests {
     fn denied_is_denied() {
         let error = map_error(
             &KeyringError::NoStorageAccess(Box::new(std::io::Error::other("locked"))),
-            "xremail:account:abc",
+            "smail:account:abc",
         );
         assert!(matches!(error, SecretStoreError::Denied(_)));
     }

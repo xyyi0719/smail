@@ -5,7 +5,7 @@
 //! | 东西 | 放哪 | 为什么 |
 //! |---|---|---|
 //! | `selector`（`s=`）、`domain`（`d=`）、算法、是否启用 | 数据库 `account_dkim` 表 | 不是机密，用户要能看见、能改 |
-//! | 私钥（PEM） | 平台钥匙串，引用名 `xremail:dkim:<account_id>` | 数据库文件会被备份、同步、拷走 |
+//! | 私钥（PEM） | 平台钥匙串，引用名 `smail:dkim:<account_id>` | 数据库文件会被备份、同步、拷走 |
 //! | 公钥（`p=`） | **不存**：保存配置时从私钥现算，只在 `get_dkim_config` 里回读 | 公钥可以随便给，放进 DNS 才是它该待的地方 |
 //!
 //! 与授权码一样：**先写钥匙串，成功了再写数据库**。反过来一旦写钥匙串失败，
@@ -23,13 +23,13 @@
 //! 签完的那份字节就是被冻结的字节，重试发的也是同一份。
 //! **没配 DKIM 的账户一个字节都不变**。
 
-use xremail_api::{SecretStoreError, SecretValue};
-use xremail_core::{AppError, AppResult};
-use xremail_dkim::{
+use smail_api::{SecretStoreError, SecretValue};
+use smail_core::{AppError, AppResult};
+use smail_dkim::{
     DkimError, SignRequest, SigningKey, VerifyingKey, pem_to_der, sign_message as dkim_sign,
 };
-use xremail_store::dao::dkim as dkim_dao;
-use xremail_store::dao::dkim::DkimConfigRow;
+use smail_store::dao::dkim as dkim_dao;
+use smail_store::dao::dkim::DkimConfigRow;
 use zeroize::Zeroize;
 
 use crate::secrets;
@@ -87,10 +87,10 @@ impl DkimService {
 
     /// 钥匙串里那条私钥的引用名。
     ///
-    /// 与授权码的 `xremail:account:<id>` 同一风格，但前缀不同：
+    /// 与授权码的 `smail:account:<id>` 同一风格，但前缀不同：
     /// 两条条目互不相干，删授权码不该把签名钥一起删掉。
     pub fn secret_ref_for(account_id: &str) -> String {
-        format!("xremail:dkim:{account_id}")
+        format!("smail:dkim:{account_id}")
     }
 
     /// 读某个账户的配置（不碰钥匙串）。
@@ -321,7 +321,7 @@ fn secret_to_pem(secret: &SecretValue) -> AppResult<String> {
 /// （例如粘贴时混进了别的字符）。固定内容的签名是确定性的，验一次足够。
 fn self_verify(key: &SigningKey, pem: &str) -> AppResult<()> {
     let public = public_key_from_pem(pem)?;
-    let probe = b"xremail dkim self-test";
+    let probe = b"smail dkim self-test";
     let (algorithm, signature) = key.sign_raw(probe).map_err(key_error_message)?;
     debug_assert_eq!(algorithm.as_str(), HEADER_ALG);
     let verified = public

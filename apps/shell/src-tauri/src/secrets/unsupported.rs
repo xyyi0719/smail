@@ -16,11 +16,11 @@
 //!
 //! 在本文件之外新增一个实现（Android Keystore / macOS Keychain），
 //! 然后改 [`super::platform_store`](super::platform_store) 的分发即可。
-//! 契约是 [`xremail_api::SecretStore`]，**不**要改它。
+//! 契约是 [`smail_api::SecretStore`]，**不**要改它。
 
 use async_trait::async_trait;
-use xremail_api::SecretStoreError;
-use xremail_api::secret::{SecretStore, SecretValue};
+use smail_api::SecretStoreError;
+use smail_api::secret::{SecretStore, SecretValue};
 
 /// 不支持平台钥匙串时的占位实现。
 #[derive(Debug, Clone, Copy, Default)]
@@ -66,10 +66,7 @@ mod tests {
     #[tokio::test]
     async fn get_returns_none_because_nothing_can_be_stored() {
         let store = UnsupportedSecretStore::new();
-        assert_eq!(
-            store.get("xremail:account:a").await.expect("不该报错"),
-            None
-        );
+        assert_eq!(store.get("smail:account:a").await.expect("不该报错"), None);
     }
 
     #[tokio::test]
@@ -77,7 +74,7 @@ mod tests {
         let store = UnsupportedSecretStore::new();
         let value = SecretValue::from_str_lossless("授权码");
         let error = store
-            .set("xremail:account:a", &value)
+            .set("smail:account:a", &value)
             .await
             .expect_err("存不进去就该报错");
         assert!(
@@ -89,6 +86,6 @@ mod tests {
     #[tokio::test]
     async fn delete_reports_that_nothing_was_removed() {
         let store = UnsupportedSecretStore::new();
-        assert!(!store.delete("xremail:account:a").await.expect("不该报错"));
+        assert!(!store.delete("smail:account:a").await.expect("不该报错"));
     }
 }

@@ -73,7 +73,7 @@ pub struct NewMailNotice {
 ///
 /// 返回 `None` 表示「这一轮没有值得通知的新邮件」，原因可能是：
 /// 不是 INBOX、首次同步、epoch 切换、或者一封都没新增。
-pub fn inbox_added(reports: &[xremail_sync::pull::FolderSyncReport]) -> Option<usize> {
+pub fn inbox_added(reports: &[smail_sync::pull::FolderSyncReport]) -> Option<usize> {
     let inbox = reports.iter().find(|report| {
         // `INBOX` 与服务器实际返回的线路名可能大小写不同（RFC 3501 §5.1.3：
         // 收件箱名大小写不敏感）。别的文件夹名**是**大小写敏感的，
@@ -94,7 +94,7 @@ pub fn inbox_added(reports: &[xremail_sync::pull::FolderSyncReport]) -> Option<u
 /// `account_address` 是账号的邮箱地址（用来在标题里区分是哪个邮箱）。
 pub fn compose_notice(
     account_address: &str,
-    reports: &[xremail_sync::pull::FolderSyncReport],
+    reports: &[smail_sync::pull::FolderSyncReport],
 ) -> Option<NewMailNotice> {
     let added = inbox_added(reports)?;
 
@@ -113,7 +113,7 @@ pub fn compose_notice(
     let body = if added > MAX_LISTED {
         format!("还有 {} 封未读", added - MAX_LISTED)
     } else {
-        "打开 Xremail 查看".to_string()
+        "打开 Smail 查看".to_string()
     };
 
     Some(NewMailNotice { title, body })
@@ -140,7 +140,7 @@ fn window_is_focused<R: Runtime>(app: &AppHandle<R>) -> bool {
 pub fn notify_new_mail<R: Runtime>(
     app: &AppHandle<R>,
     account_address: &str,
-    reports: &[xremail_sync::pull::FolderSyncReport],
+    reports: &[smail_sync::pull::FolderSyncReport],
 ) {
     // 前台不通知：用户就在看，再弹一次是噪音。
     if window_is_focused(app) {
@@ -174,7 +174,7 @@ pub fn notify_new_mail<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xremail_sync::pull::FolderSyncReport;
+    use smail_sync::pull::FolderSyncReport;
 
     /// 造一份文件夹报告。
     fn report(remote_name: &str, added: usize) -> FolderSyncReport {

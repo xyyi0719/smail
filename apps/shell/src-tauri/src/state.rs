@@ -7,9 +7,9 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use smail_api::SecretValue;
+use smail_sync::Scheduler;
 use sqlx::SqlitePool;
-use xremail_api::SecretValue;
-use xremail_sync::Scheduler;
 
 use crate::service::{
     AccountService, AttachmentService, ComposeService, MessageService, SyncService,

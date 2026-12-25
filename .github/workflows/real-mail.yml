@@ -4,7 +4,7 @@
 # 这条工作流做的事：
 #
 # 1. 从 GitHub Encrypted secrets 读两个专用测试账户（163 发 → QQ 收）；
-# 2. 在 runner 上落成 `$HOME/.xremail/accounts.txt`（权限 600，跑完即删）；
+# 2. 在 runner 上落成 `$HOME/.smail/accounts.txt`（权限 600，跑完即删）；
 # 3. 跑 `real_round_trip_between_two_mailboxes`（#[ignore] 的那条）：
 #    真实 SMTP 提交 → 对方 IMAP 收到（正文含标记）→ 发件方「已发送」正好一份。
 #
@@ -15,8 +15,8 @@
 #
 # ## secrets
 #
-# XREMAIL_TEST_163_USER / XREMAIL_TEST_163_PASS
-# XREMAIL_TEST_QQ_USER  / XREMAIL_TEST_QQ_PASS
+# SMAIL_TEST_163_USER / SMAIL_TEST_163_PASS
+# SMAIL_TEST_QQ_USER  / SMAIL_TEST_QQ_PASS
 #
 # 口令是服务商的**客户端授权码**（不是登录密码），且只写在 Encrypted secrets 里，
 # 永不进仓库。测试文件从 `[163]` / `[qq]` 两段读，段名写死（见
@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # xremail-shell 依赖 tauri → 编译需要 webkit2gtk 系统库（与 ci.yml 的
+      # smail-shell 依赖 tauri → 编译需要 webkit2gtk 系统库（与 ci.yml 的
       # ubuntu job 相同的一组；SQLX_OFFLINE 之下不需要起数据库）。
       - name: Install Linux dependencies
         run: |
@@ -56,39 +56,39 @@ jobs:
             crates/* -> target
 
       # 凭据落盘：默认 HOME（/home/runner）可写。测试自己读
-      # `$HOME/.xremail/accounts.txt`（仓库之外，见 real_mail_roundtrip.rs）。
+      # `$HOME/.smail/accounts.txt`（仓库之外，见 real_mail_roundtrip.rs）。
       - name: Write test credentials
         run: |
-          mkdir -p "$HOME/.xremail"
+          mkdir -p "$HOME/.smail"
           # **heredoc 的结束符必须顶格**（`<<EOF` 不是 `<<-EOF`）：
           # 缩进版会把每行前导空格原样写进文件，解析出来的 user 全是空白 ——
           # 第一次跑就是 61 秒编译完之后报「[163] 段的 user 是空的」。
           {
             echo "[163]"
-            echo "user = ${XREMAIL_TEST_163_USER}"
-            echo "password = ${XREMAIL_TEST_163_PASS}"
+            echo "user = ${SMAIL_TEST_163_USER}"
+            echo "password = ${SMAIL_TEST_163_PASS}"
             echo ""
             echo "[qq]"
-            echo "user = ${XREMAIL_TEST_QQ_USER}"
-            echo "password = ${XREMAIL_TEST_QQ_PASS}"
-          } > "$HOME/.xremail/accounts.txt"
-          chmod 600 "$HOME/.xremail/accounts.txt"
+            echo "user = ${SMAIL_TEST_QQ_USER}"
+            echo "password = ${SMAIL_TEST_QQ_PASS}"
+          } > "$HOME/.smail/accounts.txt"
+          chmod 600 "$HOME/.smail/accounts.txt"
         env:
-          XREMAIL_TEST_163_USER: ${{ secrets.XREMAIL_TEST_163_USER }}
-          XREMAIL_TEST_163_PASS: ${{ secrets.XREMAIL_TEST_163_PASS }}
-          XREMAIL_TEST_QQ_USER: ${{ secrets.XREMAIL_TEST_QQ_USER }}
-          XREMAIL_TEST_QQ_PASS: ${{ secrets.XREMAIL_TEST_QQ_PASS }}
+          SMAIL_TEST_163_USER: ${{ secrets.SMAIL_TEST_163_USER }}
+          SMAIL_TEST_163_PASS: ${{ secrets.SMAIL_TEST_163_PASS }}
+          SMAIL_TEST_QQ_USER: ${{ secrets.SMAIL_TEST_QQ_USER }}
+          SMAIL_TEST_QQ_PASS: ${{ secrets.SMAIL_TEST_QQ_PASS }}
 
       # 离线数据已提交在 .sqlx/，SQLX_OFFLINE 下无需数据库。
       - name: Run real mail roundtrip
         env:
-          XREMAIL_REAL_ACCOUNTS: "1"
+          SMAIL_REAL_ACCOUNTS: "1"
           SQLX_OFFLINE: "true"
           CARGO_TERM_COLOR: always
         run: |
-          cargo test -p xremail-shell --test real_mail_roundtrip -- --ignored --nocapture
+          cargo test -p smail-shell --test real_mail_roundtrip -- --ignored --nocapture
 
       # **always()**：测试失败也要清掉凭据文件，不让它留在 runner 上。
       - name: Remove credentials
         if: always()
-        run: rm -f "$HOME/.xremail/accounts.txt"
+        run: rm -f "$HOME/.smail/accounts.txt"

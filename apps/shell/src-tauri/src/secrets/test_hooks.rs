@@ -43,7 +43,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use xremail_api::SecretStore;
+use smail_api::SecretStore;
 
 use super::{clear_platform_store_for_test, platform_store, set_platform_store_for_test};
 

@@ -1,7 +1,7 @@
 //! 移动 / 删除意图的服务层测试。
 //!
-//! 这一层只做**校验 + 入队**，不认识 IMAP（提交在 `xremail-sync` 里，
-//! 那条链路由 `crates/xremail-sync/tests/push_transfers.rs` 端到端覆盖）。
+//! 这一层只做**校验 + 入队**，不认识 IMAP（提交在 `smail-sync` 里，
+//! 那条链路由 `crates/smail-sync/tests/push_transfers.rs` 端到端覆盖）。
 //! 所以要在这里钉住的是**校验**：哪些请求必须被挡在队列之外。
 //!
 //! 覆盖四件事：
@@ -14,16 +14,16 @@
 //! 不依赖真实邮箱、凭据、网络或本机绝对路径
 //! （见 [TESTING_STRATEGY §5.2](../../../../docs/TESTING_STRATEGY.md)）。
 
-use sqlx::SqlitePool;
-use xremail_api::NewAccountRequest;
-use xremail_core::model::{
+use smail_api::NewAccountRequest;
+use smail_core::model::{
     Folder, Message, MessageFlags, OperationKind, OperationState, ProviderKind, SmtpAuth, SyncMode,
     TlsMode,
 };
-use xremail_shell_lib::service::{AccountService, MessageService};
-use xremail_store::dao::folder as folder_dao;
-use xremail_store::dao::message as message_dao;
-use xremail_store::dao::operation as operation_dao;
+use smail_shell_lib::service::{AccountService, MessageService};
+use smail_store::dao::folder as folder_dao;
+use smail_store::dao::message as message_dao;
+use smail_store::dao::operation as operation_dao;
+use sqlx::SqlitePool;
 
 /// 文件夹的 epoch。
 const EPOCH: i64 = 42;
@@ -93,10 +93,10 @@ async fn setup(
     uidvalidity: Option<i64>,
     with_archive: bool,
 ) -> (SqlitePool, String, MessageService, String) {
-    let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+    let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
         .await
         .expect("打开内存库失败");
-    xremail_store::migrate(&pool).await.expect("应用迁移失败");
+    smail_store::migrate(&pool).await.expect("应用迁移失败");
 
     let accounts = AccountService::new(pool.clone());
     let account = accounts

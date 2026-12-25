@@ -1,4 +1,4 @@
-# Xremail
+# Smail
 
 **多端、多账号、隐私优先的邮件客户端。** 核心用 Rust 写，界面用 Web 技术，Windows / Android 优先，iOS / macOS / Linux 随后。
 > 维护者：xyyi0719
@@ -41,11 +41,11 @@
 > 「1 条 `#[ignore]`」和「3 条 `#[ignore]`」（2026-11-10 清理）。按批次的历史数字
 > 只在 [CHANGELOG.md](CHANGELOG.md) 里保留。
 >
-> **已落地**：存储层（`xremail-store`，含 FTS5 全文索引）、密文封装（`xremail-crypto`）、
-> L2 契约（`xremail-api`）、同步引擎（`xremail-sync`，含 `Scheduler` actor、IDLE 与崩溃对账）、
-> IMAP / SMTP 协议层（`xremail-protocol-imap` / `xremail-protocol-smtp`）、内容解析（`xremail-message`）、
-> **DKIM 签名（`xremail-dkim`）**、HTML 消毒（`xremail-core::html`）、假服务器（`xremail-testkit`）、
-> 诊断工具（`xremail-diagnostics`）；外壳侧另有托盘 / 开机自启（`src/tray.rs`）与新邮件通知（`src/notify.rs`）、
+> **已落地**：存储层（`smail-store`，含 FTS5 全文索引）、密文封装（`smail-crypto`）、
+> L2 契约（`smail-api`）、同步引擎（`smail-sync`，含 `Scheduler` actor、IDLE 与崩溃对账）、
+> IMAP / SMTP 协议层（`smail-protocol-imap` / `smail-protocol-smtp`）、内容解析（`smail-message`）、
+> **DKIM 签名（`smail-dkim`）**、HTML 消毒（`smail-core::html`）、假服务器（`smail-testkit`）、
+> 诊断工具（`smail-diagnostics`）；外壳侧另有托盘 / 开机自启（`src/tray.rs`）与新邮件通知（`src/notify.rs`）、
 > 平台钥匙串（Windows 凭据管理器 / Linux Secret Service）。
 >
 > **能读、能搜、能写、能发**（2026-10-30）：UI 里能看真实邮箱的邮件（正文经**后端消毒**后渲染），
@@ -86,16 +86,16 @@
 │  src-tauri (Rust)           托盘 / 通知 / 钥匙串适配器   │
 ├──────────────────────────────────────────────────────────┤
 │  crates/                     全部业务逻辑在 Rust 侧      │
-│  xremail-core    领域模型 + HTML 消毒                    │
-│  xremail-store  SQLite + FTS5  xremail-crypto 加密封装   │
-│  xremail-sync   同步引擎        xremail-message MIME 解析│
-│  xremail-protocol-imap / -smtp   IMAP / SMTP 协议层      │
-│  xremail-api    领域服务接口    xremail-diagnostics 诊断 │
-│  xremail-dkim   DKIM 签名       xremail-testkit 假服务器 │
+│  smail-core    领域模型 + HTML 消毒                    │
+│  smail-store  SQLite + FTS5  smail-crypto 加密封装   │
+│  smail-sync   同步引擎        smail-message MIME 解析│
+│  smail-protocol-imap / -smtp   IMAP / SMTP 协议层      │
+│  smail-api    领域服务接口    smail-diagnostics 诊断 │
+│  smail-dkim   DKIM 签名       smail-testkit 假服务器 │
 └──────────────────────────────────────────────────────────┘
 ```
 
-**目标架构：UI 经 Rust 服务查询 SQLite，持久化写入只走 Rust。** 事件用于刷新提示，漏事件后可重新查询；上图中**除 `xremail-provider`（厂商预设）外均已创建**——它还没开工。
+**目标架构：UI 经 Rust 服务查询 SQLite，持久化写入只走 Rust。** 事件用于刷新提示，漏事件后可重新查询；上图中**除 `smail-provider`（厂商预设）外均已创建**——它还没开工。
 平台 SecretStore 适配器**已经开了工、且两个平台都落地了**：Windows 走凭据管理器（`src-tauri/src/secrets/windows_store.rs`），
 Linux 走 D-Bus 的 Secret Service（`src-tauri/src/secrets/linux_store.rs`，`keyring` 3.x）；**macOS 与 Android 仍是明确报错的桩**。
 托盘（`src-tauri/src/tray.rs`）与新邮件通知（`src-tauri/src/notify.rs`）属于外壳层，不在 crate 列表里。
@@ -131,7 +131,7 @@ Linux 走 D-Bus 的 Secret Service（`src-tauri/src/secrets/linux_store.rs`，`k
 ## 目录结构
 
 ```
-xremail/
+smail/
 ├─ crates/                 Rust 库：
 │  └─ core / store / crypto / api / sync / message / dkim
 │     protocol-imap / protocol-smtp / testkit / diagnostics
@@ -143,7 +143,7 @@ xremail/
 └─ .github/workflows/      CI（Rust / Frontend / Docs sanity）
 ```
 
-> P6 的自建 E2EE 同步服务（`apps/sync-server`）**尚未创建**；`crates/xremail-provider`
+> P6 的自建 E2EE 同步服务（`apps/sync-server`）**尚未创建**；`crates/smail-provider`
 > （厂商预设）同样还没开工。
 
 ---

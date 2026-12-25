@@ -9,14 +9,14 @@
 //!
 //! 不依赖真实邮箱、凭据或网络。
 
-use sqlx::SqlitePool;
-use xremail_core::model::{
+use smail_core::model::{
     Account, Address, AuthKind, Folder, Message, MessageBody, MessageFlags, ProviderKind,
     ServerConfig, SmtpAuth, SyncMode, TlsMode,
 };
-use xremail_shell_lib::service::message::{MessageBodyView, MessageService};
-use xremail_store::dao::{account, folder, message};
-use xremail_store::{PoolConfig, migrate, open_pool_in_memory};
+use smail_shell_lib::service::message::{MessageBodyView, MessageService};
+use smail_store::dao::{account, folder, message};
+use smail_store::{PoolConfig, migrate, open_pool_in_memory};
+use sqlx::SqlitePool;
 
 async fn fresh_pool() -> SqlitePool {
     let pool = open_pool_in_memory(&PoolConfig::default())

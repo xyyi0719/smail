@@ -35,12 +35,12 @@
 
 use std::path::{Path, PathBuf};
 
+use smail_core::attachment::MAX_ATTACHMENT_BYTES;
+use smail_core::inline_image::MAX_INLINE_IMAGE_BYTES;
+use smail_core::model::{Attachment, Message};
+use smail_core::{AppError, AppResult};
+use smail_store::dao::attachment as attachment_dao;
 use sqlx::SqlitePool;
-use xremail_core::attachment::MAX_ATTACHMENT_BYTES;
-use xremail_core::inline_image::MAX_INLINE_IMAGE_BYTES;
-use xremail_core::model::{Attachment, Message};
-use xremail_core::{AppError, AppResult};
-use xremail_store::dao::attachment as attachment_dao;
 
 use crate::service::{MessageService, current_time_ms};
 
@@ -148,14 +148,14 @@ impl AttachmentService {
     pub async fn inline_images(
         &self,
         message_id: &str,
-    ) -> Vec<xremail_core::inline_image::InlineImage> {
+    ) -> Vec<smail_core::inline_image::InlineImage> {
         let inline = attachment_dao::list_inline_attachments(&self.pool, message_id)
             .await
             .unwrap_or_default();
         let mut out = Vec::new();
         for attachment in inline {
             let image =
-                xremail_core::inline_image::InlineImage::from_attachment(&attachment, |path| {
+                smail_core::inline_image::InlineImage::from_attachment(&attachment, |path| {
                     std::fs::read(path)
                 });
             match image {
@@ -274,7 +274,7 @@ impl AttachmentService {
     /// 一次完整的下载：查元数据 → 幂等短路 → 取字节 → 落盘 → 记库。
     ///
     /// `fetch` 负责「把部件号换成字节」，生产路径是
-    /// [`xremail_sync::fetch_attachment_part`]，测试里可以换成假的。
+    /// [`smail_sync::fetch_attachment_part`]，测试里可以换成假的。
     pub async fn download_with<F, Fut>(
         &self,
         message: &Message,
@@ -833,7 +833,7 @@ fn display_name(attachment: &Attachment) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use xremail_core::model::{Account, Folder, MessageFlags};
+    use smail_core::model::{Account, Folder, MessageFlags};
 
     /// 造一份附件元数据。
     fn meta(id: &str, part: &str, encoding: &str, size: i64, inline: bool) -> Attachment {
@@ -1127,37 +1127,37 @@ mod tests {
         tempfile::TempDir,
         sqlx::SqlitePool,
     ) {
-        let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
             .await
             .expect("打开内存库失败");
-        xremail_store::migrate(&pool).await.expect("迁移失败");
+        smail_store::migrate(&pool).await.expect("迁移失败");
 
         let account = Account {
             id: "acc-1".into(),
             email: "me@example.com".into(),
-            provider: xremail_core::model::ProviderKind::Netease163,
+            provider: smail_core::model::ProviderKind::Netease163,
             display_name: None,
             color: None,
-            auth_kind: xremail_core::model::AuthKind::Password,
-            server: xremail_core::model::ServerConfig {
+            auth_kind: smail_core::model::AuthKind::Password,
+            server: smail_core::model::ServerConfig {
                 imap_host: "imap.example.com".into(),
                 imap_port: 993,
-                imap_tls: xremail_core::model::TlsMode::Implicit,
+                imap_tls: smail_core::model::TlsMode::Implicit,
                 smtp_host: "smtp.example.com".into(),
                 smtp_port: 465,
-                smtp_tls: xremail_core::model::TlsMode::Implicit,
-                smtp_auth: xremail_core::model::SmtpAuth::Login,
+                smtp_tls: smail_core::model::TlsMode::Implicit,
+                smtp_auth: smail_core::model::SmtpAuth::Login,
             },
             username: "me@example.com".into(),
             secret_ref: None,
             oauth_client_id: None,
-            sync_mode: xremail_core::model::SyncMode::Poll,
+            sync_mode: smail_core::model::SyncMode::Poll,
             poll_interval_secs: 300,
             signature_html: None,
             created_at: 1,
             updated_at: 1,
         };
-        xremail_store::dao::account::upsert_account(&pool, &account)
+        smail_store::dao::account::upsert_account(&pool, &account)
             .await
             .expect("种账户失败");
 
@@ -1176,7 +1176,7 @@ mod tests {
             uidvalidity: Some(7),
             role: None,
         };
-        xremail_store::dao::folder::upsert_folder(&pool, &folder)
+        smail_store::dao::folder::upsert_folder(&pool, &folder)
             .await
             .expect("种文件夹失败");
 
@@ -1199,7 +1199,7 @@ mod tests {
             size: Some(100),
             has_attachment: true,
         };
-        xremail_store::dao::message::upsert_message(&pool, &message)
+        smail_store::dao::message::upsert_message(&pool, &message)
             .await
             .expect("种邮件失败");
 
@@ -1216,7 +1216,7 @@ mod tests {
 
         let mut attachment = meta("m1@example.com/2", "2", "base64", 3, false);
         attachment.message_id = message.id.clone();
-        xremail_store::dao::attachment::replace_attachments(&pool, &message.id, &[attachment], 1)
+        smail_store::dao::attachment::replace_attachments(&pool, &message.id, &[attachment], 1)
             .await
             .expect("种附件失败");
 
@@ -1270,7 +1270,7 @@ mod tests {
         let mut attachment = meta("m1@example.com/1.2", "1.2", "8bit", 0, true);
         attachment.message_id = message.id.clone();
         attachment.size = None;
-        xremail_store::dao::attachment::replace_attachments(&pool, &message.id, &[attachment], 1)
+        smail_store::dao::attachment::replace_attachments(&pool, &message.id, &[attachment], 1)
             .await
             .expect("种附件失败");
 
