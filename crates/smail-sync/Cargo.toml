@@ -1,0 +1,28 @@
+[package]
+name = "smail-sync"
+description = "Smail synchronisation: IMAP-aware orchestration, scheduling and operation recovery."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+smail-core = { workspace = true }
+smail-store = { workspace = true }
+smail-protocol-imap = { workspace = true }
+# 解析拉回来的邮件（charset / MIME）。
+smail-message = { path = "../smail-message" }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+# panic 边界（R13）：`catch_unwind` 包住每一轮同步的 future。
+futures-util = { workspace = true }
+tracing = { workspace = true }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+# 端到端测试用假 IMAP 服务器（见 tests/pull_sync.rs）。
+smail-testkit = { path = "../smail-testkit" }
+# 「崩溃后重启」用例需要一个**文件**库（内存库随进程一起没了）。
+tempfile = "3"

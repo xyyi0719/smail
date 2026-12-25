@@ -72,13 +72,13 @@ jobs:
           # 这一步必须**真的连库**比对，因此要关掉离线模式；
           # 否则拿旧缓存跟自己比，检查形同虚设。
           SQLX_OFFLINE: "false"
-          DATABASE_URL: sqlite://target/xremail-ci.db
+          DATABASE_URL: sqlite://target/smail-ci.db
         run: |
           cargo install sqlx-cli --version 0.9.0 --no-default-features --features sqlite,rustls --locked
           # SQLite 下 sqlx 不会自动创建库文件（会报 unable to open database file），
           # 需先建空文件再套用迁移。
-          touch target/xremail-ci.db
-          sqlx migrate run --source crates/xremail-store/migrations
+          touch target/smail-ci.db
+          sqlx migrate run --source crates/smail-store/migrations
           cargo sqlx prepare --workspace --check -- --all-targets
 
       - name: Report test case count

@@ -52,7 +52,7 @@
 
 ## 写标记（`UID STORE`）的实测（2026-10-26）
 
-工具：`xremail-flag-smoke`（`crates/xremail-diagnostics`）。
+工具：`smail-flag-smoke`（`crates/smail-diagnostics`）。
 三家真实账号各跑一遍：连上 → `SELECT INBOX` → 挑一封**未读**邮件 →
 `UID STORE <uid> +FLAGS (\Seen)` → **回读确认** → 再发一次同样的命令 → **恢复原状**。
 
@@ -223,12 +223,12 @@
 
 ### 认证后实测记录（2026-10-22）
 
-> **环境**：Windows 11，本机；客户端为 **本项目的 `xremail-protocol-imap`**
+> **环境**：Windows 11，本机；客户端为 **本项目的 `smail-protocol-imap`**
 > （rustls 0.23 + async-imap 0.12）。这是**项目自己的客户端**的实测结论，
 > 与上面那段 Node 预探测相互印证。
 >
 > **凭据**：用户本机专用测试账号的客户端授权码，仅存在于
-> `%USERPROFILE%/.xremail/probe-163.txt`（**仓库之外**），全程未进 Git、未进日志。
+> `%USERPROFILE%/.smail/probe-163.txt`（**仓库之外**），全程未进 Git、未进日志。
 
 #### ⚠️ 最重要的发现：必须先发 `ID`（RFC 2971），否则进不去邮箱
 
@@ -248,7 +248,7 @@
 都能通过；只要不是 `ID NIL` 就行。关键是**发过这个命令**。
 
 > **实现要求**：服务器宣告 `ID` 能力时，登录后必须立即发一次 `ID`，
-> 然后才能访问邮箱。本项目已在 `xremail-protocol-imap` 的
+> 然后才能访问邮箱。本项目已在 `smail-protocol-imap` 的
 > `connect_and_login` 里实现（见 `CLIENT_IDENTIFICATION`）。
 > 这条对**其他服务商也可能成立**，不能只当 163 的特例。
 
@@ -299,7 +299,7 @@ X-CM-EXT-1  XAPPLEPUSHSERVICE  XLIST
 
 > **IMAP 邮箱名在线路上是 modified UTF-7**（RFC 3501 §5.1.3），
 > 例如「已发送」在线上是 `&XfJT0ZAB-`。**不解码就认不出角色**。
-> 本项目已在 `xremail-protocol-imap::utf7` 实现编解码（含 11 个用例）。
+> 本项目已在 `smail-protocol-imap::utf7` 实现编解码（含 11 个用例）。
 >
 > 注意：163 **不给** `\All` / `\Archive` 之类的属性给「病毒文件夹」，
 > 也没有给「所有邮件」标 `\All`——角色识别不能只靠 `INBOX` 之外的猜测。
@@ -360,8 +360,8 @@ X-CM-EXT-1  XAPPLEPUSHSERVICE  XLIST
 | 认证 | 授权码（同 163 流程） | ✅ |
 
 **待办**：126 的读写两侧都还没实测——**不是忘了，是没有可用的 126 账号**。
-补上授权码后，用 `xremail-smtp-probe --provider 126` 走一遍 SMTP，
-再用 `xremail-sync-smoke` 走一遍 IMAP，然后把两份结果贴回本表。
+补上授权码后，用 `smail-smtp-probe --provider 126` 走一遍 SMTP，
+再用 `smail-sync-smoke` 走一遍 IMAP，然后把两份结果贴回本表。
 
 ---
 
@@ -478,7 +478,7 @@ X-CM-EXT-1  XAPPLEPUSHSERVICE  XLIST
 **已知坑**
 
 - **沃邮箱是 Coremail 体系**（帮助中心与 163 同源），
-  **不是**先前推测的 Coxremail 体系——实测问候行就是 `Coremail System IMap Server Ready(wo.cn[...])`。
+  **不是**先前推测的 Cosmail 体系——实测问候行就是 `Coremail System IMap Server Ready(wo.cn[...])`。
 - 官方口径已改为“客户端登录必须使用授权码，不能使用原密码”。
 - 账号可以是**手机号**（如 `13012345678@wo.cn`）。
 - **不需要先发 `ID`**：实测登录后直接 EXAMINE 就成功。
@@ -558,23 +558,23 @@ X-CM-EXT-1  XAPPLEPUSHSERVICE  XLIST
 
 ### 怎么测
 
-用 `xremail-smtp-probe`（诊断工具，只读，**不会投递任何邮件**）：
+用 `smail-smtp-probe`（诊断工具，只读，**不会投递任何邮件**）：
 
 ```bash
 # 列出凭据文件里配好的 provider
-cargo run -p xremail-diagnostics --bin xremail-smtp-probe -- --list
+cargo run -p smail-diagnostics --bin smail-smtp-probe -- --list
 
 # 只探测不认证（不读口令、不发口令）
-cargo run -p xremail-diagnostics --bin xremail-smtp-probe -- --provider 163 --no-auth
+cargo run -p smail-diagnostics --bin smail-smtp-probe -- --provider 163 --no-auth
 
 # 隐式 TLS（465）
-cargo run -p xremail-diagnostics --bin xremail-smtp-probe -- --provider 163 --host smtp.163.com --port 465
+cargo run -p smail-diagnostics --bin smail-smtp-probe -- --provider 163 --host smtp.163.com --port 465
 
 # 明文 + STARTTLS（587）
-cargo run -p xremail-diagnostics --bin xremail-smtp-probe -- --provider 126 --host smtp.126.com --port 587 --tls-mode starttls
+cargo run -p smail-diagnostics --bin smail-smtp-probe -- --provider 126 --host smtp.126.com --port 587 --tls-mode starttls
 ```
 
-口令只从 `%USERPROFILE%/.xremail/accounts.txt` 读，**不出现在命令行**；报告里账号会脱敏成 `u***@example.com`。
+口令只从 `%USERPROFILE%/.smail/accounts.txt` 读，**不出现在命令行**；报告里账号会脱敏成 `u***@example.com`。
 
 > 工具**只实现** `EHLO` / `STARTTLS` / `AUTH` / `QUIT` 四个动词，**没有任何 `MAIL FROM` / `RCPT TO` / `DATA` 代码路径**——
 > 不是靠开关关掉，是压根不存在，探测阶段不可能误发邮件。
@@ -590,18 +590,18 @@ cargo run -p xremail-diagnostics --bin xremail-smtp-probe -- --provider 126 --ho
 
 ### 实测记录：163 / SMTP / 2026-10-28
 
-> 用的是**本项目自己的客户端**（`xremail-protocol-smtp`，rustls，强制校验系统根），
+> 用的是**本项目自己的客户端**（`smail-protocol-smtp`，rustls，强制校验系统根），
 > 不是外部工具的预探测——所以这份记录**可以直接作为 P3 发信实现的依据**。
 
-#### Xremail SMTP 探测报告
+#### Smail SMTP 探测报告
 
 - 目标       : smtp.163.com:465
 - provider   : 163
 - 账号       : x***@163.com
-- 凭据来源   : %USERPROFILE%\.xremail\accounts.txt
+- 凭据来源   : %USERPROFILE%\.smail\accounts.txt
 - TLS 模式   : direct（隐式 TLS）
 - 信任来源   : 系统根（rustls-native-certs）
-- 客户端     : xremail-protocol-smtp（rustls，强制校验系统根）
+- 客户端     : smail-protocol-smtp（rustls，强制校验系统根）
 - TLS 版本   : 默认 1.3+1.2（服务器拒绝 ClientHello 时改用 1.2 重试，报告会写明）
 
 ## TLS
@@ -642,7 +642,7 @@ cargo run -p xremail-diagnostics --bin xremail-smtp-probe -- --provider 126 --ho
 
 ## 建议配置
 
-可以直接抄进应用配置的 SMTP 参数块（取值与 xremail-core 领域模型的 serde 名一致）：
+可以直接抄进应用配置的 SMTP 参数块（取值与 smail-core 领域模型的 serde 名一致）：
 
 ```toml
 smtp_host = "smtp.163.com"
@@ -663,15 +663,15 @@ smtp_auth = "login"
 
 ### 实测记录：QQ / SMTP / 2026-10-28
 
-#### Xremail SMTP 探测报告
+#### Smail SMTP 探测报告
 
 - 目标       : smtp.qq.com:465
 - provider   : qq
 - 账号       : 2***@qq.com
-- 凭据来源   : %USERPROFILE%\.xremail\accounts.txt
+- 凭据来源   : %USERPROFILE%\.smail\accounts.txt
 - TLS 模式   : direct（隐式 TLS）
 - 信任来源   : 系统根（rustls-native-certs）
-- 客户端     : xremail-protocol-smtp（rustls，强制校验系统根）
+- 客户端     : smail-protocol-smtp（rustls，强制校验系统根）
 - TLS 版本   : 默认 1.3+1.2（服务器拒绝 ClientHello 时改用 1.2 重试，报告会写明）
 
 ## TLS
@@ -713,7 +713,7 @@ smtp_auth = "login"
 
 ## 建议配置
 
-可以直接抄进应用配置的 SMTP 参数块（取值与 xremail-core 领域模型的 serde 名一致）：
+可以直接抄进应用配置的 SMTP 参数块（取值与 smail-core 领域模型的 serde 名一致）：
 
 ```toml
 smtp_host = "smtp.qq.com"
@@ -737,15 +737,15 @@ smtp_auth = "login"
 
 ### 实测记录：沃 / SMTP / 2026-10-28 —— ❌ 连不上
 
-#### Xremail SMTP 探测报告
+#### Smail SMTP 探测报告
 
 - 目标       : smtp.wo.cn:465
 - provider   : wo
 - 账号       : 1***@wo.cn
-- 凭据来源   : %USERPROFILE%\.xremail\accounts.txt
+- 凭据来源   : %USERPROFILE%\.smail\accounts.txt
 - TLS 模式   : direct（隐式 TLS）
 - 信任来源   : 系统根（rustls-native-certs）
-- 客户端     : xremail-protocol-smtp（rustls，强制校验系统根）
+- 客户端     : smail-protocol-smtp（rustls，强制校验系统根）
 - TLS 版本   : 默认 1.3+1.2（服务器拒绝 ClientHello 时改用 1.2 重试，报告会写明）
 
 ## 结果
@@ -812,7 +812,7 @@ TLS 1.3 被服务器拒绝时，用同一条链路重试 TLS 1.2，
 | 163 | ❌ **实测无** | ❌ **实测无** | ❌ **实测无** | ✅ 实测有 | **只能用轮询**；无 CONDSTORE → 走「快照+意图重放」；无 MOVE → COPY+\Deleted+EXPUNGE；**无 UIDNEXT** → 游标靠 UID SEARCH/FETCH 取最大 UID；**必须先发 `ID`** |
 | 126 | ⚠️ 待实测 | ⚠️ 待实测 | ⚠️ 待实测 | ⚠️ 待实测 | |
 | QQ | ✅ **实测有** | ❌ **实测无** | ❌ **实测无** | ✅ 实测有 | **三家里唯一支持 IDLE 的**；无 CONDSTORE → 走「快照+意图重放」；**有 MOVE** → 可一步移动；**不发 RFC 6154 角色属性** → 文件夹角色靠名字认；**不需要先发 `ID`** |
-| 沃邮箱 | ❌ **实测无** | ❌ **实测无** | ❌ **实测无** | ✅ 实测有 | **Coremail 体系（与 163 同源，不是 Coxremail）**；无 MOVE → COPY + \Deleted + EXPUNGE；**不需要先发 `ID`**；无 NAMESPACE（发了回 `BAD`） |
+| 沃邮箱 | ❌ **实测无** | ❌ **实测无** | ❌ **实测无** | ✅ 实测有 | **Coremail 体系（与 163 同源，不是 Cosmail）**；无 MOVE → COPY + \Deleted + EXPUNGE；**不需要先发 `ID`**；无 NAMESPACE（发了回 `BAD`） |
 | Gmail | ✅ 预期支持 | ⚠️ 待实测 | ⚠️ 待实测 | ⚠️ 待实测 | |
 | Exchange | ✅ 预期支持 | ⚠️ 待实测 | ⚠️ 待实测 | ⚠️ 待实测 | |
 
@@ -844,10 +844,10 @@ TLS 1.3 被服务器拒绝时，用同一条链路重试 TLS 1.2，
 3. **传输编码**：quoted-printable / 8bit / 7bit 都要处理。
 4. 主题**全部**用 RFC 2047 编码字，charset 与正文可能不同。
 
-**实测验证**：用 `xremail-message` 解析三家共 30 封真实邮件，
+**实测验证**：用 `smail-message` 解析三家共 30 封真实邮件，
 **解码出错 0 封**（没有出现 U+FFFD 替换字符）。
 
-**解码顺序（`xremail-message` 必须严格遵守）**
+**解码顺序（`smail-message` 必须严格遵守）**
 
 1. 有 charset → 严格按 charset 解码；`gb2312`/`gbk` 一律升级为 **GB18030**（超集，覆盖生僻字）。
 2. 无 charset → 尝试 **UTF-8 严格解码** → 失败则 **GB18030 严格解码** → 再失败用 latin1 兜底（不报错，但要标记）。

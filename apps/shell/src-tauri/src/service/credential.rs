@@ -2,7 +2,7 @@
 //!
 //! 授权码存在**平台钥匙串**（Windows 凭据管理器 / macOS Keychain /
 //! Android Keystore）里；数据库里只存一条**不透明引用**
-//! （`xremail:account:<account_id>`），**不存凭据本身**。
+//! （`smail:account:<account_id>`），**不存凭据本身**。
 //!
 //! ## 为什么凭据不进数据库
 //!
@@ -13,7 +13,7 @@
 //! ## 平台不支持时**如实报错**
 //!
 //! 没适配钥匙串的平台，`set` 会返回
-//! [`SecretStoreError::Unavailable`](xremail_api::SecretStoreError::Unavailable)。
+//! [`SecretStoreError::Unavailable`](smail_api::SecretStoreError::Unavailable)。
 //! 这里把它**原样透出来**，不降级成「存到内存里」或「存到文件里」——
 //! 那样会让用户以为凭据已经落盘，实际却没有。
 //!
@@ -22,9 +22,9 @@
 //! 授权码全程只以 [`SecretValue`] 的形式在内存里流转；
 //! 它的 `Debug` 只打印长度。错误信息里也永远不会带上它。
 
-use xremail_api::{SecretStoreError, SecretValue};
-use xremail_core::model::Account;
-use xremail_core::{AppError, AppResult};
+use smail_api::{SecretStoreError, SecretValue};
+use smail_core::model::Account;
+use smail_core::{AppError, AppResult};
 
 use crate::secrets;
 use crate::service::AccountService;

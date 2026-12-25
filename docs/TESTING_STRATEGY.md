@@ -76,11 +76,11 @@ Mock 通过不能证明服务商兼容。Playwright 浏览器通过不能证明 
 # 一次性准备：把真消毒器包成 stdin → stdout 的小 CLI（不加 Rust 目标、不加依赖），细节见脚本头注释
 export PATH="$HOME/.cargo/bin:$PATH" CARGO_HOME="$PWD/.devcache/cargo-home" \
        CARGO_TARGET_DIR="$PWD/.devcache/cargo-target" SQLX_OFFLINE=true
-cargo build -p xremail-core
+cargo build -p smail-core
 mkdir -p "$CARGO_TARGET_DIR/htmlcli"
 python3 scripts/webkit_sandbox_probe.py --write-cli-rs > "$CARGO_TARGET_DIR/htmlcli/main.rs"
 rustc --edition 2021 -L "$CARGO_TARGET_DIR/debug/deps" \
-      --extern xremail_core="$CARGO_TARGET_DIR/debug/libxremail_core.rlib" \
+      --extern smail_core="$CARGO_TARGET_DIR/debug/libsmail_core.rlib" \
       "$CARGO_TARGET_DIR/htmlcli/main.rs" -o "$CARGO_TARGET_DIR/htmlcli/sanitize"
 
 # 跑
@@ -159,22 +159,22 @@ A1 10、B0 1、B1 8、C1 6、J1 3、J0 3、S1 9、F1 3、N-file 2、N-data 2、N
 ## 5. 测试用例扩写计划
 
 > 目的：把「该测什么」（§2）变成**可排期、可验收**的用例集。
-> 基线：2026-10-20 为 **4 个用例**（全部在 `xremail-core` 错误分类）。下列目标量级是**计划值**，不是承诺值；未写的用例不计入。
+> 基线：2026-10-20 为 **4 个用例**（全部在 `smail-core` 错误分类）。下列目标量级是**计划值**，不是承诺值；未写的用例不计入。
 
 ### 5.1 扩写顺序（按边际价值从高到低）
 
 | 优先级 | 目标 | 为什么优先 | 依赖 | 阶段 | 状态（2026-10-23） |
 |---|---|---|---|---|---|
-| **T1** | `xremail-store` 迁移与事务 | 迁移错了=数据损坏，且是后续一切的地基 | 无 | P0 | ✅ 完成（两个迁移；新库/幂等/回滚/升级路径） |
+| **T1** | `smail-store` 迁移与事务 | 迁移错了=数据损坏，且是后续一切的地基 | 无 | P0 | ✅ 完成（两个迁移；新库/幂等/回滚/升级路径） |
 | **T2** | 同步引擎纯函数（UID 差分、epoch 切换、bit 意图合并） | 同步是核心价值，这些函数无网络依赖，可直接在 CI 跑 | 无 | P0/P2 | ✅ 完成 |
-| **T3** | `xremail-crypto` 密文封装（KDF 参数、AEAD 往返、篡改检测） | 错了=凭据丢失或静默失效 | 无 | P0 | ✅ 完成 |
-| **T4** | `xremail-api` L2 契约（mock CAS 竞争） | 契约错了=P6 返工 | 无 | P0 | ✅ 完成 |
-| **T5** | MIME / charset 解析（含 GBK/GB18030 样本） | 乱码是国内邮箱最直接的用户投诉 | 合成 `.eml` | P1 | ✅ 完成（`xremail-message`；**30 封真实邮件解码零错误**） |
-| **T6** | HTML 清洗攻击样本集（OWASP XSS + 追踪像素） | 安全门槛，且纯函数、CI 友好 | 无 | P2 | ✅ 完成（2026-10-30，`xremail-core::html`：`javascript:` / `data:` / `on*` / `style` 里的 `url(javascript:)` / 整封邮件的 `html`+`body` 壳；**未开始**：真正完备的 OWASP 样本集） |
-| **T7** | 假 IMAP/SMTP 服务器跑完整同步链路 | 覆盖状态机集成，但要先有 T2 | T2 | P2 | ✅ 完成（IMAP：假服务器 + 拉取 + 回写（标记与移动/删除两条通道）端到端；SMTP：假服务器 + 能力协商 + 提交往返，`xremail-testkit`） |
-| **T8** | 故障注入（断线、超时、乱序响应、丢应答） | 验证「不确定结果不盲重发」等语义 | T7 | P2/P3 | 🟡 **部分**（2026-11-09 核实：与代码一致，维持 🟡）：断线/超时/丢应答已覆盖（→ `uncertain`）；**乱序响应已覆盖**（2026-11-09）：`Fault::InterleaveUntagged` 把一条**别的** untagged 响应插在命令自己的数据与 tagged 完成响应**之间**，11 条端到端用例证明命令层只认自己的 tag（`crates/xremail-protocol-imap/tests/interleaved.rs`）；仍缺的是「真服务商按随机时机插队」的样本 |
+| **T3** | `smail-crypto` 密文封装（KDF 参数、AEAD 往返、篡改检测） | 错了=凭据丢失或静默失效 | 无 | P0 | ✅ 完成 |
+| **T4** | `smail-api` L2 契约（mock CAS 竞争） | 契约错了=P6 返工 | 无 | P0 | ✅ 完成 |
+| **T5** | MIME / charset 解析（含 GBK/GB18030 样本） | 乱码是国内邮箱最直接的用户投诉 | 合成 `.eml` | P1 | ✅ 完成（`smail-message`；**30 封真实邮件解码零错误**） |
+| **T6** | HTML 清洗攻击样本集（OWASP XSS + 追踪像素） | 安全门槛，且纯函数、CI 友好 | 无 | P2 | ✅ 完成（2026-10-30，`smail-core::html`：`javascript:` / `data:` / `on*` / `style` 里的 `url(javascript:)` / 整封邮件的 `html`+`body` 壳；**未开始**：真正完备的 OWASP 样本集） |
+| **T7** | 假 IMAP/SMTP 服务器跑完整同步链路 | 覆盖状态机集成，但要先有 T2 | T2 | P2 | ✅ 完成（IMAP：假服务器 + 拉取 + 回写（标记与移动/删除两条通道）端到端；SMTP：假服务器 + 能力协商 + 提交往返，`smail-testkit`） |
+| **T8** | 故障注入（断线、超时、乱序响应、丢应答） | 验证「不确定结果不盲重发」等语义 | T7 | P2/P3 | 🟡 **部分**（2026-11-09 核实：与代码一致，维持 🟡）：断线/超时/丢应答已覆盖（→ `uncertain`）；**乱序响应已覆盖**（2026-11-09）：`Fault::InterleaveUntagged` 把一条**别的** untagged 响应插在命令自己的数据与 tagged 完成响应**之间**，11 条端到端用例证明命令层只认自己的 tag（`crates/smail-protocol-imap/tests/interleaved.rs`）；仍缺的是「真服务商按随机时机插队」的样本 |
 | **T9** | 前端组件与 E2E | 界面层，先保证后端语义正确再投入 | T5 | P3+ | 🟡 **部分**：前端组件用例 **15 个文件 / 95 个**（Vitest + Testing Library）；**Playwright E2E 已落地**（2026-11-06）：`apps/shell/playwright.config.ts` + `apps/shell/e2e/` 共 **2 个 spec 文件 / 5 条用例**，实测 **5 passed / 0 failed**（本地 12.2s；`CI=true` 模拟 10.8s）。起的是 Vite 开发服务器 + 真实 chromium，**不拉 Tauri 窗口**（CI 上没有 WebView），`window.__TAURI_INTERNALS__` 由 `page.addInitScript` 注入假后端。覆盖：① 文件夹邮件列表按 UID 倒序显示标题与发件人（含 `list_messages` 入参）；② 点开一封看到正文、打开不自动标已读；③ 写信面板没写收件人时前端拦下、不调 `send_message`（含「地址之间有空白」提醒）；④ 改动后 800ms 防抖自动存草稿、草稿箱里出现这一封；⑤ 收件人 + 主题填好后发送显示「已发送」与 `Message-ID`，发完发送按钮停用。已接进 CI 的 `web` job。**未覆盖**：附件与富文本编辑器（组件层在用），以及 `uncertain` 二次确认流 |
-| **T10** | fuzz（MIME / HTML / IMAP 响应解析） | 防御性加固，非功能正确性 | T5/T6 | P2+ | 🟡 **部分**（2026-11-09 核实：四个文件、行数逐个数过，见下；仍缺覆盖率引导 fuzz，故维持 🟡）：**没有引入 `cargo-fuzz`**——它要 nightly + `libfuzzer-sys`，且不进 PR CI；改为**固定种子的随机化属性测试**（stable 即可跑、零新依赖、失败可逐字复现），**四个解析器全都有了**：`crates/xremail-core/tests/sanitizer_properties.rs` **6 条**（HTML 消毒器）、`crates/xremail-message/tests/parser_properties.rs` **7 条**（MIME）、`crates/xremail-protocol-imap/tests/utf7_properties.rs` **6 条**（邮箱名编解码）、**IMAP 响应解析**：`crates/xremail-protocol-imap/tests/imap_parsing_properties.rs` **12 条**（纯函数：`FETCH` 属性一一对应、`BODY[…]` 落到哪个字段、`LIST` 属性→角色、IDLE 推送归类、`COPYUID`/`APPENDUID` 端点与上限、假服务器解析器自洽）+ `crates/xremail-protocol-imap/tests/response_properties.rs` **13 条**（2026-11-09 复核：R47 修复时由 12 涨到 13；真 TLS 端到端：`EXAMINE` 缺 `[UIDVALIDITY]` 是 `None`、`[HIGHESTMODSEQ]`/`[UNSEEN]`/`[UIDNEXT]` 照收、`COPYUID` 按下标 / 长短不一不硬套 / 展开有上限 / **任一侧截断就整份作废**（R47）、没有 `COPYUID` 时源集合退回入参、`NO`/`BAD`/未知状态一律报错、`[MODIFIED]` 单独成类、**没有结局就挂住而不是报成功**）。为此 `xremail-testkit` 新增两个测试专用故障 `Fault::RespondWith` / `Fault::InjectUntagged`。**变异测试**：本轮 **18 个变异 18 个被捕获**（见 §5.1.1）。**它撞出过的真缺陷**：R45（整封转发的多个附件都记成 `TEXT`）；这处**已知残余**原先是钉住的（`truncated_copyuid_currently_looks_like_a_valid_mapping`），**2026-11-09 已修（R47）**，该用例改写成 `truncated_copyuid_is_refused_instead_of_used_as_a_mapping`。**仍缺**：覆盖率引导的探索式 fuzz（`cargo-fuzz` / `libFuzzer` / AFL 仍然没做）；**不在本层可控范围**：`imap-proto` 与 async-imap 自身的解析（第三方 crate）——已实测坐实 async-imap 的 `APPEND` 在完成响应形状认不出时**挂住**，这一点只能靠调用方超时兜住，并在 `response_properties.rs` 里钉住 |
+| **T10** | fuzz（MIME / HTML / IMAP 响应解析） | 防御性加固，非功能正确性 | T5/T6 | P2+ | 🟡 **部分**（2026-11-09 核实：四个文件、行数逐个数过，见下；仍缺覆盖率引导 fuzz，故维持 🟡）：**没有引入 `cargo-fuzz`**——它要 nightly + `libfuzzer-sys`，且不进 PR CI；改为**固定种子的随机化属性测试**（stable 即可跑、零新依赖、失败可逐字复现），**四个解析器全都有了**：`crates/smail-core/tests/sanitizer_properties.rs` **6 条**（HTML 消毒器）、`crates/smail-message/tests/parser_properties.rs` **7 条**（MIME）、`crates/smail-protocol-imap/tests/utf7_properties.rs` **6 条**（邮箱名编解码）、**IMAP 响应解析**：`crates/smail-protocol-imap/tests/imap_parsing_properties.rs` **12 条**（纯函数：`FETCH` 属性一一对应、`BODY[…]` 落到哪个字段、`LIST` 属性→角色、IDLE 推送归类、`COPYUID`/`APPENDUID` 端点与上限、假服务器解析器自洽）+ `crates/smail-protocol-imap/tests/response_properties.rs` **13 条**（2026-11-09 复核：R47 修复时由 12 涨到 13；真 TLS 端到端：`EXAMINE` 缺 `[UIDVALIDITY]` 是 `None`、`[HIGHESTMODSEQ]`/`[UNSEEN]`/`[UIDNEXT]` 照收、`COPYUID` 按下标 / 长短不一不硬套 / 展开有上限 / **任一侧截断就整份作废**（R47）、没有 `COPYUID` 时源集合退回入参、`NO`/`BAD`/未知状态一律报错、`[MODIFIED]` 单独成类、**没有结局就挂住而不是报成功**）。为此 `smail-testkit` 新增两个测试专用故障 `Fault::RespondWith` / `Fault::InjectUntagged`。**变异测试**：本轮 **18 个变异 18 个被捕获**（见 §5.1.1）。**它撞出过的真缺陷**：R45（整封转发的多个附件都记成 `TEXT`）；这处**已知残余**原先是钉住的（`truncated_copyuid_currently_looks_like_a_valid_mapping`），**2026-11-09 已修（R47）**，该用例改写成 `truncated_copyuid_is_refused_instead_of_used_as_a_mapping`。**仍缺**：覆盖率引导的探索式 fuzz（`cargo-fuzz` / `libFuzzer` / AFL 仍然没做）；**不在本层可控范围**：`imap-proto` 与 async-imap 自身的解析（第三方 crate）——已实测坐实 async-imap 的 `APPEND` 在完成响应形状认不出时**挂住**，这一点只能靠调用方超时兜住，并在 `response_properties.rs` 里钉住 |
 
 **Rust 用例总数：4 → 1147**（2026-10-30 达 687；2026-11-03 随调度器 700、
 移动/删除写路径 747、崩溃恢复 778、IDLE 客户端侧与调度器接线 790、
@@ -269,7 +269,7 @@ CI 已在 `Test` 步骤后输出该计数（见 `.github/workflows/ci.yml`）。
 
 > 一律以 `cargo test --workspace` 在本机的实测输出为准。
 近期新增用例的分布（2026-10-30 那轮共 103 条）：发信服务层 8、存储层 `send_queue` 18、
-协议层 SMTP 提交 12、MIME 构建（`xremail-message::compose`）、假服务器故障注入与端到端同步、IPC 线格式。
+协议层 SMTP 提交 12、MIME 构建（`smail-message::compose`）、假服务器故障注入与端到端同步、IPC 线格式。
 之后的增量见 §5.1 的节点列表（调度器 13、移动/删除写路径 24、崩溃恢复 11、IDLE、对账与租约等）。
 
 ### 5.4 明确不做的
@@ -306,7 +306,7 @@ python scripts/test_changed.py --dry-run  # 只看计划
 python scripts/test_changed.py --all      # 发版 / 推 PR 前跑全量
 ```
 
-判据是**反向依赖**，不是目录名：改了 `xremail-store`，所有 `use xremail_store`
+判据是**反向依赖**，不是目录名：改了 `smail-store`，所有 `use smail_store`
 的包都跟着重测（它们吃它的 API）；只改叶子包就没人陪跑。细节：
 
 - 改动落在根 `Cargo.toml` / `Cargo.lock` → **自动退化成全量**（依赖换版本，影响面是整个 workspace）
@@ -369,16 +369,16 @@ R49 就是这样被量出来的：20 次样本、5% 失败率；串行化之后�
 
 T10 的「覆盖率引导 fuzz」没做（要 nightly + `libfuzzer-sys`，且不进 PR CI）。
 替代方案是**固定种子的属性测试**。它们的成本几乎只在启动上——
-`xremail-core` 的消毒器那组 6 条用例，**原先固定 1000–2000 轮、整组只要 0.07 秒**。
+`smail-core` 的消毒器那组 6 条用例，**原先固定 1000–2000 轮、整组只要 0.07 秒**。
 
 于是轮数做成可配置的，默认提到 **20 000 轮**（整组约 0.7 秒，仍远快于编译时间）：
 
 ```bash
 # 日常 / CI：默认 20 000
-cargo test -p xremail-core --test sanitizer_properties
+cargo test -p smail-core --test sanitizer_properties
 
 # 改了被测代码之后，专项扫一遍（200 万轮 × 6 条 ≈ 1200 万次输入，约 14 秒）
-XREMAIL_PROPERTY_ROUNDS=2000000 cargo test -p xremail-core \
+SMAIL_PROPERTY_ROUNDS=2000000 cargo test -p smail-core \
     --test sanitizer_properties --release
 ```
 
@@ -419,9 +419,9 @@ python3 scripts/find_unused_pub_fns.py
 
 | 函数 | 位置 | 原来的注释说 |
 |---|---|---|
-| `delete_messages_in_folder` | `xremail-store/src/dao/message.rs` | 「用于 epoch 切换」——**错**，epoch 切换走的是 `commit_folder_sync` 里**事务内**的按世代删除；这个是**全删**，语义不同且更危险 |
-| `read_addresses` | `xremail-store/src/dao/sync.rs` | 「测试辅助」——**测试里也没用** |
-| `imap_config_for` | `xremail-sync/src/sync.rs` | （无）——生产路径是先经连接器的，不经过它 |
+| `delete_messages_in_folder` | `smail-store/src/dao/message.rs` | 「用于 epoch 切换」——**错**，epoch 切换走的是 `commit_folder_sync` 里**事务内**的按世代删除；这个是**全删**，语义不同且更危险 |
+| `read_addresses` | `smail-store/src/dao/sync.rs` | 「测试辅助」——**测试里也没用** |
+| `imap_config_for` | `smail-sync/src/sync.rs` | （无）——生产路径是先经连接器的，不经过它 |
 
 其余 20 个是误报（Tauri 宏注册的 command、re-export 的公开 API、只在错误字符串里出现的名字）。
 
@@ -432,7 +432,7 @@ python3 scripts/find_unused_pub_fns.py
 ### 6.1 真实邮箱验收：现在能做什么、还差什么
 
 `apps/shell/src-tauri/tests/real_mail_roundtrip.rs` 会**真的发一封邮件**出去，
-用两道开关把它挡在普通 CI 之外（`#[ignore]` + `XREMAIL_REAL_ACCOUNTS=1`）。
+用两道开关把它挡在普通 CI 之外（`#[ignore]` + `SMAIL_REAL_ACCOUNTS=1`）。
 这是对的——但它带来一个副作用：**没有任何东西能在"真的跑之前"发现环境已经坏了**。
 
 **已经做了的**（2026-11-10）：`scripts/precheck_real_mail.py`——**不需要真凭据也能跑**的预检：
@@ -458,7 +458,7 @@ QQ 的数字用户名会不会被正确补成 `@qq.com`、两个账户是不是�
 |---|---|
 | 两个专用测试账户 | 不碰任何真实个人邮箱；授权码只放 GitHub 的 **Encrypted secrets**，永不进仓库 |
 | 触发方式 | **`workflow_dispatch` 手动触发**（不是 `push` / `pull_request`）——「不在普通 PR CI 中使用真实凭据」这条政策不变 |
-| 注入方式 | 在 job 里把 secrets 写成 `$HOME/.xremail/accounts.txt`（权限 `600`），跑完在 `always()` 里删掉 |
+| 注入方式 | 在 job 里把 secrets 写成 `$HOME/.smail/accounts.txt`（权限 `600`），跑完在 `always()` 里删掉 |
 | 频率 | 手动，或一条独立的 `schedule`（例如每周一次）。**不要**放进主 CI 矩阵 |
 | 失败怎么处理 | 发信是**有副作用**的动作：一次网络抖动不该把整个仓库标红。建议**只在自己的 workflow 里红**，不进主分支保护 |
 | 验收门槛 | 断言「对方真的收到」与「发件方「已发送」里正好一份」，与现有用例一致 |

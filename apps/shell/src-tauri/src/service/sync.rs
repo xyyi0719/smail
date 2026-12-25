@@ -5,7 +5,7 @@
 //! ## 凭据从哪来
 //!
 //! 授权码由前端在同步时传入，存在 [`crate::state::AppState`] 的
-//! **内存**里（[`xremail_api::SecretValue`]，丢弃时清零、Debug 不打印内容）；
+//! **内存**里（[`smail_api::SecretValue`]，丢弃时清零、Debug 不打印内容）；
 //! 也可能保存在**平台钥匙串**里，库里只留一条不透明引用
 //! （见 [`crate::service::credential`]）。
 //!
@@ -16,14 +16,14 @@
 //! 服务器地址、端口、用户名都取自库里那条账户记录，
 //! **不按品牌推定**（163/QQ/沃 的参数虽已实测，但用户可以改）。
 
-use sqlx::SqlitePool;
-use xremail_api::SecretValue;
-use xremail_core::model::{Account, Folder};
-use xremail_core::{AppError, AppResult};
-use xremail_protocol_imap::{ImapConfig, Session, TlsTrust, connect_and_login_with};
-use xremail_sync::{
+use smail_api::SecretValue;
+use smail_core::model::{Account, Folder};
+use smail_core::{AppError, AppResult};
+use smail_protocol_imap::{ImapConfig, Session, TlsTrust, connect_and_login_with};
+use smail_sync::{
     FlagPushReport, SyncSummary, TransferPushReport, push_flags, push_transfers, sync_account,
 };
+use sqlx::SqlitePool;
 
 /// 同步服务。
 #[derive(Debug, Clone)]
@@ -64,7 +64,7 @@ impl SyncService {
         let (session, _caps, _tls) =
             connect_and_login_with(&config, &TlsTrust::SystemRoots, &account.username, password)
                 .await
-                .map_err(xremail_sync::map_protocol_error)?;
+                .map_err(smail_sync::map_protocol_error)?;
 
         Ok(session)
     }
@@ -85,7 +85,7 @@ impl SyncService {
 
     /// 把某个文件夹里排队的标记意图回写到服务器，并**回读确认**。
     ///
-    /// 失败语义由 [`xremail_sync::push_flags`] 自己分类：
+    /// 失败语义由 [`smail_sync::push_flags`] 自己分类：
     /// 服务器明确拒绝 → `retryable`；条件写被拒 → 重算（有界）；
     /// 连接断了 / 超时 → `uncertain`（**不知道**服务器执行了没，不能盲目重试）。
     pub async fn push_flags(

@@ -112,10 +112,10 @@ def fetch_advisory_db() -> Path:
         subprocess.run(
             ["git", *args], cwd=ADVISORY_DIR, check=False,
             capture_output=True, text=True,
-            env={**os.environ, "GIT_AUTHOR_NAME": "xremail",
-                 "GIT_AUTHOR_EMAIL": "xremail@local",
-                 "GIT_COMMITTER_NAME": "xremail",
-                 "GIT_COMMITTER_EMAIL": "xremail@local"},
+            env={**os.environ, "GIT_AUTHOR_NAME": "smail",
+                 "GIT_AUTHOR_EMAIL": "smail@local",
+                 "GIT_COMMITTER_NAME": "smail",
+                 "GIT_COMMITTER_EMAIL": "smail@local"},
         )
 
     run_git("init", "-q", ".")

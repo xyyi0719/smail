@@ -47,10 +47,10 @@
 
 use std::time::Duration;
 
-use xremail_api::SecretValue;
-use xremail_core::model::Account;
-use xremail_core::{AppError, AppResult};
-use xremail_protocol_imap::{
+use smail_api::SecretValue;
+use smail_core::model::Account;
+use smail_core::{AppError, AppResult};
+use smail_protocol_imap::{
     AppendOptions, DEFAULT_COMMAND_TIMEOUT, ImapConfig, Session, TlsTrust, append_message,
     connect_and_login_with, examine_checked_with_timeout, list_folders, run_checked_with_timeout,
 };
@@ -162,7 +162,7 @@ impl SentCopyService {
         let (mut session, _caps, _tls) =
             connect_and_login_with(&config, &self.trust, &account.username, password)
                 .await
-                .map_err(xremail_sync::map_protocol_error)?;
+                .map_err(smail_sync::map_protocol_error)?;
 
         let folders = list_folders(&mut session)
             .await

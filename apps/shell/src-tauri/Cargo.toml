@@ -1,6 +1,6 @@
 [package]
-name = "xremail-shell"
-description = "Xremail application shell (Tauri): desktop + mobile front end host."
+name = "smail-shell"
+description = "Smail application shell (Tauri): desktop + mobile front end host."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,7 +11,7 @@ repository.workspace = true
 [lib]
 # The `_lib` suffix keeps the lib name unique and avoids clashing with the
 # binary name on Windows (cargo#8519).
-name = "xremail_shell_lib"
+name = "smail_shell_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -33,18 +33,18 @@ tauri-plugin-single-instance = "2"
 # 免得几十 MB 的文件在前端读成字节数组再进 IPC（参数体会被撑爆）。
 tauri-plugin-dialog = "2"
 
-xremail-core = { workspace = true }
-xremail-store = { workspace = true }
-xremail-api = { workspace = true }
-xremail-vault = { workspace = true }
+smail-core = { workspace = true }
+smail-store = { workspace = true }
+smail-api = { workspace = true }
+smail-vault = { workspace = true }
 # 同步引擎与 IMAP 协议层。
-xremail-sync = { workspace = true }
-xremail-protocol-imap = { workspace = true }
+smail-sync = { workspace = true }
+smail-protocol-imap = { workspace = true }
 # SMTP 协议层（真发信）与 MIME 构建（发信用的字节）。
-xremail-protocol-smtp = { workspace = true }
-xremail-message = { workspace = true }
+smail-protocol-smtp = { workspace = true }
+smail-message = { workspace = true }
 # DKIM 签名（发信前给冻结字节盖章）。
-xremail-dkim = { workspace = true }
+smail-dkim = { workspace = true }
 # 私钥在内存里用完即抹。
 zeroize = { workspace = true }
 sqlx = { workspace = true }
@@ -54,7 +54,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-# 实现 xremail_api::SecretStore 需要 async_trait 宏（契约用它定义）。
+# 实现 smail_api::SecretStore 需要 async_trait 宏（契约用它定义）。
 async-trait = "0.1"
 
 [target.'cfg(windows)'.dependencies]
@@ -76,8 +76,8 @@ tempfile = "3"
 base64 = { workspace = true }
 tokio = { workspace = true }
 # 假 SMTP 服务器：发信链路必须在 CI 里能跑，不能依赖真实邮箱。
-xremail-testkit = { workspace = true }
-xremail-protocol-smtp = { workspace = true }
+smail-testkit = { workspace = true }
+smail-protocol-smtp = { workspace = true }
 # tauri 的 test 特性：提供 mock_builder / get_ipc_response，
 # 用来测 Command 层的 IPC 序列化（见 tests/command_ipc.rs）。
 tauri = { version = "2", features = ["test", "tray-icon"] }

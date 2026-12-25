@@ -1,4 +1,4 @@
-# Xremail UI 设计与实现规范（v3）
+# Smail UI 设计与实现规范（v3）
 
 > **状态**：现行 UI 设计与前端实施基线（2026-12-23 全面重写，取代旧版初稿与 F 版附录）  
 > **配套需求**：[产品需求文档（PRD）](PRD.md) · [架构设计](ARCHITECTURE.md) · [安全规范](SECURITY.md) · [测试策略](TESTING_STRATEGY.md)  

@@ -99,7 +99,7 @@ export interface BackendOptions {
   /**
    * `attachment_limits` 命令下发的上限。
    *
-   * 默认 `DEFAULT_ATTACHMENT_LIMITS`（与 `xremail-core` 的常量同值）。
+   * 默认 `DEFAULT_ATTACHMENT_LIMITS`（与 `smail-core` 的常量同值）。
    * 用例传一组**明显不同**的数字，就能证明界面阈值来自后端而不是写死。
    */
   attachmentLimits?: AttachmentLimits;
@@ -173,7 +173,7 @@ export interface SentEntry {
 /**
  * 假后端默认下发的附件上限。
  *
- * 真后端是从 `xremail-core::attachment` 的三个常量转发的；
+ * 真后端是从 `smail-core::attachment` 的三个常量转发的；
  * 假后端照抄一组**同样**的数字（10 MiB / 5 个 / 18 MiB）。
  *
  * 注意：UI 的校验**不读这里的常量**，它读 `attachment_limits` 命令的返回值。
@@ -278,7 +278,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
   const handlers: Record<string, (args: InvokeArgs) => unknown> = {
     list_accounts: () => backend.accounts.map((account) => ({ ...account })),
     app_info: () => ({
-      name: "Xremail",
+      name: "Smail",
       version: "0.1.0",
       platform: "test",
       dataDir: null,
@@ -429,7 +429,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
     open_message: () => backend.messageBody,
 
     // ---------------- 附件上限 ----------------
-    // 真后端从 `xremail-core::attachment` 的常量转发；这里返回假后端自己那一组。
+    // 真后端从 `smail-core::attachment` 的常量转发；这里返回假后端自己那一组。
     attachment_limits: () => ({ ...backend.attachmentLimits }),
 
     // ---------------- 附件（读信侧） ----------------
@@ -456,7 +456,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
       const download: AttachmentDownload = {
         attachmentId: attachment.id,
         // 路径形状与真后端一致（内容寻址的文件名只是占位）。
-        path: `C:/tmp/xremail/attachments/${messageId}/${attachmentId}.bin`,
+        path: `C:/tmp/smail/attachments/${messageId}/${attachmentId}.bin`,
         name: attachment.filename,
         size: attachment.size,
         sha256: "0".repeat(64),

@@ -15,17 +15,17 @@
 //! 但这**不代表**服务器已经接受——叠加只是显示层的事。
 
 use serde::{Deserialize, Deserializer, Serialize};
-use sqlx::SqlitePool;
-use xremail_core::AppResult;
-use xremail_core::model::{
+use smail_core::AppResult;
+use smail_core::model::{
     FlagIntentPayload, Folder, MailOperation, Message, MessageBody, MessageFlags, OperationKind,
     OperationState,
 };
-use xremail_store::dao::folder as folder_dao;
-use xremail_store::dao::message as message_dao;
-use xremail_store::dao::operation as operation_dao;
-use xremail_store::dao::search as search_dao;
-use xremail_sync::intent::{FlagIntent, apply_intents};
+use smail_store::dao::folder as folder_dao;
+use smail_store::dao::message as message_dao;
+use smail_store::dao::operation as operation_dao;
+use smail_store::dao::search as search_dao;
+use smail_sync::intent::{FlagIntent, apply_intents};
+use sqlx::SqlitePool;
 
 use super::{current_time_ms, new_operation_id};
 
@@ -75,7 +75,7 @@ pub struct FolderDto {
 impl FolderDto {
     /// 把领域模型变成 DTO：显示名解码，`local_name` 优先。
     pub fn from_domain(folder: &Folder) -> Self {
-        let decoded = xremail_protocol_imap::decode_utf7(&folder.remote_name)
+        let decoded = smail_protocol_imap::decode_utf7(&folder.remote_name)
             .unwrap_or_else(|_| folder.remote_name.clone());
         Self {
             id: folder.id.clone(),
@@ -121,7 +121,7 @@ impl MessageFlag {
         match raw.trim().to_ascii_lowercase().as_str() {
             "seen" => Ok(MessageFlag::Seen),
             "flagged" => Ok(MessageFlag::Flagged),
-            other => Err(xremail_core::AppError::Invalid(format!(
+            other => Err(smail_core::AppError::Invalid(format!(
                 "不支持的标记 {other:?}：只支持 \"seen\"（已读）和 \"flagged\"（星标）"
             ))),
         }
@@ -149,7 +149,7 @@ impl<'de> Deserialize<'de> for MessageFlag {
 /// **只有消毒过的 HTML**。
 ///
 /// 原始 HTML（`html_raw`）留在数据库里，**不出后端**：
-/// 前端拿到的是 `html_safe`——它过了 [`xremail_core::html::sanitize_html`]，
+/// 前端拿到的是 `html_safe`——它过了 [`smail_core::html::sanitize_html`]，
 /// 标签与属性都在白名单里，脚本、事件处理器、远程图片、样式都没了。
 ///
 /// ## 为什么不让前端自己消毒
@@ -179,9 +179,9 @@ impl MessageBodyView {
     /// 从领域对象构造，并把 `cid:` 内联图片换成 `data:`。
     ///
     /// `images` 是**已经读进内存**的内联图片（见
-    /// [`xremail_core::inline_image`]）。处理顺序是刻意的：
+    /// [`smail_core::inline_image`]）。处理顺序是刻意的：
     /// 1. 先把能对上的 `<img src="cid:…">` 换成 `data:`，并用
-    ///    [`xremail_core::inline_image::SAFE_IMAGE_OPEN`] 之类的一次性控制字符
+    ///    [`smail_core::inline_image::SAFE_IMAGE_OPEN`] 之类的一次性控制字符
     ///    把这段**圈起来**；
     /// 2. 圈外的一切照旧过消毒器（远程图片、脚本、样式都照删）；
     /// 3. 圈内的片段是**我们自己拼的**（只有 `src="data:image/…"` 与转义过的 `alt`），
@@ -191,7 +191,7 @@ impl MessageBodyView {
     /// 圈内只可能是本函数自己写出去的字节。
     pub fn from_domain_with_images(
         body: MessageBody,
-        images: &[xremail_core::inline_image::InlineImage],
+        images: &[smail_core::inline_image::InlineImage],
     ) -> Self {
         let html_safe = body
             .html_raw
@@ -209,15 +209,15 @@ impl MessageBodyView {
 
 /// 消毒 HTML，但保留**本机已下载**的内联图片。
 ///
-/// 没有内联图片时与 [`xremail_core::html::sanitize_html`] 完全等价。
+/// 没有内联图片时与 [`smail_core::html::sanitize_html`] 完全等价。
 pub fn sanitize_with_inline_images(
     html: &str,
-    images: &[xremail_core::inline_image::InlineImage],
+    images: &[smail_core::inline_image::InlineImage],
 ) -> String {
-    use xremail_core::inline_image::{SAFE_IMAGE_CLOSE, SAFE_IMAGE_OPEN, rewrite_inline_images};
+    use smail_core::inline_image::{SAFE_IMAGE_CLOSE, SAFE_IMAGE_OPEN, rewrite_inline_images};
 
     if images.is_empty() {
-        return xremail_core::html::sanitize_html(html);
+        return smail_core::html::sanitize_html(html);
     }
 
     let rewritten = rewrite_inline_images(html, images);
@@ -225,7 +225,7 @@ pub fn sanitize_with_inline_images(
     let mut rest = rewritten.html.as_str();
 
     while let Some(start) = rest.find(SAFE_IMAGE_OPEN) {
-        out.push_str(&xremail_core::html::sanitize_html(&rest[..start]));
+        out.push_str(&smail_core::html::sanitize_html(&rest[..start]));
         let after_open = &rest[start + SAFE_IMAGE_OPEN.len()..];
         let Some(end) = after_open.find(SAFE_IMAGE_CLOSE) else {
             // 理论上不会发生（改写与扫描是同一个函数），兜底：剩下的全交给消毒器。
@@ -235,7 +235,7 @@ pub fn sanitize_with_inline_images(
         out.push_str(&after_open[..end]);
         rest = &after_open[end + SAFE_IMAGE_CLOSE.len()..];
     }
-    out.push_str(&xremail_core::html::sanitize_html(rest));
+    out.push_str(&smail_core::html::sanitize_html(rest));
 
     out
 }
@@ -255,8 +255,8 @@ impl MessageService {
     pub async fn list_attachments(
         &self,
         message_id: &str,
-    ) -> AppResult<Vec<xremail_core::model::Attachment>> {
-        xremail_store::dao::attachment::list_attachments(&self.pool, message_id).await
+    ) -> AppResult<Vec<smail_core::model::Attachment>> {
+        smail_store::dao::attachment::list_attachments(&self.pool, message_id).await
     }
 
     /// 列出某账户的全部文件夹（**显示名已解码**）。
@@ -399,10 +399,10 @@ impl MessageService {
     /// 整组替换 `FLAGS` 会把别的位（服务器刚打的 `\Recent` 之类）也抹掉。
     ///
     /// 失败行为：
-    /// * 文件夹不存在 → [`xremail_core::AppError::NotFound`]；
-    /// * 文件夹**没同步过**（没有 epoch）→ [`xremail_core::AppError::Invalid`]，
+    /// * 文件夹不存在 → [`smail_core::AppError::NotFound`]；
+    /// * 文件夹**没同步过**（没有 epoch）→ [`smail_core::AppError::Invalid`]，
     ///   因为不知道该把意图绑到哪个 epoch 上；
-    /// * 本地没有这封邮件 → [`xremail_core::AppError::NotFound`]。
+    /// * 本地没有这封邮件 → [`smail_core::AppError::NotFound`]。
     pub async fn set_flag_intent(
         &self,
         account_id: &str,
@@ -414,13 +414,11 @@ impl MessageService {
         let folder = self
             .get_folder(account_id, folder_id)
             .await?
-            .ok_or_else(|| {
-                xremail_core::AppError::NotFound(format!("文件夹 {folder_id} 不存在"))
-            })?;
+            .ok_or_else(|| smail_core::AppError::NotFound(format!("文件夹 {folder_id} 不存在")))?;
 
         // epoch 必须已知：UID 只在 (文件夹, epoch) 内有意义。
         let epoch = folder.uidvalidity.ok_or_else(|| {
-            xremail_core::AppError::Invalid(
+            smail_core::AppError::Invalid(
                 "该文件夹还没同步过，不知道 epoch，无法安全地标记邮件".into(),
             )
         })?;
@@ -430,7 +428,7 @@ impl MessageService {
             .into_iter()
             .find(|message| message.uid == uid)
             .ok_or_else(|| {
-                xremail_core::AppError::NotFound(format!(
+                smail_core::AppError::NotFound(format!(
                     "本地没有 UID {uid} 这封邮件，可能还没同步下来"
                 ))
             })?;
@@ -438,7 +436,7 @@ impl MessageService {
         // 邮件行与文件夹的 epoch 不一致 → 这行是旧 epoch 的残留，
         // 拿它当目标就是把意图套到另一封信上。
         if message.uidvalidity != epoch {
-            return Err(xremail_core::AppError::Invalid(format!(
+            return Err(smail_core::AppError::Invalid(format!(
                 "这封邮件的 epoch（{}）与文件夹当前 epoch（{epoch}）不一致，请先重新同步一次",
                 message.uidvalidity
             )));
@@ -490,11 +488,11 @@ impl MessageService {
             .filter(|candidate| {
                 candidate.uid == uid
                     && candidate.uidvalidity == epoch
-                    && candidate.kind == xremail_core::model::OperationKind::Flags
+                    && candidate.kind == smail_core::model::OperationKind::Flags
                     && (candidate.intent.add.contains(bit) || candidate.intent.remove.contains(bit))
             })
             .max_by_key(|candidate| candidate.seq)
-            .ok_or_else(|| xremail_core::AppError::Storage("操作已落库，但读不回来".into()))?;
+            .ok_or_else(|| smail_core::AppError::Storage("操作已落库，但读不回来".into()))?;
         Ok(stored)
     }
 
@@ -502,7 +500,7 @@ impl MessageService {
     ///
     /// 为什么不在命令里直接发 `MOVE`：用户可能离线、可能刚断网，
     /// 队列的意义就是「意图先被记住」。排空队列的地方在
-    /// [`xremail_sync::sync_account`]（每轮拉取之后）——同步器在后台跑，
+    /// [`smail_sync::sync_account`]（每轮拉取之后）——同步器在后台跑，
     /// 不需要界面一直开着。
     pub async fn move_intent(
         &self,
@@ -518,13 +516,13 @@ impl MessageService {
             .get_folder(account_id, destination_folder_id)
             .await?
             .ok_or_else(|| {
-                xremail_core::AppError::NotFound(format!(
+                smail_core::AppError::NotFound(format!(
                     "目标文件夹 {destination_folder_id} 在这个账户里不存在"
                 ))
             })?;
 
         if destination.id == folder_id {
-            return Err(xremail_core::AppError::Invalid(
+            return Err(smail_core::AppError::Invalid(
                 "目标文件夹就是源文件夹，没必要移动".into(),
             ));
         }
@@ -543,7 +541,7 @@ impl MessageService {
     ///
     /// 目标文件夹这里不写：有垃圾箱就往里摄、没有就就地标删，
     /// 由同步层按服务器能力与本地文件夹名判断
-    /// （见 `xremail_sync::push_transfers`）。
+    /// （见 `smail_sync::push_transfers`）。
     pub async fn delete_intent(
         &self,
         account_id: &str,
@@ -574,12 +572,10 @@ impl MessageService {
         let folder = self
             .get_folder(account_id, folder_id)
             .await?
-            .ok_or_else(|| {
-                xremail_core::AppError::NotFound(format!("文件夹 {folder_id} 不存在"))
-            })?;
+            .ok_or_else(|| smail_core::AppError::NotFound(format!("文件夹 {folder_id} 不存在")))?;
 
         let epoch = folder.uidvalidity.ok_or_else(|| {
-            xremail_core::AppError::Invalid(
+            smail_core::AppError::Invalid(
                 "该文件夹还没同步过，不知道 epoch，无法安全地移动或删除邮件".into(),
             )
         })?;
@@ -594,7 +590,7 @@ impl MessageService {
         let mut enqueued = Vec::with_capacity(uids.len());
         for &uid in uids {
             if !known.contains(&uid) {
-                return Err(xremail_core::AppError::NotFound(format!(
+                return Err(smail_core::AppError::NotFound(format!(
                     "本地没有 UID {uid} 这封邮件（可能还没同步下来，或 epoch 已变），请重新同步后再试"
                 )));
             }
@@ -634,7 +630,7 @@ impl MessageService {
                 operation_dao::find_pending_transfer(&self.pool, account_id, folder_id, uid, epoch)
                     .await?
                     .ok_or_else(|| {
-                        xremail_core::AppError::Storage(format!(
+                        smail_core::AppError::Storage(format!(
                             "UID {uid} 的操作入队后既查不到新插入的那条、也查不到已有的在途操作"
                         ))
                     })?;

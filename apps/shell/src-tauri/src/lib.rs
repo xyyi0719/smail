@@ -1,13 +1,13 @@
-//! Xremail 应用外壳（Tauri）。
+//! Smail 应用外壳（Tauri）。
 //!
 //! 职责边界（见 [ARCHITECTURE §9](../../../../docs/ARCHITECTURE.md)）：
 //! * Command 只做 **参数校验 → 调用领域服务 → 返回 DTO**，不写业务逻辑。
-//! * 跨线程的工作（IMAP 拉取、发信等）投递给 `xremail-sync` 的 Actor。
+//! * 跨线程的工作（IMAP 拉取、发信等）投递给 `smail-sync` 的 Actor。
 //! * 平台相关能力（托盘 / 通知 / 前台服务）收敛到 `platform` 模块。
 //!
 //! ## 启动顺序
 //!
-//! 1. 解析数据目录（桌面 `%APPDATA%/com.xremail.app`，Android app 内部存储）
+//! 1. 解析数据目录（桌面 `%APPDATA%/com.smail.app`，Android app 内部存储）
 //! 2. 打开 SQLite 连接池并**应用迁移**
 //! 3. 注入 `AppState`，注册 Command
 //!
@@ -37,7 +37,7 @@ use crate::service::{
 use crate::state::{AppState, Credentials, Services};
 
 /// 数据库文件名（位于数据目录下）。
-pub const DB_FILE_NAME: &str = "xremail.db";
+pub const DB_FILE_NAME: &str = "smail.db";
 
 /// 应用入口。桌面与移动共用。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -151,7 +151,7 @@ pub fn run() {
             cmd::vault_import,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Xremail application")
+        .expect("error while building Smail application")
         .run(|app, event| {
             // 退出时把 actor 全停掉。
             //
@@ -207,7 +207,7 @@ fn start_background_sync(app: &tauri::AppHandle) {
 }
 
 /// 真正起 actor 的部分（在 runtime 上下文中执行）。
-fn start_actors_for(state: &AppState, accounts: Vec<xremail_core::model::Account>) {
+fn start_actors_for(state: &AppState, accounts: Vec<smail_core::model::Account>) {
     for account in accounts {
         // 有会话凭据或有钥匙串引用才值得起。
         if state.credential(&account.id).is_none() && account.secret_ref.is_none() {
@@ -241,15 +241,15 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
     // 此时运行时已就绪，迁移是纯 IO，不会回调主线程。
     let pool = tauri::async_runtime::block_on(async {
         let pool =
-            xremail_store::open_pool_path(&db_path, &xremail_store::PoolConfig::default()).await?;
-        xremail_store::migrate(&pool).await?;
+            smail_store::open_pool_path(&db_path, &smail_store::PoolConfig::default()).await?;
+        smail_store::migrate(&pool).await?;
         // 补派生正文：升级之前入库的 HTML-only 邮件没有纯文本，搜不到。
         //
         // 写路径已经会派生（`upsert_message_body`），这里补的是**老数据**。
         //
         // **尽力而为**：这一步失败不应该拦住启动——
         // 补不上只是那几封老邮件搜不到，邮箱照样能用。
-        match xremail_store::dao::message::backfill_derived_text(&pool).await {
+        match smail_store::dao::message::backfill_derived_text(&pool).await {
             Ok(patched) if patched > 0 => {
                 tracing::info!(patched, "已为历史邮件补出纯文本正文");
             }
@@ -258,7 +258,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
                 tracing::warn!(%error, "补派生正文失败（老邮件可能搜不到）");
             }
         }
-        Ok::<_, xremail_core::AppError>(pool)
+        Ok::<_, smail_core::AppError>(pool)
     })?;
 
     // 启动对账：把上一次进程死在 `running` 上的行收成 `uncertain`。
@@ -272,7 +272,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
     // 失败最坏的结果是那几行多停一轮，下一轮同步或下次启动会再收一遍
     // （`reconcile_account` 幂等）。
     tauri::async_runtime::block_on(async {
-        let accounts = match xremail_store::dao::account::list_accounts(&pool).await {
+        let accounts = match smail_store::dao::account::list_accounts(&pool).await {
             Ok(accounts) => accounts,
             Err(error) => {
                 tracing::warn!(%error, "启动对账：读账户失败");
@@ -281,7 +281,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
         };
 
         for account in accounts {
-            match xremail_sync::reconcile_account(
+            match smail_sync::reconcile_account(
                 &pool,
                 &account.id,
                 crate::service::current_time_ms(),
@@ -320,7 +320,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
     //
     // 时钟用系统时间：时间戳要跟库里其它表（`created_at` 等）一致，
     // 不能另起一套「进程启动后的相对时间」。
-    let scheduler = xremail_sync::Scheduler::with_options(
+    let scheduler = smail_sync::Scheduler::with_options(
         pool.clone(),
         Arc::new(AppConnector::new(
             Arc::clone(&credentials),
@@ -328,7 +328,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
             sync.clone(),
         )),
         Arc::new(TauriSink::new(app.clone(), accounts.clone())),
-        xremail_sync::RetryPolicy::default(),
+        smail_sync::RetryPolicy::default(),
         Arc::new(crate::service::current_time_ms),
     );
 
@@ -356,7 +356,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
 
 /// 初始化结构化日志。
 ///
-/// 默认级别 `info`；可用 `RUST_LOG=xremail_shell=debug,xremail_core=debug` 覆盖。
+/// 默认级别 `info`；可用 `RUST_LOG=smail_shell=debug,smail_core=debug` 覆盖。
 fn init_tracing() {
     use tracing_subscriber::EnvFilter;
 

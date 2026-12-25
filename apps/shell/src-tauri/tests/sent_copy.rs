@@ -4,28 +4,28 @@
 //! 用例直接测 [`SentCopyService`]，因为 `Message-ID` 得由用例自己指定
 //! ——走 `ComposeService::send` 的话它是构建时随机生成的，事先造不出来。
 //!
-//! 服务器是 `xremail-testkit` 里的假 IMAP 服务器；
+//! 服务器是 `smail-testkit` 里的假 IMAP 服务器；
 //! 不依赖真实邮箱、凭据、网络或本机绝对路径
 //! （见 [TESTING_STRATEGY §5.2](../../../../docs/TESTING_STRATEGY.md)）。
 
 use std::time::{Duration, Instant};
 
-use xremail_api::{NewAccountRequest, SecretValue};
-use xremail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
-use xremail_protocol_imap::TlsTrust as ImapTlsTrust;
-use xremail_shell_lib::service::account::AccountService;
-use xremail_shell_lib::service::sent_copy::{SentCopyOutcome, SentCopyService};
-use xremail_testkit::{FakeImapServer, Fault, MailboxFixture, MessageFixture, ServerConfig};
+use smail_api::{NewAccountRequest, SecretValue};
+use smail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
+use smail_protocol_imap::TlsTrust as ImapTlsTrust;
+use smail_shell_lib::service::account::AccountService;
+use smail_shell_lib::service::sent_copy::{SentCopyOutcome, SentCopyService};
+use smail_testkit::{FakeImapServer, Fault, MailboxFixture, MessageFixture, ServerConfig};
 
 const USER: &str = "user@163.com";
 const PASSWORD: &str = "imap-auth-code";
 
 /// 在内存库里建一个指向假服务器的账户（两处套件共用）。
 async fn account(imap: &FakeImapServer) -> Account {
-    let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+    let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
         .await
         .expect("打开内存库失败");
-    xremail_store::migrate(&pool).await.expect("应用迁移失败");
+    smail_store::migrate(&pool).await.expect("应用迁移失败");
 
     AccountService::new(pool)
         .create(NewAccountRequest {

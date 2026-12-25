@@ -24,9 +24,9 @@
 //!
 //! 与 Linux/Windows 保持同一套命名，便于排查时一眼对上：
 //!
-//! * **服务名**：[`SERVICE`]（`xremail`），固定值；
+//! * **服务名**：[`SERVICE`]（`smail`），固定值；
 //! * **用户名/别名**：**原样**用传进来的 `secret_ref`（如
-//!   `xremail:account:<uuid>`）。`get` / `set` / `delete` 对同一个 `secret_ref`
+//!   `smail:account:<uuid>`）。`get` / `set` / `delete` 对同一个 `secret_ref`
 //!   必须给出完全一样的别名——差一个字符就是另一个条目。
 //! * **机密内容**：原始字节，原样写入、原样返回。
 //!
@@ -48,11 +48,11 @@
 use async_trait::async_trait;
 use keyring::{Entry, Error as KeyringError};
 
-use xremail_api::SecretStoreError;
-use xremail_api::secret::{SecretStore, SecretValue};
+use smail_api::SecretStoreError;
+use smail_api::secret::{SecretStore, SecretValue};
 
 /// 钥匙串里的服务名（与 Linux/Windows 保持同一个值）。
-const SERVICE: &str = "xremail";
+const SERVICE: &str = "smail";
 
 /// Android Keystore 适配。
 ///
@@ -157,11 +157,11 @@ mod tests {
     fn error_messages_carry_the_ref_for_troubleshooting() {
         let error = map_error(
             &KeyringError::PlatformFailure("boom".into()),
-            "xremail:account:abc",
+            "smail:account:abc",
         );
         let text = format!("{error}");
         assert!(
-            text.contains("xremail:account:abc"),
+            text.contains("smail:account:abc"),
             "错误里应能定位到是哪条条目：{text}"
         );
     }

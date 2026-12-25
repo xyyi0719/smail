@@ -20,7 +20,7 @@
 import io
 import sys
 
-MARK = "xremail-release-signing"
+MARK = "smail-release-signing"
 
 
 def main() -> int:

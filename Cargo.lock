@@ -4182,6 +4182,205 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
+name = "smail-api"
+version = "0.3.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "smail-core",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "smail-core"
+version = "0.3.0"
+dependencies = [
+ "memchr",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "smail-crypto"
+version = "0.3.0"
+dependencies = [
+ "argon2",
+ "chacha20poly1305",
+ "rand 0.9.5",
+ "serde",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
+name = "smail-diagnostics"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+ "smail-core",
+ "smail-message",
+ "smail-protocol-imap",
+ "smail-protocol-smtp",
+ "smail-store",
+ "smail-sync",
+ "smail-testkit",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "smail-dkim"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "ring",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
+name = "smail-message"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "encoding_rs",
+ "smail-core",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "smail-protocol-imap"
+version = "0.3.0"
+dependencies = [
+ "async-imap",
+ "futures-util",
+ "imap-proto",
+ "rustls",
+ "rustls-native-certs",
+ "smail-api",
+ "smail-core",
+ "smail-testkit",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "webpki-roots 0.26.11",
+]
+
+[[package]]
+name = "smail-protocol-smtp"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "rustls",
+ "rustls-native-certs",
+ "smail-testkit",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "webpki-roots 0.26.11",
+ "x509-parser 0.16.0",
+ "zeroize",
+]
+
+[[package]]
+name = "smail-shell"
+version = "0.3.0"
+dependencies = [
+ "android-keyring",
+ "async-trait",
+ "base64 0.22.1",
+ "keyring",
+ "serde",
+ "serde_json",
+ "smail-api",
+ "smail-core",
+ "smail-dkim",
+ "smail-message",
+ "smail-protocol-imap",
+ "smail-protocol-smtp",
+ "smail-store",
+ "smail-sync",
+ "smail-testkit",
+ "smail-vault",
+ "sqlx",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-dialog",
+ "tauri-plugin-notification",
+ "tauri-plugin-opener",
+ "tauri-plugin-single-instance",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "windows",
+ "zeroize",
+]
+
+[[package]]
+name = "smail-store"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "smail-core",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "smail-sync"
+version = "0.3.0"
+dependencies = [
+ "futures-util",
+ "smail-core",
+ "smail-message",
+ "smail-protocol-imap",
+ "smail-store",
+ "smail-testkit",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "smail-testkit"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "rcgen",
+ "rustls",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+]
+
+[[package]]
+name = "smail-vault"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "smail-crypto",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "smallvec"
 version = "1.16.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6310,205 +6509,6 @@ dependencies = [
  "rusticata-macros",
  "thiserror 2.0.21",
  "time",
-]
-
-[[package]]
-name = "xremail-api"
-version = "0.3.0"
-dependencies = [
- "async-trait",
- "serde",
- "thiserror 2.0.21",
- "tokio",
- "uuid",
- "xremail-core",
- "zeroize",
-]
-
-[[package]]
-name = "xremail-core"
-version = "0.3.0"
-dependencies = [
- "memchr",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "xremail-crypto"
-version = "0.3.0"
-dependencies = [
- "argon2",
- "chacha20poly1305",
- "rand 0.9.5",
- "serde",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "xremail-diagnostics"
-version = "0.3.0"
-dependencies = [
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "xremail-core",
- "xremail-message",
- "xremail-protocol-imap",
- "xremail-protocol-smtp",
- "xremail-store",
- "xremail-sync",
- "xremail-testkit",
-]
-
-[[package]]
-name = "xremail-dkim"
-version = "0.3.0"
-dependencies = [
- "base64 0.22.1",
- "ring",
- "thiserror 2.0.21",
- "zeroize",
-]
-
-[[package]]
-name = "xremail-message"
-version = "0.3.0"
-dependencies = [
- "base64 0.22.1",
- "encoding_rs",
- "thiserror 2.0.21",
- "xremail-core",
-]
-
-[[package]]
-name = "xremail-protocol-imap"
-version = "0.3.0"
-dependencies = [
- "async-imap",
- "futures-util",
- "imap-proto",
- "rustls",
- "rustls-native-certs",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tracing",
- "webpki-roots 0.26.11",
- "xremail-api",
- "xremail-core",
- "xremail-testkit",
-]
-
-[[package]]
-name = "xremail-protocol-smtp"
-version = "0.3.0"
-dependencies = [
- "base64 0.22.1",
- "rustls",
- "rustls-native-certs",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tracing",
- "webpki-roots 0.26.11",
- "x509-parser 0.16.0",
- "xremail-testkit",
- "zeroize",
-]
-
-[[package]]
-name = "xremail-shell"
-version = "0.3.0"
-dependencies = [
- "android-keyring",
- "async-trait",
- "base64 0.22.1",
- "keyring",
- "serde",
- "serde_json",
- "sqlx",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-dialog",
- "tauri-plugin-notification",
- "tauri-plugin-opener",
- "tauri-plugin-single-instance",
- "tempfile",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "windows",
- "xremail-api",
- "xremail-core",
- "xremail-dkim",
- "xremail-message",
- "xremail-protocol-imap",
- "xremail-protocol-smtp",
- "xremail-store",
- "xremail-sync",
- "xremail-testkit",
- "xremail-vault",
- "zeroize",
-]
-
-[[package]]
-name = "xremail-store"
-version = "0.3.0"
-dependencies = [
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
- "xremail-core",
-]
-
-[[package]]
-name = "xremail-sync"
-version = "0.3.0"
-dependencies = [
- "futures-util",
- "sqlx",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
- "xremail-core",
- "xremail-message",
- "xremail-protocol-imap",
- "xremail-store",
- "xremail-testkit",
-]
-
-[[package]]
-name = "xremail-testkit"
-version = "0.3.0"
-dependencies = [
- "base64 0.22.1",
- "rcgen",
- "rustls",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
-]
-
-[[package]]
-name = "xremail-vault"
-version = "0.3.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "ureq",
- "xremail-crypto",
 ]
 
 [[package]]

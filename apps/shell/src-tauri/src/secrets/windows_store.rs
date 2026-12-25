@@ -10,7 +10,7 @@
 //! * **类型**：`CRED_TYPE_GENERIC`（通用凭据）。通用凭据是唯一一种
 //!   内容由我们自己定义的类型；域密码、证书那些由系统管理，格式不由我们定。
 //! * **条目名（TargetName）**：**原样**用传进来的 `secret_ref`
-//!   （如 `xremail:account:<uuid>`）。`get` / `set` / `delete`
+//!   （如 `smail:account:<uuid>`）。`get` / `set` / `delete`
 //!   对同一个 `secret_ref` 必须用**完全一样**的条目名——差一个字符就是另一条凭据。
 //!   Windows 对通用凭据的条目名没有格式要求（惯例上以 `\` 结尾，
 //!   但那是"某台机器上的某个用户"那种命名风格，不是硬性约束）。
@@ -20,7 +20,7 @@
 //!   读的时候也不做"字符串强转"——包成 [`SecretValue`] 交给上层判断。
 //! * **持久化**：`CRED_PERSIST_LOCAL_MACHINE`。条目对当前 Windows 用户长期可见，
 //!   注销、重启后仍在（`CRED_PERSIST_SESSION` 会在注销后消失，对"记住授权码"没用）。
-//! * **UserName**：通用凭据要求它非空，填一个占位 `"xremail"`（不含任何机密）。
+//! * **UserName**：通用凭据要求它非空，填一个占位 `"smail"`（不含任何机密）。
 //!
 //! ## 失败语义
 //!
@@ -38,13 +38,13 @@ use windows::Win32::Security::Credentials::{
 };
 use windows::core::{Error as WinError, PCWSTR, PWSTR};
 
-use xremail_api::SecretStoreError;
-use xremail_api::secret::{SecretStore, SecretValue};
+use smail_api::SecretStoreError;
+use smail_api::secret::{SecretStore, SecretValue};
 
 /// 通用凭据的 `UserName` 占位值。
 ///
 /// 通用凭据要求 `UserName` 非空指针；这里只放应用名，不含任何机密。
-const USER_NAME: &str = "xremail";
+const USER_NAME: &str = "smail";
 
 /// Windows 凭据管理器适配。
 ///

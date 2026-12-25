@@ -97,7 +97,7 @@ sqlx 按 `;` 切语句，注释里多一个分号会让后面的语句整体错�
 - **macOS / iOS**（未验证，钥匙串也是桩）
 - **P5**（标签、规则、联系人、稍后处理）**完全没开始**
 - **P6**（L2 端到端加密同步）**已开始**：完成「账户配置 + 授权码」的
-  WebDAV 加密同步（`crates/xremail-vault` + `vault_upload`/`vault_import` 命令 +
+  WebDAV 加密同步（`crates/smail-vault` + `vault_upload`/`vault_import` 命令 +
   设置里的「账户同步」面板）。**未做**：双向合并、冲突解决、非 WebDAV 后端。
 - **rpm 打包**（本机没有 `rpmbuild`）
 
@@ -141,7 +141,7 @@ sqlx 按 `;` 切语句，注释里多一个分号会让后面的语句整体错�
 
 ## 4. 如果你要碰某个模块，先知道这些
 
-### 4.1 改 `xremail-store`（存储层）
+### 4.1 改 `smail-store`（存储层）
 
 - **状态机是核心风险区**。R48（发信队列没租约）、R50（收尾函数不认归属）
   都是从这儿挖出来的
@@ -150,12 +150,12 @@ sqlx 按 `;` 切语句，注释里多一个分号会让后面的语句整体错�
   export SQLX_OFFLINE=false
   DB=.devcache/prep.db; rm -f $DB; touch $DB
   export DATABASE_URL=sqlite://$DB
-  sqlx migrate run --source crates/xremail-store/migrations
+  sqlx migrate run --source crates/smail-store/migrations
   cargo sqlx prepare --workspace -- --all-targets
   ```
   **前提是工作树能编译**，否则 `.sqlx` 会被删光
 
-### 4.2 改 `xremail-sync`（同步层）
+### 4.2 改 `smail-sync`（同步层）
 
 - **`attempts` 自增**这件事极其容易漏：漏一处就是"每轮重发"
   （R26 踩过，R57 又差点踩）
@@ -164,7 +164,7 @@ sqlx 按 `;` 切语句，注释里多一个分号会让后面的语句整体错�
 - panic 边界要包住**两条**路径：`tick` **和** `wait_for_change`
   （R28 修过一处，历史上漏过一次）
 
-### 4.3 改 `xremail-protocol-imap`
+### 4.3 改 `smail-protocol-imap`
 
 - **不要直接用 async-imap 的 `uid_fetch`/`uid_store`**——它们在服务器回
   `NO`/`BAD` 时返回 `Ok`（R15）。一律用 `run_checked`
@@ -172,7 +172,7 @@ sqlx 按 `;` 切语句，注释里多一个分号会让后面的语句整体错�
   一律判死会让"登录成功后的 BYE"被报成认证失败（R58，与 R25 同一个坑）
 - 超时之后会话就不可信了，但**接口上没有任何强制**（R62）
 
-### 4.4 改 `xremail-message`（内容解析）
+### 4.4 改 `smail-message`（内容解析）
 
 - **部件号口径**必须与 IMAP 一致：顶层 multipart 占 `1`，
   `message/rfc822` 压 `0`（R44/R45，各踩过一次）
@@ -220,9 +220,9 @@ env -u DBUS_SESSION_BUS_ADDRESS cargo test --workspace -j 4 --no-fail-fast
 | HTML 消毒在真实 WebView 里 | `xvfb-run -a python3 scripts/webkit_sandbox_probe.py --engine=both` | WebKitGTK、Playwright |
 | 真钥匙串往返 | `python3 scripts/verify_linux_keychain.py`（没有守护进程时它会明说「验不了」） | `gnome-keyring-daemon` |
 | 某个偶发失败到底修没修好 | `python3 scripts/ci_failure_rate.py --job "Rust (windows" --limit 30` | `gh` 已登录 |
-| 解析器改完之后专项扫一遍 | `XREMAIL_PROPERTY_ROUNDS=2000000 cargo test -p <crate> --test <文件> --release` | 无（十几秒） |
+| 解析器改完之后专项扫一遍 | `SMAIL_PROPERTY_ROUNDS=2000000 cargo test -p <crate> --test <文件> --release` | 无（十几秒） |
 | **依赖有没有已知漏洞** | `python3 scripts/security_audit.py` | `cargo-audit`、`gh` 已登录 |
-| 真实邮箱收发 | 先 `python3 scripts/precheck_real_mail.py` 预检，再 `cargo test --test real_mail_roundtrip -- --ignored` | `~/.xremail/accounts.txt`（**在仓库之外**；`.gitignore` 没覆盖这个名字，靠"不在仓库里"保证安全） |
+| 真实邮箱收发 | 先 `python3 scripts/precheck_real_mail.py` 预检，再 `cargo test --test real_mail_roundtrip -- --ignored` | `~/.smail/accounts.txt`（**在仓库之外**；`.gitignore` 没覆盖这个名字，靠"不在仓库里"保证安全） |
 
 > **一个真踩过的坑**：`verify_linux_runtime.py` 会比对「库里跑出来的迁移条数」
 > 与「`migrations/*.sql` 的文件数」。加了新迁移之后**必须重新打包**，

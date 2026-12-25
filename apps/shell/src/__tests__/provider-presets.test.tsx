@@ -9,7 +9,7 @@ import { PROVIDER_PRESETS } from "../types";
  *
  * ## 为什么这组测试重要
  *
- * `PROVIDER_PRESETS` 是 `xremail-core::model::ProviderKind::presets()` 的**镜像**
+ * `PROVIDER_PRESETS` 是 `smail-core::model::ProviderKind::presets()` 的**镜像**
  * （权威在 Rust 侧，那边有 `provider_preset_tests`）。两份值不一致的表现是
  * 「界面上填的和实际连的不一样」——最难查的一类 bug。这里逐家比对。
  */
@@ -77,7 +77,7 @@ describe("服务商预设", () => {
   });
 
   it("前端镜像与 Rust 侧的预设置一致", () => {
-    // 这些值两边必须一模一样。Rust 侧见 crates/xremail-core/src/model.rs
+    // 这些值两边必须一模一样。Rust 侧见 crates/smail-core/src/model.rs
     // 的 provider_preset_tests；任何一边改了没同步，这两组断言会有一个红。
     expect(PROVIDER_PRESETS.netease_163).toMatchObject({
       imapHost: "imap.163.com",

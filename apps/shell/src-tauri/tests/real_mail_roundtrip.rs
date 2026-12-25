@@ -12,19 +12,19 @@
 //!
 //! ## 为什么默认不跑
 //!
-//! 需要真实凭据（`%USERPROFILE%\.xremail\accounts.txt`，**在仓库之外**），
+//! 需要真实凭据（`%USERPROFILE%\.smail\accounts.txt`，**在仓库之外**），
 //! 而且会**真的发出邮件**。所以：
 //!
 //! * 用 `#[ignore]` 标记（CI 的 `cargo test` 不会执行它）；
-//! * 还要设 `XREMAIL_REAL_ACCOUNTS=1` 才真正动手。
+//! * 还要设 `SMAIL_REAL_ACCOUNTS=1` 才真正动手。
 //!
 //! 真实凭据测试不得进入普通 PR CI（见 [TESTING_STRATEGY §5.2](../../../../docs/TESTING_STRATEGY.md)）。
 //!
 //! ## 怎么跑
 //!
 //! ```powershell
-//! $env:XREMAIL_REAL_ACCOUNTS = "1"
-//! cargo test -p xremail-shell --test real_mail_roundtrip -- --ignored --nocapture
+//! $env:SMAIL_REAL_ACCOUNTS = "1"
+//! cargo test -p smail-shell --test real_mail_roundtrip -- --ignored --nocapture
 //! ```
 //!
 //! ## 用哪两个账户
@@ -37,13 +37,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use xremail_api::{NewAccountRequest, SecretValue};
-use xremail_core::model::{ProviderKind, SmtpAuth, SyncMode, TlsMode};
-use xremail_protocol_imap::command::{CommandOutcome, examine_checked, run_checked};
-use xremail_protocol_imap::connection::{ImapConfig, connect_and_login};
-use xremail_protocol_imap::folders::list_folders;
-use xremail_shell_lib::service::account::AccountService;
-use xremail_shell_lib::service::compose::{ComposeService, DraftInput, SendResultState};
+use smail_api::{NewAccountRequest, SecretValue};
+use smail_core::model::{ProviderKind, SmtpAuth, SyncMode, TlsMode};
+use smail_protocol_imap::command::{CommandOutcome, examine_checked, run_checked};
+use smail_protocol_imap::connection::{ImapConfig, connect_and_login};
+use smail_protocol_imap::folders::list_folders;
+use smail_shell_lib::service::account::AccountService;
+use smail_shell_lib::service::compose::{ComposeService, DraftInput, SendResultState};
 
 /// 一个邮箱账户：地址、授权码、服务器地址。
 #[derive(Clone)]
@@ -67,8 +67,8 @@ const POLL_INTERVAL: Duration = Duration::from_secs(6);
 #[tokio::test]
 #[ignore = "需要真实邮箱凭据与网络（会真的发邮件）；用 --ignored 显式运行"]
 async fn real_round_trip_between_two_mailboxes() {
-    if std::env::var("XREMAIL_REAL_ACCOUNTS").as_deref() != Ok("1") {
-        eprintln!("跳过：需要 XREMAIL_REAL_ACCOUNTS=1 才允许动真邮箱");
+    if std::env::var("SMAIL_REAL_ACCOUNTS").as_deref() != Ok("1") {
+        eprintln!("跳过：需要 SMAIL_REAL_ACCOUNTS=1 才允许动真邮箱");
         return;
     }
 
@@ -86,9 +86,9 @@ async fn real_round_trip_between_two_mailboxes() {
         receiver.email, receiver.imap_host, receiver.section
     );
 
-    // 方向可选（`XREMAIL_DIRECTION=1|2|both`，默认 both）——
+    // 方向可选（`SMAIL_DIRECTION=1|2|both`，默认 both）——
     // 反复跑同一方向会往对方收件箱里堆测试信，没必要时别跑。
-    let direction = std::env::var("XREMAIL_DIRECTION").unwrap_or_else(|_| "both".to_string());
+    let direction = std::env::var("SMAIL_DIRECTION").unwrap_or_else(|_| "both".to_string());
 
     if direction == "1" || direction == "both" {
         run_direction(&sender, &receiver, "方向一：163 → QQ").await;
@@ -175,7 +175,7 @@ struct Delivery {
 /// 发一封真邮件。返回正文里的标记（成功时）。
 async fn send_one(sender: &Mailbox, receiver: &Mailbox) -> Result<String, String> {
     let marker = format!(
-        "xremail-roundtrip-{}-{}",
+        "smail-roundtrip-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -183,10 +183,10 @@ async fn send_one(sender: &Mailbox, receiver: &Mailbox) -> Result<String, String
             .unwrap_or_default()
     );
 
-    let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+    let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
         .await
         .map_err(|e| format!("打开内存库失败：{e}"))?;
-    xremail_store::migrate(&pool)
+    smail_store::migrate(&pool)
         .await
         .map_err(|e| format!("应用迁移失败：{e}"))?;
 
@@ -217,9 +217,9 @@ async fn send_one(sender: &Mailbox, receiver: &Mailbox) -> Result<String, String
         to: vec![receiver.email.clone()],
         cc: Vec::new(),
         bcc: Vec::new(),
-        subject: format!("[xremail] 往返测试 {marker}"),
+        subject: format!("[smail] 往返测试 {marker}"),
         body_text: format!(
-            "这是一封由 xremail 真实发送的往返测试邮件。\r\n\r\n标记：{marker}\r\n发件方：{}\r\n",
+            "这是一封由 smail 真实发送的往返测试邮件。\r\n\r\n标记：{marker}\r\n发件方：{}\r\n",
             sender.email
         ),
         body_html: None,
@@ -433,7 +433,7 @@ fn accounts_file_path() -> PathBuf {
     let home = std::env::var("USERPROFILE")
         .or_else(|_| std::env::var("HOME"))
         .unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(home).join(".xremail").join("accounts.txt")
+    PathBuf::from(home).join(".smail").join("accounts.txt")
 }
 
 /// 读凭据文件：段名 → {user, password}。

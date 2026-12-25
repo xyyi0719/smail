@@ -9,38 +9,38 @@
 1. Rust 是持久化写入入口；UI 发送命令并读取 DTO，不直接操作数据库或协议。
 2. SQLite 是**本机读模型**，不是服务器邮件状态的全局权威；服务器是 L1 邮件/flag 的权威，SQLite 还保存本地意图与待发送操作。
 3. 离线只能读取已缓存内容；未下载正文/附件不可用。离线操作排队，不承诺已送达。
-4. `xremail-core` 不依赖存储/网络/UI；称为“依赖方向受控”，不使用“无依赖倒置”这一含混说法。
-5. `xremail-sync` 初期明确是 **IMAP-aware** 的编排层。UIDVALIDITY、UID、MODSEQ 属于 IMAP 语义，不伪装成通用传输能力；JMAP 将另行设计适配。
+4. `smail-core` 不依赖存储/网络/UI；称为“依赖方向受控”，不使用“无依赖倒置”这一含混说法。
+5. `smail-sync` 初期明确是 **IMAP-aware** 的编排层。UIDVALIDITY、UID、MODSEQ 属于 IMAP 语义，不伪装成通用传输能力；JMAP 将另行设计适配。
 6. 状态提交后才发事件；事件是刷新提示，SQLite 查询是可恢复事实。UI 重连/漏事件后重新查询。
 7. 凭据、HTML 邮件及附件默认不可信；安全边界见 SECURITY，不通过失败降级削弱。
 8. 先保证数据正确与失败可恢复，再做性能和跨平台扩展；所有容量与连接上限均需测量。
 
 ## 2. 模块与依赖
 
-当前已有 `xremail-core`、`xremail-store`、`xremail-crypto`、`xremail-api`、`xremail-sync`、`xremail-protocol-imap`、`xremail-protocol-smtp`、`xremail-message`、`xremail-testkit`、`xremail-diagnostics` 与 `apps/shell/src-tauri`；以下为目标职责，按需创建，不要求一次拆齐。
+当前已有 `smail-core`、`smail-store`、`smail-crypto`、`smail-api`、`smail-sync`、`smail-protocol-imap`、`smail-protocol-smtp`、`smail-message`、`smail-testkit`、`smail-diagnostics` 与 `apps/shell/src-tauri`；以下为目标职责，按需创建，不要求一次拆齐。
 
 | 模块 | 职责 | 边界 |
 |---|---|---|
-| xremail-core | 领域模型、错误、事件、身份/操作类型 | 不依赖 sqlx/tokio/tauri |
-| xremail-api | 应用服务 DTO、L2 最小契约 | 不实现网络；不强迫其他模块反向依赖 UI |
-| xremail-store | SQLite、迁移、事务、检索投影、操作队列 | 不发网络请求 |
-| xremail-protocol-imap | IMAP 会话、能力与命令结果 | 不写库，不决定重试；**不依赖 xremail-message** |
-| xremail-protocol-smtp | SMTP 提交与分阶段结果 | 不保证 exactly-once。**只读探测**（EHLO / STARTTLS / AUTH / 证书体检）与**提交路径**（`submit_message`：MAIL FROM / RCPT TO / DATA / QUIT）均已实现；提交路径只做 ASCII 信封地址 + RFC 2047 编码的标题（不做 SMTPUTF8） |
-| xremail-sync | 账户调度、IMAP 同步、操作恢复 | 依赖 store/protocol/message/core，不认识 Tauri |
-| xremail-message | MIME 结构、charset 解码、RFC 5322 头 | 不落库、不加载远程资源；**不做 HTML 清洗**（清洗在 `xremail-core::html`，见 §9.1） |
-| xremail-provider | 可覆盖预设、接入诊断 | 企业邮箱需管理员配置，不能按品牌猜服务器。**尚未创建**（服务器地址目前由用户手填） |
-| xremail-crypto | 成熟密码库封装、版本化密文格式 | 不自行实现密码算法；不承担所有平台钥匙串职责 |
+| smail-core | 领域模型、错误、事件、身份/操作类型 | 不依赖 sqlx/tokio/tauri |
+| smail-api | 应用服务 DTO、L2 最小契约 | 不实现网络；不强迫其他模块反向依赖 UI |
+| smail-store | SQLite、迁移、事务、检索投影、操作队列 | 不发网络请求 |
+| smail-protocol-imap | IMAP 会话、能力与命令结果 | 不写库，不决定重试；**不依赖 smail-message** |
+| smail-protocol-smtp | SMTP 提交与分阶段结果 | 不保证 exactly-once。**只读探测**（EHLO / STARTTLS / AUTH / 证书体检）与**提交路径**（`submit_message`：MAIL FROM / RCPT TO / DATA / QUIT）均已实现；提交路径只做 ASCII 信封地址 + RFC 2047 编码的标题（不做 SMTPUTF8） |
+| smail-sync | 账户调度、IMAP 同步、操作恢复 | 依赖 store/protocol/message/core，不认识 Tauri |
+| smail-message | MIME 结构、charset 解码、RFC 5322 头 | 不落库、不加载远程资源；**不做 HTML 清洗**（清洗在 `smail-core::html`，见 §9.1） |
+| smail-provider | 可覆盖预设、接入诊断 | 企业邮箱需管理员配置，不能按品牌猜服务器。**尚未创建**（服务器地址目前由用户手填） |
+| smail-crypto | 成熟密码库封装、版本化密文格式 | 不自行实现密码算法；不承担所有平台钥匙串职责 |
 | 平台 SecretStore 适配器 | 操作系统的凭据设施：Windows 凭据管理器、Linux Secret Service（D-Bus / `keyring` 3.x），其余平台（macOS / Android）是**桩** | 与可选远端 VaultStore 分离；桩**不静默降级**，见 §9 |
-| xremail-testkit | 假服务器、合成样本、故障注入 | 测试专用；生产代码不得依赖 |
-| xremail-diagnostics | 需要同时用协议层与内容层的诊断工具 | 生产代码不得依赖 |
-| shell | 组合根、Command/Event、窗口/平台生命周期，以及**宿主能力**（钥匙串 / 托盘 / 新邮件通知，见 §9） | Command 薄封装，业务在服务层；宿主能力不进 `xremail-sync`（它不认识 Tauri） |
+| smail-testkit | 假服务器、合成样本、故障注入 | 测试专用；生产代码不得依赖 |
+| smail-diagnostics | 需要同时用协议层与内容层的诊断工具 | 生产代码不得依赖 |
+| shell | 组合根、Command/Event、窗口/平台生命周期，以及**宿主能力**（钥匙串 / 托盘 / 新邮件通知，见 §9） | Command 薄封装，业务在服务层；宿主能力不进 `smail-sync`（它不认识 Tauri） |
 
 依赖基线：`shell → 应用服务/编排 → store、protocol、message、provider → core`。
 trait 放在使用方或低层契约模块；不因“只有 trait”就允许产生环。密钥存储与 vault 同步不是同一接口。
 
 ### 2.1 协议层硬规则：命令必须自证成败
 
-**同步引擎一律用 `xremail_protocol_imap::run_checked`，不得直接用 async-imap 的
+**同步引擎一律用 `smail_protocol_imap::run_checked`，不得直接用 async-imap 的
 `uid_fetch` / `uid_store` / `uid_search`。**
 
 原因：async-imap 0.12 在服务器回 `NO` / `BAD` 时**返回 `Ok`**（只是结果为空）。
@@ -78,7 +78,7 @@ trait 放在使用方或低层契约模块；不因“只有 trait”就允许�
 - 用户操作到达：请求退出 IDLE → 发送 DONE → 等 tagged completion → 执行命令 → 返回 IDLE。
 - IDLE 仅监听被选中的 mailbox；其他文件夹需轮询或调度切换，不能声称监听 INBOX 覆盖全账户。
 - 无 IDLE 时轮询；认证失败进入待重新授权，不用无限重连掩盖问题。
-  （2026-11-03 落地：`crates/xremail-sync/src/actor.rs` 里 `AppError::Auth` 是**终态**——
+  （2026-11-03 落地：`crates/smail-sync/src/actor.rs` 里 `AppError::Auth` 是**终态**——
   发 `AccountEvent::NeedsReauth` 后直接退出 actor，不再退避重试；
   应用层映射成 `SyncState::ReauthRequired`。所以错授权码不会把日志刷满、
   也不会把「要人管」伪装成「正在重连」。用户重新保存授权码后再 `start` 即可）
@@ -86,7 +86,7 @@ trait 放在使用方或低层契约模块；不因“只有 trait”就允许�
   曾被误判成认证失败（删掉一个文件夹就能把整个账户判死并停在待重新授权），
   而外壳层的 `connect` 又把真·登录被拒拍平成协议错（错授权码被永久重试）。
   两处均已修：命令错误一律走 `connection::classify_imap_error`，只有登录路径
-  才能产出 `ProtocolError::Auth`；外壳层改走 `xremail_sync::map_protocol_error`。见 R25）
+  才能产出 `ProtocolError::Auth`；外壳层改走 `smail_sync::map_protocol_error`。见 R25）
 - SMTP 可独立连接；操作 worker 按账户/文件夹身份顺序执行，不能与 Actor 争用 IMAP 流。
   （**2026-11-09，R46**：发信之后「确保已发送副本」那一段会自己开一条 IMAP 连接，
   它同样有「服务器收了命令却不回话」的问题。`SentCopyService` 因此带一个
@@ -126,14 +126,14 @@ RFC Message-ID 只能作线索，不能作为唯一键或自动跨文件夹去�
 6. 比对服务器已删除 UID；删缓存必须尊重本地草稿/未发送内容的独立归属。
 7. 进入 IDLE 或轮询；所有请求有超时、资源上限和可取消边界。
 
-**实现落点（2026-10-22，`crates/xremail-protocol-imap`）**：第 1 步与第 2 步的实测结论已固化——
+**实现落点（2026-10-22，`crates/smail-protocol-imap`）**：第 1 步与第 2 步的实测结论已固化——
 
 
 * **服务器宣告 `ID` 能力时，登录后必须立即发一次 `ID`（RFC 2971）**。163 在不发 `ID` 时把
   `EXAMINE` / `SELECT` 一律回成 `NO … Unsafe Login`，邮箱根本进不去。内容任意（`ID NIL` 除外）。
 * **能力集只能在认证后拿**：163 认证前拒绝一切 IMAP 命令，连 `LOGOUT` 都不行。
 * **邮箱名在线路上是 modified UTF-7**（RFC 3501 §5.1.3），不解码就认不出「已发送」；
-  实现在 `xremail-protocol-imap::utf7`。
+  实现在 `smail-protocol-imap::utf7`。
 * **游标不能一律基于 UIDNEXT**：163 的 `STATUS` 接受 `UIDNEXT` 字段但**不给值**，
   须用 `UID SEARCH` / `UID FETCH 1:*` 取最大 UID。
 * **不要无条件请求 `HIGHESTMODSEQ`**：不支持 CONDSTORE 的服务器（如 163）会回
@@ -141,7 +141,7 @@ RFC Message-ID 只能作线索，不能作为唯一键或自动跨文件夹去�
 
 初次同步优先摘要与最近邮件，不默认下载全部附件。性能指标必须区分摘要、正文与附件。
 
-**实现落点（2026-10-23，`crates/xremail-sync/src/pull.rs`）**：第 3–6 步已实现并有端到端测试
+**实现落点（2026-10-23，`crates/smail-sync/src/pull.rs`）**：第 3–6 步已实现并有端到端测试
 （假 IMAP 服务器 × 真客户端 × 真实 SQLite）：
 
 - 第 2 步用**协议层的安全 `examine_checked`**（服务器拒绝时一定报错）；
@@ -151,20 +151,20 @@ RFC Message-ID 只能作线索，不能作为唯一键或自动跨文件夹去�
   然后 `diff_uids` 作差；拉取时带上 `BODY.PEEK[HEADER]`（头），
   解析出主题 / 发件人 / 日期 / Message-ID 一并落库。
 - 第 4 步附带的**落库**：每轮 `LIST` 的结论（含文件夹角色）写回 `folder` 表。
-  角色**属性优先、名字兜底**（`xremail-protocol-imap::folders::detect_role`）算在协议层，
+  角色**属性优先、名字兜底**（`smail-protocol-imap::folders::detect_role`）算在协议层，
   但名字兜底只是**这一次决策**里的猜测，不落库——库里 `role` 为 `NULL` 的语义是
   「这一轮没认出来」，读的一方（§6 的「删除 = 进垃圾箱」）必须自己再兜一次。
   不做区分的后果是：升级上来的老库全是 `NULL`，删信会悄悄从「进垃圾箱」退化成「就地标删」。
-- 第 5 步：正文**按需**拉（`BODY.PEEK[]`，见 `crates/xremail-sync/src/body.rs`）——
+- 第 5 步：正文**按需**拉（`BODY.PEEK[]`，见 `crates/smail-sync/src/body.rs`）——
   正文可能很大且带附件，一个邮箱几千封全拉一遍既慢又费流量。
 - 第 6 步：服务器已删的 UID 清缓存；**本地草稿的保留策略**由 `UidDiff::retain_local` 落实。
 - 第 7 步（进入 IDLE 或轮询）**已实现（2026-11-03）**：
-  `crates/xremail-sync/src/actor.rs`——一个账户一个 actor，交给调度后立刻同步一轮，
+  `crates/smail-sync/src/actor.rs`——一个账户一个 actor，交给调度后立刻同步一轮，
   之后按 `poll_interval_secs` 轮询，`Scheduler::wake` 可插队；
   失败按 `min_backoff`→`max_backoff` 翻倍退避；每一轮都包在
   `catch_unwind` 里（R13），panic 只停在那一轮。
-  **服务器支持 IDLE 时走长连接**（`crates/xremail-protocol-imap/src/idle.rs` 的
-  `idle_once`，由 `crates/xremail-sync/src/actor.rs` 的 `wait_for_change` 调用）：
+  **服务器支持 IDLE 时走长连接**（`crates/smail-protocol-imap/src/idle.rs` 的
+  `idle_once`，由 `crates/smail-sync/src/actor.rs` 的 `wait_for_change` 调用）：
   等 `+ idling` → 读推送 →
   发 `DONE` → 等 tagged `OK`；30 分钟或一到推送就发 `DONE` 重进，
   出口无条件 `is_authenticated()` 校验——**没走完 `DONE` 三次握手的会话一律丢弃重连**，
@@ -191,13 +191,13 @@ RFC Message-ID 只能作线索，不能作为唯一键或自动跨文件夹去�
 禁止把旧操作直接套到新 UID；重新全量建立该文件夹快照。保留操作记录与冲突原因供恢复/提示，附件引用按回收策略处理，不能误删共享 blob。
 PLAN 已有 `sync_state.uidvalidity`，无需重复添加同义字段。
 
-**实现落点（2026-10-22，`crates/xremail-sync/src/epoch.rs`）**：`plan_epoch_transition` 把三种情形分开——
+**实现落点（2026-10-22，`crates/smail-sync/src/epoch.rs`）**：`plan_epoch_transition` 把三种情形分开——
 epoch 未变（增量）、首次同步（全量拉取）、epoch 变了（**重建快照**）。
 重建时列出绑定旧 epoch 的待提交操作 ID（`quarantined`），**不**把它们套到新 UID 上。
 UIDVALIDITY 不得为 0（RFC 3501），收到 0 视为协议错误。
 
 **实现落点（2026-10-22，P0 迁移 `0001_init.sql`）**：epoch 与游标统一放在 `folder` 表
-（`uidvalidity` / `last_uid` / `highest_modseq` / `last_sync_at`），与 `xremail-core` 的
+（`uidvalidity` / `last_uid` / `highest_modseq` / `last_sync_at`），与 `smail-core` 的
 `Folder` 结构一一对应，**不另建 `sync_state` 表**——那样会出现两处同义字段。
 `mail_operation` / `send_queue` 对邮件只做**逻辑引用**（不设外键）：epoch 切换后旧 UID 失效，
 这些操作应被隔离并保留冲突原因，而不是随邮件一起被级联删除。
@@ -211,7 +211,7 @@ UIDVALIDITY 不得为 0（RFC 3501），收到 0 视为协议错误。
 所以对账的目标**不是猜服务器做了什么**，而是把没人负责的行标成没人负责，
 交给下一轮的回读确认去核对（`push_flags` / `push_transfers` 天然幂等）。
 
-**实现落点（2026-11-03，`crates/xremail-sync/src/reconcile.rs`）**：
+**实现落点（2026-11-03，`crates/smail-sync/src/reconcile.rs`）**：
 
 * **按启动归属 + 租约回收**。`running` 只说明有人认领了，不说明认领者还活着。
   认领时写 `owner_boot`（迁移 `0006_operation_owner.sql`，`claim_for_push` /
@@ -235,7 +235,7 @@ UIDVALIDITY 不得为 0（RFC 3501），收到 0 视为协议错误。
   `destination_missing`）、绑定旧 epoch 的操作（→ `epoch_changed`，与 §4.3 一致）。
 * **幂等**。触发点有两个：应用启动（`apps/shell/src-tauri/src/lib.rs` 的 `init_storage`，
   即 `reconcile_account` 那一处）与
-  **每轮同步成功之后**（2026-11-06 随 R33 新增，`crates/xremail-sync/src/actor.rs` 的
+  **每轮同步成功之后**（2026-11-06 随 R33 新增，`crates/smail-sync/src/actor.rs` 的
   `reconcile_after_tick`，在 `emit(AccountEvent::Synced)` 之前调用；
   对账结果随 `Synced` 一起发出，`TauriSink` 见到非空报告就补一条 `OperationsChanged`）。
   启动时要做的理由：调度器只对「已交给它调度」的账户跑，
@@ -247,7 +247,7 @@ UIDVALIDITY 不得为 0（RFC 3501），收到 0 视为协议错误。
   所以要定位就按**上面引用的标识符原文** `grep -F`，行号只在当次有效。）
 * 纯函数 `plan_reconcile` 把「观测 → 决定」从 IO 里拆出来，可单测；
   `reconcile_account_as` 是执行的壳。
-* 用例：`crates/xremail-sync/tests/crash_recovery.rs` 11 个（含「活着的进程的行不动」
+* 用例：`crates/smail-sync/tests/crash_recovery.rs` 11 个（含「活着的进程的行不动」
   「次数到顶的 `running` 先回收再判死」「幂等」三条关键的）。
 
 ### 4.5 重发前的幂等探测与次数闸门
@@ -270,7 +270,7 @@ UIDVALIDITY 不得为 0（RFC 3501），收到 0 视为协议错误。
 * **取不到 `Message-ID` 就不重发**。宁可停在 `uncertain` 等对账 / 用户确认，也不赌。
   这是本条与「反正重试」的分界线：**能证明已生效才重发，不能证明就停下来**。
 * 探测只在 `attempts > 0` 时做——首次尝试不可能产生副本，而探测要切文件夹、多打两条命令。
-* 用例：`crates/xremail-sync/tests/push_transfers.rs` 3 条（重发不多出副本 /
+* 用例：`crates/smail-sync/tests/push_transfers.rs` 3 条（重发不多出副本 /
   无 `Message-ID` 拒绝重发 / 次数到顶一条命令都不发）。
 
 将队列分为 **mail_operation**（flag/move/delete/append）与 **send_queue**（SMTP）。名称可在迁移时定稿，避免一个模糊 outbox 混淆语义。
@@ -289,19 +289,19 @@ UIDVALIDITY 不得为 0（RFC 3501），收到 0 视为协议错误。
 
 Message-ID、稳定操作 ID 有助于排查，但不能保证 SMTP 去重。明确不承诺网络故障下 exactly-once。
 
-**实现落点（2026-10-23，后经 2026-11-03 核实修正）**：状态枚举已定在 `xremail-core::model::OperationState`
-（六态，取值与 `mail_operation.state` 列一致）；`xremail-store::dao::operation` 提供入队、
+**实现落点（2026-10-23，后经 2026-11-03 核实修正）**：状态枚举已定在 `smail-core::model::OperationState`
+（六态，取值与 `mail_operation.state` 列一致）；`smail-store::dao::operation` 提供入队、
 列未完结操作、更新状态。**已实现的类别**：flag（2026-10-26）、append（2026-10-30，发信存副本）、
 move / delete（2026-11-03）、SMTP（2026-10-28，`send_queue` 独立队列）。
-`OperationKind` 三值：`flags` / `move` / `delete`（`xremail-core/src/model.rs` 的
+`OperationKind` 三值：`flags` / `move` / `delete`（`smail-core/src/model.rs` 的
 `enum OperationKind`），
 移动的目标文件夹记在 `MailOperation::destination_folder_id`（迁移 `0005_operation_destination.sql`）；
-协议层 `crates/xremail-protocol-imap/src/transfer.rs` 提供 `copy_messages` / `move_messages` /
+协议层 `crates/smail-protocol-imap/src/transfer.rs` 提供 `copy_messages` / `move_messages` /
 `mark_deleted` / `uid_expunge` 与假服务器支持。
 
 **实现落点（2026-10-26）**：flag 类操作**已真正回写服务器**。
 链路：`MessageService::set_flag_intent` 先落一条 `mail_operation`（`queued`）→
-`cmd::set_message_flag` 用凭据连服务器 → `xremail_sync::push_flags` 以**可写**方式
+`cmd::set_message_flag` 用凭据连服务器 → `smail_sync::push_flags` 以**可写**方式
 （`SELECT`，不是 `EXAMINE`）提交 `UID STORE` → **回读 `FLAGS` 逐位确认** →
 按 §2.2 把结果分成 `succeeded` / `retryable` / `uncertain` → `cmd` **按操作 id 读回这一条**
 的状态给前端（`FlagIntentResult`：`queued` / `applied` / `state` / `message`）。
@@ -316,8 +316,8 @@ epoch 绑定：意图落库时记下当时的 `uidvalidity`。提交前发现 ep
 **作废**（`failed` / `epoch_changed`），因为旧 UID 在新 epoch 下指向另一封信。
 
 **实现落点（2026-10-28）——发信路径**：`send_queue` 表与
-`xremail-store::dao::send_queue` 已落地，状态枚举在
-`xremail-core::model::SendState`（与 `mail_operation` 同名六态）。
+`smail-store::dao::send_queue` 已落地，状态枚举在
+`smail-core::model::SendState`（与 `mail_operation` 同名六态）。
 `apps/shell/src-tauri/src/service/compose.rs` 的流程是：
 
 1. 落草稿（`draft`）→ 2. 构建并**冻结字节**（`queued`，字节写进库里不再变）→
@@ -349,7 +349,7 @@ QQ 要 **30–90 秒**才落盘（第一次实测查得太早，误记成「QQ �
 1. 发完**轮询**一个短的沉降窗口（2.5 秒，每 400 毫秒问一次）让服务器自己存；
 2. 在「已发送」文件夹里回看最近 20 封的头，按 `Message-ID` 找这封信；
 3. 找到了 → 服务器自己存了，**不碰**；
-4. 没找到 → 自己 `APPEND` 一份（协议层 `crates/xremail-protocol-imap/src/append.rs`）；
+4. 没找到 → 自己 `APPEND` 一份（协议层 `crates/smail-protocol-imap/src/append.rs`）；
 5. `APPEND` 被拒且理由是「已经存过了」（错误文本里含 `already saved`，QQ 回的是
    `NO [CANNOT] Mail already saved to Sent by SMTP`）→ 照样当「已有一份」（**第二道保险**）。
 
@@ -388,7 +388,7 @@ QQ 要 **30–90 秒**才落盘（第一次实测查得太早，误记成「QQ �
 - 移动后原 UID 无效；删除/移动冲突应重新核对存在性，无法定位时失败或交给用户，不按时间戳猜测目标。
 - L2 自建同步未来可用显式版本/CAS；不能把它的 HLC/LWW 规则套进 IMAP。
 
-**实现落点（2026-10-22，`crates/xremail-sync/src/intent.rs`）**：`FlagIntent` 记录一个 bit 级意图
+**实现落点（2026-10-22，`crates/smail-sync/src/intent.rs`）**：`FlagIntent` 记录一个 bit 级意图
 （uid、**epoch**、add/remove、`seq` 顺序号、基线 MODSEQ）。`apply_intents` 按 `seq` 排序作用于快照，
 后者覆盖前者——`+Seen` 与 `-Seen` 的冲突就是这样定序的。
 `plan_flag_update` 只产出**净变化**的位：净变化为空时返回 `None`（不发命令），
@@ -396,7 +396,7 @@ QQ 要 **30–90 秒**才落盘（第一次实测查得太早，误记成「QQ �
 服务器回 `MODIFIED` 后，客户端用新快照重调 `plan_flag_update` 即可重算，
 次数上限见 `MAX_REPLAN_ATTEMPTS`。
 
-**实现落点（2026-10-23，`crates/xremail-sync/src/push.rs` + `crates/xremail-store/src/dao/operation.rs`）**：
+**实现落点（2026-10-23，`crates/smail-sync/src/push.rs` + `crates/smail-store/src/dao/operation.rs`）**：
 
 * **意图单独落库**（`mail_operation` 表），状态机六态：
   `queued` / `running` / `succeeded` / `retryable` / `failed` / `uncertain`。
@@ -410,7 +410,7 @@ QQ 要 **30–90 秒**才落盘（第一次实测查得太早，误记成「QQ �
   连接断了 / 超时 → **`uncertain`**。
 * 绑定旧 epoch 的操作**隔离**为 `failed`，绝不套用到新 UID 上。
 
-**实现落点（2026-11-03，`crates/xremail-sync/src/transfer_push.rs`）——移动 / 删除：**
+**实现落点（2026-11-03，`crates/smail-sync/src/transfer_push.rs`）——移动 / 删除：**
 
 * 与标记回写**分两条通道**：标记的意图是「这封信该带哪些 flag」（可按 bit 算净变化），
   移动/删除的意图是「这封信不该在这个文件夹里了」——没有净变化可算，
@@ -444,12 +444,12 @@ QQ 要 **30–90 秒**才落盘（第一次实测查得太早，误记成「QQ �
   一个不可撤销的动作，而用户没有任何提示。为什么反过来「名字优先」也不行：
   名字是猜测，服务器说「这是 `\Archive`」却被名字碰巧判成垃圾箱，信就会被挪进用户没指望的地方。
   当前文件夹自己排除在外（在垃圾箱里点删除就是真删）。
-  用例：`crates/xremail-sync/tests/push_transfers.rs` 里 `sync_persists_the_trash_role_…` /
+  用例：`crates/smail-sync/tests/push_transfers.rs` 里 `sync_persists_the_trash_role_…` /
   `delete_goes_into_a_trash_the_name_would_never_reveal` /
   `delete_stays_in_place_when_no_folder_claims_the_trash_role` /
   `an_unknown_role_falls_back_to_the_name_instead_of_losing_the_trash` /
   `a_known_non_trash_role_beats_a_trash_looking_name` 五条，
-  存储侧另有 `crates/xremail-store/tests/folder_role.rs`（含「从停在 0009 的旧库升级后
+  存储侧另有 `crates/smail-store/tests/folder_role.rs`（含「从停在 0009 的旧库升级后
   数据完好且 `role` 为 `NULL`」）。0010 迁移的边界也要知道：`ALTER TABLE … ADD COLUMN`
   **不可重放**，手动重跑会得到 `duplicate column name: role`——响亮地失败，已有数据一个字节不动；
   以及迁移 SQL 的**注释里不能出现分号**（sqlx 按 `;` 切语句，注释里多一个分号会让后面的语句错位）。
@@ -482,7 +482,7 @@ QQ 要 **30–90 秒**才落盘（第一次实测查得太早，误记成「QQ �
 元数据变化、正文晚到/替换、删除、UID epoch 重建都要更新投影。提供可重复 rebuild 与一致性检查。
 trigram 对不足三个字符的检索有限制，中文短词采用有界 LIKE 回退或明确 UI 限制，不能假装具备完整中文分词。
 
-**已实现（2026-10-30，迁移 `0004_message_search.sql` + `crates/xremail-store/src/dao/search.rs`）**：
+**已实现（2026-10-30，迁移 `0004_message_search.sql` + `crates/smail-store/src/dao/search.rs`）**：
 投影是 `message_search_doc`（一封邮件一行：标题 / 收发件人 / 纯文本正文），
 倒排索引用 FTS5 **外部内容表** `message_search_fts`（`tokenize='trigram'`），
 正文只在文档表存一份。
@@ -509,10 +509,10 @@ P0 按既定决策保留接口与 schema，但不建设远端服务：
 - 内存 mock 测试首次写、往返、双设备 CAS 竞争、错误返回；禁止独立 check_conflict 后无条件 push 的 TOCTOU 设计。
 - label/rule 等表预留稳定 ID、schema version 与必要生命周期字段；不提前冻结复杂 CRDT/同步协议。
 
-**实现落点（2026-10-22，`crates/xremail-api`）**：三个契约已建，内存 mock 可运行。
+**实现落点（2026-10-22，`crates/smail-api`）**：三个契约已建，内存 mock 可运行。
 `SyncBackend` **只提供原子的 `compare_and_swap`**，刻意不提供「先查冲突再推送」的组合方法——
 检查与推送之间状态可能已变，那会静默丢失更新（TOCTOU）。冲突错误 `SyncError::Conflict { current }`
-携带远端当前修订号，调用方据此重新读取并合并。`xremail-crypto` 提供版本化密文封装，
+携带远端当前修订号，调用方据此重新读取并合并。`smail-crypto` 提供版本化密文封装，
 其中 `to_bytes`/`parse` 是**自包含**字节格式，可作为不透明载荷在设备间搬运。
 
 P6 前重新审查身份认证、密钥恢复、轮换、回滚/重放防护与元数据泄露。接口预留降低耦合，不保证零返工。
@@ -522,7 +522,7 @@ P6 前重新审查身份认证、密钥恢复、轮换、回滚/重放防护与�
 Windows 先打通完整链路，Android 保留目标并尽早做小型生命周期 PoC。普通轮询不保证 Doze 下准时执行；前台服务也不是永久保活承诺。
 Linux/macOS/iOS 不属于当前验收平台，不因 Tauri 支持就视为产品可用。
 
-**平台钥匙串（2026-10-26 起，Windows → 2026-11-09 加 Linux）**：`xremail_api::SecretStore`
+**平台钥匙串（2026-10-26 起，Windows → 2026-11-09 加 Linux）**：`smail_api::SecretStore`
 有**三档**实现，分发的唯一入口是 `apps/shell/src-tauri/src/secrets/mod.rs` 的
 `platform_default_store()`，cfg 写成 `windows` / `target_os = "linux"` /
 `not(any(windows, target_os = "linux"))` 三个分支——**不是**笼统的 `not(windows)`，
@@ -530,8 +530,8 @@ Linux/macOS/iOS 不属于当前验收平台，不因 Tauri 支持就视为产品
 
 | 平台 | 实现 | 要点 |
 |---|---|---|
-| Windows | `secrets/windows_store.rs` | 凭据管理器，条目名 `xremail:account:<account_id>`（通用凭据，`CRED_PERSIST_LOCAL_MACHINE`） |
-| Linux | `secrets/linux_store.rs` | Secret Service（D-Bus，`keyring` 3.x 的 `sync-secret-service`）；服务名 `xremail`、用户名原样用 `secret_ref`、机密存**原始字节** |
+| Windows | `secrets/windows_store.rs` | 凭据管理器，条目名 `smail:account:<account_id>`（通用凭据，`CRED_PERSIST_LOCAL_MACHINE`） |
+| Linux | `secrets/linux_store.rs` | Secret Service（D-Bus，`keyring` 3.x 的 `sync-secret-service`）；服务名 `smail`、用户名原样用 `secret_ref`、机密存**原始字节** |
 | 其余（macOS / Android） | `secrets/unsupported.rs` | **桩**：不可存也不可取——`get` 恒为 `None`、`set` 明确报 `Unavailable`、`delete` 回 `false` |
 
 三档共同守住的几条，比「支持了什么平台」更要紧：
@@ -554,7 +554,7 @@ GNOME Keyring、KWallet 都算。代价是新增 `keyring` 依赖，这是**显�
 
 **测试注入点**（`secrets/mod.rs` 的覆盖槽 + `secrets/test_hooks.rs`）：这是钥匙串是
 **机器级**设施带来的麻烦——集成测试若真往凭据管理器里写条目，并行跑的用例会抢同一个条目名，
-还会在用户机器上留下 `xremail:account:<随机 uuid>` 这类垃圾。所以 `platform_store()`
+还会在用户机器上留下 `smail:account:<随机 uuid>` 这类垃圾。所以 `platform_store()`
 先看进程级覆盖槽（生产里永远是空的），注入时直接返回注入的实现。
 两个约束是配套的：入口是 `test_hooks::install`（返回的守卫在 `Drop` 里还原，
 断言 panic 也会还原——直接调 `set_platform_store_for_test` 而不还原，Windows 上后面跑的
@@ -562,7 +562,7 @@ GNOME Keyring、KWallet 都算。代价是新增 `keyring` 依赖，这是**显�
 （覆盖是进程级全局的）。真实凭据管理器的往返测试**不走**这个口子——它要验的就是系统设施本身。
 
 **panic 边界要盖住全部 await 点，不是只盖「主流程」**：`catch_unwind` 是手写的，
-漏一处就等于没盖。`crates/xremail-sync/src/actor.rs` 里有**两条**会 `connect` 的路径——
+漏一处就等于没盖。`crates/smail-sync/src/actor.rs` 里有**两条**会 `connect` 的路径——
 `tick`（跑一轮同步）与 `wait_for_change`（等待期用 `IDLE` 维持连接）。两条都要包；
 `wait_for_change` 曾漏掉，后果是任务**静悄悄死掉**而不是崩，比崩更难发现。
 判断标准：凡是跑在 tokio 任务里、会 `await` 且可能 panic 的函数，要么自己就是边界，
@@ -639,8 +639,8 @@ GNOME Keyring、KWallet 都算。代价是新增 `keyring` 依赖，这是**显�
   （本机沙箱里连 `notify-send` 都失败），点击也点不了（Xvfb 里没有可点的通知）。
 
 错误按可恢复原因分类：传输临时失败退避；认证需用户动作；磁盘满/迁移失败不能当普通 Storage 错误无限重试；协议错误不原样输出可能含凭据/正文的响应。
-事件枚举以 `xremail-core/src/event.rs` 为准，flag 更新使用 MessageUpserted，当前没有 FlagsChanged。
-**约束冲突不是可重试错误**：`xremail-store` 把唯一键/外键/CHECK 违反映射为 `AppError::Invalid`
+事件枚举以 `smail-core/src/event.rs` 为准，flag 更新使用 MessageUpserted，当前没有 FlagsChanged。
+**约束冲突不是可重试错误**：`smail-store` 把唯一键/外键/CHECK 违反映射为 `AppError::Invalid`
 （不可重试），其余 sqlx 错误映射为 `AppError::Storage`（可重试）。重试同一份输入不可能成功，
 因此不能一律归入 Storage。
 
@@ -648,14 +648,14 @@ GNOME Keyring、KWallet 都算。代价是新增 `keyring` 依赖，这是**显�
 `AppError::with_context` 按变体逐个包裹，`Context::ctx` 基于它实现，已有单测锁定该行为。
 `panic = "abort"` 会让后台任务无法用 `catch_unwind` 兜底，单个同步 task 的 panic 就会终止整个应用。
 因此 release profile 选用 `unwind`（仓库根 `Cargo.toml` 的 `[profile.release]` 段），并在同步任务边界加 `catch_unwind`
-（`crates/xremail-sync/src/actor.rs`，每轮同步一个边界）；取舍与残余见 [ISSUES_AND_RISKS R13](ISSUES_AND_RISKS.md)。
+（`crates/smail-sync/src/actor.rs`，每轮同步一个边界）；取舍与残余见 [ISSUES_AND_RISKS R13](ISSUES_AND_RISKS.md)。
 
 ### 9.1 HTML 正文的安全边界（R06）
 
-邮件正文一律**不可信**。**清洗在后端完成**（`xremail_core::html::sanitize_html`），
+邮件正文一律**不可信**。**清洗在后端完成**（`smail_core::html::sanitize_html`），
 出后端的只有清洗过的 `htmlSafe`——**原始 HTML 不出后端**（`MessageBodyView` 只带 `htmlSafe`）。
 前端用 `dangerouslySetInnerHTML` 渲染它，所以**安全边界就是后端那道消毒**；
-消毒器的白名单因此在 core 层维护，用例锁住（`crates/xremail-core/src/html.rs`）。
+消毒器的白名单因此在 core 层维护，用例锁住（`crates/smail-core/src/html.rs`）。
 
 消毒规则：标签白名单 + 属性白名单；`script` / `style` / `iframe` / `object` / `embed` /
 `form` 等**连内容一起删**（它们的内容本身就是载荷；`DROP_WITH_CONTENT` 那份清单更长，
@@ -667,7 +667,7 @@ GNOME Keyring、KWallet 都算。代价是新增 `keyring` 依赖，这是**显�
 
 **内联图片是这道消毒的一个例外，例外必须是「我们自己拼的字节」**：邮件里的
 `<img src="cid:…">` 指向的是附件，**本机已经把那段字节下载下来**时
-（`service/message.rs` 的 `sanitize_with_inline_images` → `xremail_core::inline_image`），
+（`service/message.rs` 的 `sanitize_with_inline_images` → `smail_core::inline_image`），
 先把它换成 `data:image/…;base64,…`；别的 `<img>`（远程 `http(s)`、`cid:` 匹配不上、
 `file:`、`javascript:` …）原样交给消毒器删掉。匹配上的部件还必须是 `image/*`
 （**SVG 除外**）、且不超过单图/合计上限——SVG 里能带脚本，`data:image/svg+xml` 等于把

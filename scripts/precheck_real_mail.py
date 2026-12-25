@@ -4,7 +4,7 @@
 ## 为什么需要它
 
 `apps/shell/src-tauri/tests/real_mail_roundtrip.rs` 会**真的发一封邮件**出去，
-所以它有两道开关（`#[ignore]` + `XREMAIL_REAL_ACCOUNTS=1`），
+所以它有两道开关（`#[ignore]` + `SMAIL_REAL_ACCOUNTS=1`），
 在普通 CI 里永远不跑。
 
 代价是：**没有任何东西能在"真的跑之前"发现事情已经坏了**——
@@ -67,7 +67,7 @@ def ok(message: str) -> None:
 def accounts_path() -> Path:
     """与 `real_mail_roundtrip.rs` 的 `accounts_file_path()` 保持一致。"""
     home = os.environ.get("USERPROFILE") or os.environ.get("HOME") or "."
-    return Path(home) / ".xremail" / "accounts.txt"
+    return Path(home) / ".smail" / "accounts.txt"
 
 
 def mask(text: str) -> str:
@@ -171,7 +171,7 @@ def main() -> int:
         print(f"有 {failed} 个问题，先修掉再跑真验收。")
         return 1
     print("预检通过。真验收的命令：")
-    print("  XREMAIL_REAL_ACCOUNTS=1 cargo test -p xremail-shell \\")
+    print("  SMAIL_REAL_ACCOUNTS=1 cargo test -p smail-shell \\")
     print("      --test real_mail_roundtrip -- --ignored --nocapture")
     print("（它会**真的发一封邮件**出去，两个账户各收一次。）")
     return 0

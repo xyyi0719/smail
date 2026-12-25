@@ -21,6 +21,15 @@
 use std::sync::Arc;
 
 use serde_json::json;
+use smail_core::AppError;
+use smail_core::model::{Account, Folder, Message, MessageFlags};
+use smail_shell_lib::cmd;
+use smail_shell_lib::secrets::test_hooks::{Injection, install, serial_guard};
+use smail_shell_lib::service::{
+    AccountService, AttachmentService, ComposeService, MessageService, SyncService,
+};
+use smail_shell_lib::state::{AppState, Credentials, Services};
+use smail_sync::{AccountConnector, ConnectFuture, NoopSink, RetryPolicy, Scheduler};
 use tauri::Manager;
 use tauri::WebviewWindowBuilder;
 use tauri::ipc::{CallbackFn, InvokeBody};
@@ -28,15 +37,6 @@ use tauri::test::{
     INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
 };
 use tauri::webview::InvokeRequest;
-use xremail_core::AppError;
-use xremail_core::model::{Account, Folder, Message, MessageFlags};
-use xremail_shell_lib::cmd;
-use xremail_shell_lib::secrets::test_hooks::{Injection, install, serial_guard};
-use xremail_shell_lib::service::{
-    AccountService, AttachmentService, ComposeService, MessageService, SyncService,
-};
-use xremail_shell_lib::state::{AppState, Credentials, Services};
-use xremail_sync::{AccountConnector, ConnectFuture, NoopSink, RetryPolicy, Scheduler};
 
 /// 从不连服务器的连接器。
 ///
@@ -57,15 +57,15 @@ impl AccountConnector for NeverConnector {
 /// Command 在 Tauri 运行时上取连接时就会等到超时。
 fn app() -> (tauri::App<MockRuntime>, tauri::WebviewWindow<MockRuntime>) {
     let pool = tauri::async_runtime::block_on(async {
-        let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
             .await
             .expect("打开内存库失败");
-        xremail_store::migrate(&pool).await.expect("应用迁移失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
         pool
     });
 
     let state = AppState::new(
-        std::path::PathBuf::from("/tmp/xremail-test"),
+        std::path::PathBuf::from("/tmp/smail-test"),
         Services {
             accounts: AccountService::new(pool.clone()),
             messages: MessageService::new(pool.clone()),
@@ -74,7 +74,7 @@ fn app() -> (tauri::App<MockRuntime>, tauri::WebviewWindow<MockRuntime>) {
             attachments: AttachmentService::new(
                 pool.clone(),
                 MessageService::new(pool.clone()),
-                std::path::PathBuf::from("/tmp/xremail-test"),
+                std::path::PathBuf::from("/tmp/smail-test"),
             ),
         },
         Scheduler::with_options(
@@ -427,7 +427,7 @@ fn sync_account_rejects_an_unknown_account() {
 fn seed_mailbox(app: &tauri::App<MockRuntime>, account_id: &str) {
     let pool = app.state::<AppState>().pool().clone();
     tauri::async_runtime::block_on(async move {
-        xremail_store::dao::folder::upsert_folder(
+        smail_store::dao::folder::upsert_folder(
             &pool,
             &Folder {
                 id: "folder-1".to_string(),
@@ -448,7 +448,7 @@ fn seed_mailbox(app: &tauri::App<MockRuntime>, account_id: &str) {
         .await
         .expect("写入文件夹失败");
 
-        xremail_store::dao::message::upsert_message(
+        smail_store::dao::message::upsert_message(
             &pool,
             &Message {
                 id: "message-1".to_string(),
@@ -769,14 +769,14 @@ fn resend_uncertain_reports_camel_case_fields_and_a_missing_entry() {
 
 /// 一份可用的 DKIM 私钥（RFC 6376 之外的测试钥，2048 位 PKCS#1）。
 const DKIM_TEST_KEY: &str =
-    include_str!("../../../../crates/xremail-dkim/tests/fixtures/test_private_key.pem");
+    include_str!("../../../../crates/smail-dkim/tests/fixtures/test_private_key.pem");
 
 /// 给会走钥匙串的那几条用例装一把**内存**钥匙串。
 ///
 /// `set_dkim_config` 要把私钥写进平台钥匙串。真的写进系统钥匙串不行：
 /// 钥匙串是机器级设施、用例是并行跑的、账户 id 是随机 uuid（等于在跑测试的机器上留垃圾），
 /// 而 Linux 上根本没有实现。所以这里注入一份内存实现（见
-/// [`xremail_shell_lib::secrets::set_platform_store_for_test`]）。
+/// [`smail_shell_lib::secrets::set_platform_store_for_test`]）。
 ///
 /// 调用方**必须已经**持有 [`serial_guard`]：覆盖是进程级的，
 /// 同一个二进制里别的用例在同一刻也可能在用钥匙串。
@@ -787,7 +787,7 @@ fn memory_keychain() -> Injection {
     // 用例要核对条目时通过 `platform_store()` 拿——注入生效后它返回的就是这一份。
     // 这里的 `Arc` 不另存：覆盖槽里那份在守卫 drop 之前一直活着。
     install(
-        Arc::new(xremail_api::mock::InMemorySecretStore::new()),
+        Arc::new(smail_api::mock::InMemorySecretStore::new()),
         "command_ipc 的内存钥匙串",
     )
 }
@@ -933,7 +933,7 @@ fn clear_dkim_config_removes_the_configuration() {
     // 这是条同步用例，所以用 Tauri 的运行时驱动一次（与本文件里建连接池的那个
     // `block_on` 同一个运行时，原因见 `app()` 的说明）。
     let orphan = tauri::async_runtime::block_on(
-        xremail_shell_lib::secrets::platform_store().get(&format!("xremail:dkim:{account_id}")),
+        smail_shell_lib::secrets::platform_store().get(&format!("smail:dkim:{account_id}")),
     )
     .expect("读钥匙串失败");
     assert!(orphan.is_none(), "清掉配置之后钥匙串里不该还有私钥");

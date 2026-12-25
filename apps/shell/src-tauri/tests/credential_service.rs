@@ -35,19 +35,19 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use smail_api::mock::InMemorySecretStore;
+use smail_api::{NewAccountRequest, SecretStore, SecretStoreError, SecretValue};
+use smail_core::AppError;
+use smail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
+use smail_shell_lib::secrets::test_hooks::{Injection, install, serial_guard};
 use sqlx::SqlitePool;
-use xremail_api::mock::InMemorySecretStore;
-use xremail_api::{NewAccountRequest, SecretStore, SecretStoreError, SecretValue};
-use xremail_core::AppError;
-use xremail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
-use xremail_shell_lib::secrets::test_hooks::{Injection, install, serial_guard};
 // `self`（即 `secrets::`）只在下面那条 `#[cfg(not(windows))]` 的用例里用到：
 // 它验的是「非 Windows 的默认实现不静默降级」。Windows 上没有这个分支，
 // 不带 cfg 的话那边就是一条 unused import，而 CI 的 Windows job 带 -D warnings。
 #[cfg(not(windows))]
-use xremail_shell_lib::secrets;
-use xremail_shell_lib::secrets::secret_ref_for;
-use xremail_shell_lib::service::{AccountService, CredentialService};
+use smail_shell_lib::secrets;
+use smail_shell_lib::secrets::secret_ref_for;
+use smail_shell_lib::service::{AccountService, CredentialService};
 
 /// 测试里用的授权码。**不是**真口令，但当成真口令那样对待：它不该出现在库里。
 const AUTH_CODE: &str = "AUTOTEST-AUTH-CODE-9f3a";
@@ -64,10 +64,10 @@ struct Fixture {
 impl Fixture {
     /// 造套件。账户还没存过授权码（`secret_ref` 为 `None`）。
     async fn start() -> Self {
-        let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
             .await
             .expect("打开内存库失败");
-        xremail_store::migrate(&pool).await.expect("应用迁移失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
 
         let accounts = AccountService::new(pool.clone());
         let account_id = accounts
@@ -277,10 +277,7 @@ async fn save_puts_the_code_in_the_keychain_and_only_a_reference_in_the_database
         Some(secret_ref.as_str()),
         "库里应当记下规范引用"
     );
-    assert_eq!(
-        secret_ref,
-        format!("xremail:account:{}", fixture.account_id)
-    );
+    assert_eq!(secret_ref, format!("smail:account:{}", fixture.account_id));
 
     // 授权码明文**不在库里**：把整库每一张表、每一列都翻一遍。
     //
@@ -456,7 +453,7 @@ async fn a_failed_save_leaves_the_secret_ref_untouched() {
     let fixture = Fixture::start().await;
     // 前置：账户原本引用的那条条目「在钥匙串里是好的」——这里用另一个能读的账户状态
     // 模拟「之前存过、这次想换授权码」。换不成就必须保持原样。
-    let previous_ref = "xremail:account:previous-installation";
+    let previous_ref = "smail:account:previous-installation";
     fixture.set_secret_ref(Some(previous_ref)).await;
 
     let error = fixture
@@ -604,7 +601,7 @@ async fn forget_also_cleans_the_canonical_entry_when_the_ref_points_elsewhere() 
         .await
         .expect("预置规范条目失败");
     fixture
-        .set_secret_ref(Some("xremail:account:elsewhere"))
+        .set_secret_ref(Some("smail:account:elsewhere"))
         .await;
 
     let deleted = fixture

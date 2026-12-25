@@ -19,7 +19,7 @@
 验：
 1. 二进制能加载（`ldd` 无 `not found`）；
 2. 进程能起来并活过启动期（不是立刻崩）；
-3. 应用数据目录里建出了 `xremail.db`；
+3. 应用数据目录里建出了 `smail.db`；
 4. `_sqlx_migrations` 全部成功（`success = 1`），且条数与 `migrations/` 里的
    `.sql` 文件数一致——**这条能抓到「迁移写错但没人发现」**；
 5. 日志里没有 `panicked`；
@@ -63,7 +63,7 @@ BUNDLE_CANDIDATES = [
     ROOT / "target" / "release" / "bundle",
     ROOT / ".devcache" / "cargo-target" / "release" / "bundle",
 ]
-MIGRATIONS = ROOT / "crates" / "xremail-store" / "migrations"
+MIGRATIONS = ROOT / "crates" / "smail-store" / "migrations"
 
 
 def fail(message: str) -> None:
@@ -109,7 +109,7 @@ def main() -> None:
     ok(f"{package.name}（{package.stat().st_size / 1024 / 1024:.1f} MiB）")
 
     print("2. 取出可执行文件（不动系统）")
-    workdir = Path(tempfile.mkdtemp(prefix="xremail-verify-"))
+    workdir = Path(tempfile.mkdtemp(prefix="smail-verify-"))
     try:
         if kind == "deb":
             extracted = workdir / "root"

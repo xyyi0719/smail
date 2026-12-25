@@ -9,15 +9,15 @@
 //! 不依赖真实邮箱、凭据、网络或本机绝对路径
 //! （见 [TESTING_STRATEGY §5.2](../../../../docs/TESTING_STRATEGY.md)）。
 
-use sqlx::SqlitePool;
-use xremail_api::NewAccountRequest;
-use xremail_core::model::{
+use smail_api::NewAccountRequest;
+use smail_core::model::{
     Folder, Message, MessageFlags, OperationState, ProviderKind, SmtpAuth, SyncMode, TlsMode,
 };
-use xremail_shell_lib::service::{AccountService, MessageFlag, MessageService};
-use xremail_store::dao::folder as folder_dao;
-use xremail_store::dao::message as message_dao;
-use xremail_store::dao::operation as operation_dao;
+use smail_shell_lib::service::{AccountService, MessageFlag, MessageService};
+use smail_store::dao::folder as folder_dao;
+use smail_store::dao::message as message_dao;
+use smail_store::dao::operation as operation_dao;
+use sqlx::SqlitePool;
 
 /// 文件夹的 epoch。
 const EPOCH: i64 = 42;
@@ -89,10 +89,10 @@ fn message(account_id: &str, uid: i64) -> Message {
 ///
 /// `uidvalidity` 为 `None` 时模拟「文件夹还没同步过」。
 async fn setup(uidvalidity: Option<i64>) -> (SqlitePool, String, MessageService) {
-    let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+    let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
         .await
         .expect("打开内存库失败");
-    xremail_store::migrate(&pool).await.expect("应用迁移失败");
+    smail_store::migrate(&pool).await.expect("应用迁移失败");
 
     let accounts = AccountService::new(pool.clone());
     let account = accounts

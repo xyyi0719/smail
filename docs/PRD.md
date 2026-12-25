@@ -1,4 +1,4 @@
-# Xremail 产品需求文档（PRD）
+# Smail 产品需求文档（PRD）
 
 > **状态**：当前执行基线（v0.3 前端重构版，2026-12-23）  
 > **适用范围**：桌面端（Windows / Linux，预留 macOS）与移动端（Android）统一前端外壳 `apps/shell`。  
@@ -8,11 +8,11 @@
 
 ## 1. 文档定位与本轮边界
 
-本文档是 Xremail 的**产品功能单一事实来源（Single Source of Truth）**，用于终结需求散落在旧规划与代码注释中导致的 UI 摇摆与功能漏接。
+本文档是 Smail 的**产品功能单一事实来源（Single Source of Truth）**，用于终结需求散落在旧规划与代码注释中导致的 UI 摇摆与功能漏接。
 
 ### 1.1 本轮改造硬边界
 
-1. **只动前端 UI，不改 Rust 后端与数据库 Schema**：本轮全部能力建立在现有 30 个 Tauri Command（`apps/shell/src-tauri/src/cmd.rs`）与 11 类事件（`crates/xremail-core/src/event.rs`）之上，**完整接通后端已落地但前端未用上的全部能力**。
+1. **只动前端 UI，不改 Rust 后端与数据库 Schema**：本轮全部能力建立在现有 30 个 Tauri Command（`apps/shell/src-tauri/src/cmd.rs`）与 11 类事件（`crates/smail-core/src/event.rs`）之上，**完整接通后端已落地但前端未用上的全部能力**。
 2. **不造假功能、不编造数据**：后端尚未提供的聚合数据（如未选中文件夹的未读数、跨账户统一收件箱、编辑已建账户配置）明确划入 **P1**，界面上不得用假数字或占位空按钮糊弄。
 3. **布局基准锁定为「无顶栏极简三栏（B 方案）」**：桌面端延续 Apple Mail / Linear / WaftMail 式的安静三层平面，搜索内嵌在列表头部，吸收 Gmail 在高频处理（hover 快捷动作、多选批量栏、精简写信浮层、全套快捷键）上的效率设计；移动端与桌面端共用同一套设计语言与领域能力。
 

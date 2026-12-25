@@ -9,7 +9,7 @@
  *   让 webview 自己跳会把整个应用窗口换成那个网页。
  *
  * 渲染的 HTML 是**后端消毒过的**那份（`htmlSafe`），
- * 消毒本身在后端（`xremail-core::html`），用例在那边。
+ * 消毒本身在后端（`smail-core::html`），用例在那边。
  */
 import { screen } from "@testing-library/react";
 import { createBackend } from "../test/backend";

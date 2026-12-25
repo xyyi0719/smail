@@ -28,7 +28,7 @@ export default function VaultSyncPanel({ onImported }: { onImported?: () => void
   const [baseUrl, setBaseUrl] = useState(JIANGUO_BASE);
   const [username, setUsername] = useState("");
   const [appPassword, setAppPassword] = useState("");
-  const [remoteDir, setRemoteDir] = useState("xremail");
+  const [remoteDir, setRemoteDir] = useState("smail");
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState<"upload" | "import" | null>(null);
   const [message, setMessage] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
@@ -158,7 +158,7 @@ export default function VaultSyncPanel({ onImported }: { onImported?: () => void
                   className="vault-mono-input"
                   value={remoteDir}
                   onChange={(e) => setRemoteDir(e.target.value)}
-                  placeholder="xremail"
+                  placeholder="smail"
                   spellCheck={false}
                 />
               </label>

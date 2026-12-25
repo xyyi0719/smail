@@ -8,8 +8,8 @@
 //!
 //! ## 不给用户机器留垃圾
 //!
-//! * 每条用例用**唯一**的条目名（`xremail:test:<标签>:<随机后缀>`），
-//!   不会撞上真实账户条目（`xremail:account:<uuid>`），也不会和并行用例互相干扰。
+//! * 每条用例用**唯一**的条目名（`smail:test:<标签>:<随机后缀>`），
+//!   不会撞上真实账户条目（`smail:account:<uuid>`），也不会和并行用例互相干扰。
 //! * [`TestEntry`] 在 `Drop` 时删掉条目：断言中途失败也要清理干净。
 //!
 //! ## 为什么这些用例要**串行**跑（R49）
@@ -29,10 +29,10 @@
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use smail_api::SecretStoreError;
+use smail_api::secret::{SecretStore, SecretValue};
+use smail_shell_lib::secrets::windows_store::WindowsSecretStore;
 use windows::Win32::Security::Credentials::CRED_MAX_CREDENTIAL_BLOB_SIZE;
-use xremail_api::SecretStoreError;
-use xremail_api::secret::{SecretStore, SecretValue};
-use xremail_shell_lib::secrets::windows_store::WindowsSecretStore;
 
 /// 驱动一次异步调用。
 ///
@@ -70,7 +70,7 @@ fn unique_ref(tag: &str) -> String {
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
-    format!("xremail:test:{tag}:{nanos:x}-{}-{seq}", std::process::id())
+    format!("smail:test:{tag}:{nanos:x}-{}-{seq}", std::process::id())
 }
 
 /// 一条测试用的凭据条目。

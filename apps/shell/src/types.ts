@@ -1,7 +1,7 @@
 /**
  * 与 Rust 侧对应的类型定义。
  *
- * 命名规则：camelCase（`xremail-core` 的 `Account` 标了
+ * 命名规则：camelCase（`smail-core` 的 `Account` 标了
  * `#[serde(rename_all = "camelCase")]`）。
  *
  * 枚举值保持 Rust 侧的显式 serde 名（`netease_163` 等）——
@@ -64,7 +64,7 @@ export const SYNC_MODE_LABELS: Record<SyncMode, string> = {
   poll: "轮询",
 };
 
-/** 服务器配置（对应 `xremail_core::model::ServerConfig`）。 */
+/** 服务器配置（对应 `smail_core::model::ServerConfig`）。 */
 export interface ServerConfig {
   imapHost: string;
   imapPort: number;
@@ -75,7 +75,7 @@ export interface ServerConfig {
   smtpAuth: SmtpAuth;
 }
 
-/** 一个账户（对应 `xremail_core::model::Account`）。 */
+/** 一个账户（对应 `smail_core::model::Account`）。 */
 export interface Account {
   id: string;
   email: string;
@@ -95,7 +95,7 @@ export interface Account {
   updatedAt: number;
 }
 
-/** 新增账户的请求（对应 `xremail_api::NewAccountRequest`）。 */
+/** 新增账户的请求（对应 `smail_api::NewAccountRequest`）。 */
 export interface NewAccountRequest {
   email: string;
   provider: ProviderKind;
@@ -131,7 +131,7 @@ export interface Folder {
 /** 邮件列表前端快捷筛选。 */
 export type MailFilter = "all" | "unread" | "starred";
 
-/** 账户同步生命周期状态（对应 `xremail_core::model::SyncState`，snake_case）。 */
+/** 账户同步生命周期状态（对应 `smail_core::model::SyncState`，snake_case）。 */
 export type SyncState =
   | "idle"
   | "connecting"
@@ -205,7 +205,7 @@ export function findArchiveFolder(folders: Folder[]): Folder | null {
   );
 }
 
-/** 一个邮件地址（对应 `xremail_core::model::Address`）。 */
+/** 一个邮件地址（对应 `smail_core::model::Address`）。 */
 export interface Address {
   name: string | null;
   email: string;
@@ -223,7 +223,7 @@ export function shortName(a: Address): string {
   return at > 0 ? a.email.slice(0, at) : a.email;
 }
 
-/** 一封邮件（对应 `xremail_core::model::Message`）。 */
+/** 一封邮件（对应 `smail_core::model::Message`）。 */
 export interface Message {
   id: string;
   accountId: string;
@@ -253,7 +253,7 @@ export interface Message {
   updatedAt: number;
 }
 
-/** 一封邮件的正文（对应 `xremail_shell_lib::service::message::MessageBodyView`）。 */
+/** 一封邮件的正文（对应 `smail_shell_lib::service::message::MessageBodyView`）。 */
 export interface MessageBody {
   messageId: string;
   textPlain: string | null;
@@ -324,7 +324,7 @@ export interface AppInfo {
   dataDir: string | null;
 }
 
-/** IMAP 标记位（与 `xremail_core::model::MessageFlags` 一致）。 */
+/** IMAP 标记位（与 `smail_core::model::MessageFlags` 一致）。 */
 export const FLAG_SEEN = 1 << 0;
 export const FLAG_ANSWERED = 1 << 1;
 export const FLAG_FLAGGED = 1 << 2;
@@ -562,7 +562,7 @@ export function describeFlagIntent(result: FlagIntentResult): Notice {
 }
 
 /**
- * 各服务商的服务器预设（**必须与 `xremail-core::model::ProviderKind::presets()`
+ * 各服务商的服务器预设（**必须与 `smail-core::model::ProviderKind::presets()`
  * 逐字段一致**——那边是权威来源，这里是给表单即时预填的镜像）。
  *
  * ## 为什么要在前端镜像一份

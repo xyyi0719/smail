@@ -12,19 +12,19 @@
 //!
 //! 不依赖真实邮箱、凭据、网络或本机绝对路径
 //! （见 [TESTING_STRATEGY §5.2](../../../../docs/TESTING_STRATEGY.md)）：
-//! 服务器是 `xremail-testkit` 里的假 SMTP 服务器。
+//! 服务器是 `smail-testkit` 里的假 SMTP 服务器。
 
+use smail_api::{NewAccountRequest, SecretValue};
+use smail_core::AppError;
+use smail_core::model::{ProviderKind, SendState, SmtpAuth, SyncMode, TlsMode};
+use smail_protocol_imap::TlsTrust as ImapTlsTrust;
+use smail_protocol_smtp::TlsTrust;
+use smail_shell_lib::service::account::AccountService;
+use smail_shell_lib::service::compose::{ComposeService, DraftInput, SendResultState};
+use smail_store::dao::send_queue as send_queue_dao;
+use smail_testkit::smtp::{FakeSmtpServer, SmtpServerConfig};
+use smail_testkit::{FakeImapServer, MailboxFixture, ServerConfig};
 use sqlx::SqlitePool;
-use xremail_api::{NewAccountRequest, SecretValue};
-use xremail_core::AppError;
-use xremail_core::model::{ProviderKind, SendState, SmtpAuth, SyncMode, TlsMode};
-use xremail_protocol_imap::TlsTrust as ImapTlsTrust;
-use xremail_protocol_smtp::TlsTrust;
-use xremail_shell_lib::service::account::AccountService;
-use xremail_shell_lib::service::compose::{ComposeService, DraftInput, SendResultState};
-use xremail_store::dao::send_queue as send_queue_dao;
-use xremail_testkit::smtp::{FakeSmtpServer, SmtpServerConfig};
-use xremail_testkit::{FakeImapServer, MailboxFixture, ServerConfig};
 
 /// 假服务器的登录凭据。
 const USER: &str = "user@163.com";
@@ -62,10 +62,10 @@ impl Fixture {
         .await
         .expect("假 IMAP 服务器启动失败");
 
-        let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
             .await
             .expect("打开内存库失败");
-        xremail_store::migrate(&pool).await.expect("应用迁移失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
 
         let accounts = AccountService::new(pool.clone());
         let account_id = accounts
@@ -108,10 +108,10 @@ impl Fixture {
 
     /// 造一套不连任何服务器的套件（只测存草稿）。
     async fn offline() -> Self {
-        let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
             .await
             .expect("打开内存库失败");
-        xremail_store::migrate(&pool).await.expect("应用迁移失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
         let accounts = AccountService::new(pool.clone());
         let account_id = accounts
             .create(NewAccountRequest {
@@ -142,7 +142,7 @@ impl Fixture {
     }
 
     /// 这套件里的那封信在库里的样子。
-    async fn stored(&self) -> xremail_core::model::SendQueueEntry {
+    async fn stored(&self) -> smail_core::model::SendQueueEntry {
         let rows = send_queue_dao::list_entries(&self.pool, &self.account_id)
             .await
             .unwrap();
@@ -346,10 +346,10 @@ async fn unreachable_server_does_not_leave_the_row_running() {
     let host = server.host().to_string();
     server.shutdown().await;
 
-    let pool = xremail_store::open_pool_in_memory(&xremail_store::PoolConfig::default())
+    let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
         .await
         .unwrap();
-    xremail_store::migrate(&pool).await.unwrap();
+    smail_store::migrate(&pool).await.unwrap();
     let accounts = AccountService::new(pool.clone());
     let account_id = accounts
         .create(NewAccountRequest {
@@ -420,7 +420,7 @@ async fn bcc_recipient_is_only_in_the_envelope() {
 /// 而 `state` 是前端决定「能不能重发」的依据，错了就是重复发信。
 #[test]
 fn send_result_serializes_the_way_the_frontend_expects() {
-    use xremail_shell_lib::service::compose::SendResult;
+    use smail_shell_lib::service::compose::SendResult;
 
     for (state, expected) in [
         (SendResultState::Sent, "sent"),
@@ -519,11 +519,11 @@ async fn a_blocked_attachment_extension_is_rejected() {
 
     // 附件是**路径**式的（前端选文件只拿得到路径，字节由后端读），
     // 所以这里得真的有个文件。
-    let path = std::env::temp_dir().join(format!("xremail-test-{}-virus.exe", std::process::id()));
+    let path = std::env::temp_dir().join(format!("smail-test-{}-virus.exe", std::process::id()));
     std::fs::write(&path, b"MZ fake").expect("写临时文件失败");
 
     let mut input = draft(&fixture.account_id);
-    input.attachments = vec![xremail_shell_lib::service::compose::DraftAttachment {
+    input.attachments = vec![smail_shell_lib::service::compose::DraftAttachment {
         name: "virus.exe".to_string(),
         mime: String::new(),
         size: 0,

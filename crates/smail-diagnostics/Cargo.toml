@@ -1,0 +1,31 @@
+[package]
+name = "smail-diagnostics"
+description = "Smail developer diagnostics: tools that need both the IMAP and the MIME layers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dependencies]
+# 诊断工具同时用到**协议层**（IMAP）与**内容层**（MIME/charset），
+# 而这两层之间不应该有依赖关系——所以工具单独成 crate。
+smail-protocol-imap = { path = "../smail-protocol-imap" }
+# SMTP 探测工具用（与 IMAP 探测工具并列）。
+smail-protocol-smtp = { path = "../smail-protocol-smtp" }
+smail-message = { path = "../smail-message" }
+# 同步冒烟测试要用。
+smail-sync = { path = "../smail-sync" }
+smail-store = { path = "../smail-store" }
+smail-core = { path = "../smail-core" }
+# 「建议配置」块要用领域模型的 serde 名（"implicit" / "login" …）。
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+# SMTP 探测工具的端到端自检：假 SMTP 服务器（见 crates/smail-testkit/src/smtp.rs）。
+smail-testkit = { path = "../smail-testkit" }
+tokio = { workspace = true }

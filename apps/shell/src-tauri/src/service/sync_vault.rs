@@ -22,17 +22,17 @@
 //! 这满足「换设备同步一次就能用」的主诉求，且**不会丢数据**（最坏情况是
 //! 用户手动删了再导）。真正的双向合并留给后续（L2 完整版）。
 
-use xremail_api::SecretValue;
-use xremail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
-use xremail_core::{AppError, AppResult};
-use xremail_vault::webdav::{WebDavClient, WebDavConfig};
-use xremail_vault::{VaultAccount, VaultPayload};
+use smail_api::SecretValue;
+use smail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
+use smail_core::{AppError, AppResult};
+use smail_vault::webdav::{WebDavClient, WebDavConfig};
+use smail_vault::{VaultAccount, VaultPayload};
 
 use crate::service::AccountService;
 use crate::service::credential::CredentialService;
 
 /// 远端文件名。
-pub const REMOTE_FILENAME: &str = "xremail-vault.bin";
+pub const REMOTE_FILENAME: &str = "smail-vault.bin";
 
 /// 同步结果（回给前端展示）。
 #[derive(Debug, Clone)]
@@ -110,17 +110,17 @@ impl SyncVaultService {
         }
 
         let payload = VaultPayload::new(vault_accounts.clone(), now_ms, device_id);
-        let ciphertext = xremail_vault::seal_payload(
+        let ciphertext = smail_vault::seal_payload(
             &payload,
             passphrase.as_bytes(),
-            xremail_vault::KdfParams::DEFAULT,
+            smail_vault::KdfParams::DEFAULT,
         )
         .map_err(|e| AppError::Storage(e.to_string()))?;
 
         let dav_owned = dav.clone();
         let bytes = ciphertext.clone();
         // ureq 是阻塞的：放到阻塞线程池，别堵 tokio 的 worker。
-        tokio::task::spawn_blocking(move || -> Result<(), xremail_vault::webdav::WebDavError> {
+        tokio::task::spawn_blocking(move || -> Result<(), smail_vault::webdav::WebDavError> {
             let client = WebDavClient::new(dav_owned)?;
             client.ensure_dir()?;
             client.put(REMOTE_FILENAME, &bytes)?;
@@ -149,7 +149,7 @@ impl SyncVaultService {
 
         let dav_owned = dav.clone();
         let ciphertext = tokio::task::spawn_blocking(
-            move || -> Result<Option<Vec<u8>>, xremail_vault::webdav::WebDavError> {
+            move || -> Result<Option<Vec<u8>>, smail_vault::webdav::WebDavError> {
                 let client = WebDavClient::new(dav_owned)?;
                 client.get(REMOTE_FILENAME)
             },
@@ -164,14 +164,13 @@ impl SyncVaultService {
             ));
         };
 
-        let payload = xremail_vault::open_payload(&ciphertext, passphrase.as_bytes()).map_err(
-            |e| match e {
-                xremail_vault::VaultError::Open => {
+        let payload =
+            smail_vault::open_payload(&ciphertext, passphrase.as_bytes()).map_err(|e| match e {
+                smail_vault::VaultError::Open => {
                     AppError::Invalid("主密码不对，或同步数据已损坏".into())
                 }
                 other => AppError::Invalid(other.to_string()),
-            },
-        )?;
+            })?;
 
         let existing = self.accounts.list().await?;
         // 用 HashSet 并**在循环内持续加入**：既挡住"本机已有"，也挡住
@@ -268,8 +267,8 @@ fn to_vault_account(account: &Account, credential: String) -> VaultAccount {
 /// 载荷条目 → 新建账户请求。
 fn vault_to_new_account_request(
     self_v: &VaultAccount,
-) -> AppResult<xremail_api::account::NewAccountRequest> {
-    Ok(xremail_api::account::NewAccountRequest {
+) -> AppResult<smail_api::account::NewAccountRequest> {
+    Ok(smail_api::account::NewAccountRequest {
         email: self_v.email.clone(),
         provider: provider_from_str(&self_v.provider),
         display_name: self_v.display_name.clone(),
@@ -354,8 +353,8 @@ fn sync_mode_from_str(s: &str) -> SyncMode {
 }
 
 /// 把 WebDAV 错误映射成**语义化**的 AppError——用户能据此判断该改密码还是重试。
-fn map_webdav_error(error: xremail_vault::webdav::WebDavError) -> AppError {
-    use xremail_vault::webdav::WebDavError as W;
+fn map_webdav_error(error: smail_vault::webdav::WebDavError) -> AppError {
+    use smail_vault::webdav::WebDavError as W;
     match error {
         W::Unauthorized => AppError::Invalid(
             "坚果云认证失败：请检查账号与「应用密码」是否正确（不是登录密码）".into(),

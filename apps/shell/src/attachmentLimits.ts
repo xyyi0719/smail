@@ -3,7 +3,7 @@
  *
  * ## 唯一事实来源在后端
  *
- * 三个数字定义在 `crates/xremail-core/src/attachment.rs`
+ * 三个数字定义在 `crates/smail-core/src/attachment.rs`
  * （`MAX_ATTACHMENT_BYTES` / `MAX_ATTACHMENTS_PER_MESSAGE` /
  * `MAX_TOTAL_ATTACHMENT_BYTES`），由 Tauri 命令 `attachment_limits` 原样转发。
  * **这个文件里不写任何数字**：它只是把命令的结果缓存下来，
@@ -17,7 +17,7 @@
  * `apps/shell/src/__tests__/attachment-limits.test.ts`（本文件 == 命令返回值，
  * 且喂一组**与真实值不同的**数字时阈值会跟着变）。
  * 「后端别把 18 改成 20」这件事本文件管不了，由
- * `crates/xremail-core/tests/limits_match_the_backend.rs` 钉住数值。
+ * `crates/smail-core/tests/limits_match_the_backend.rs` 钉住数值。
  *
  * ## 拿不到后端数字时怎么办
  *
@@ -26,7 +26,7 @@
  * （后端本来就会再校验一遍，前端这一道只是提前给个友好的错误）。
  */
 
-/** 与 `xremail_shell_lib::cmd::AttachmentLimits` 一致（serde camelCase）。 */
+/** 与 `smail_shell_lib::cmd::AttachmentLimits` 一致（serde camelCase）。 */
 export interface AttachmentLimits {
   /** 单个附件的字节上限。 */
   maxAttachmentBytes: number;

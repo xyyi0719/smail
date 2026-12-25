@@ -6,7 +6,7 @@
  * 全是本地时区。
  *
  * 单位约定：`dateSent` / `internalDate` 都是 **epoch 毫秒**
- * （见 `crates/xremail-core/src/model.rs` 的字段注释）。
+ * （见 `crates/smail-core/src/model.rs` 的字段注释）。
  */
 
 /** 取显示用时间：优先 `Date` 头，缺失时退回 `INTERNALDATE`。 */
