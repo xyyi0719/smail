@@ -62,7 +62,8 @@ function AccountList({
       );
       onChanged();
     } catch (e) {
-      onNotice({ kind: "error", text: `忘记凭据失败：${String(e)}` });
+      const msg = String(e).replace(/^删除授权码失败：/, "");
+      onNotice({ kind: "error", text: `忘记凭据失败：${msg}` });
     }
   };
 
@@ -217,6 +218,7 @@ function AccountList({
 
               <div className="settings-sync-row">
                 <SyncPanel
+                  key={selected.id}
                   account={selected}
                   onSynced={onSynced}
                   onError={onError}
@@ -277,7 +279,7 @@ function AccountList({
           {/* 分组三：DKIM 发信签名 */}
           <div className="settings-block">
             <h4 className="settings-group-label">邮件签名（DKIM）</h4>
-            <DkimPanel account={selected} onNotice={onNotice} />
+            <DkimPanel key={selected.id} account={selected} onNotice={onNotice} />
           </div>
         </>
       )}

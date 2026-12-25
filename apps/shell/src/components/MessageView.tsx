@@ -91,7 +91,7 @@ function MessageView({
     setMoveOpen(false);
     setMobMoveOpen(false);
     setMetaExpanded(false);
-  }, [message.uid]);
+  }, [accountId, folderId, message.uid]);
 
   useEffect(() => {
     let disposed = false;

@@ -7,6 +7,9 @@
 #
 # ## 两个平台怎么出包
 #
+# * **Linux**：跑在 `ubuntu-24.04`（避免 Ubuntu 26.04 的高版本 glibc 导致旧发行版
+#   无法加载 .deb），打 `.deb` 与 `.AppImage`，并用 `verify_linux_runtime.py`
+#   在 Xvfb 里实跑核验迁移与托盘图标渲染。
 # * **Windows**：跑在 `windows-latest` 原生 runner 上。Windows 安装包（MSI/NSIS）
 #   必须在 Windows 上打——Linux 交叉编译 Tauri 的 Windows 目标要额外配
 #   NSIS + wix + 交叉工具链，本机没有也不该硬凑。
@@ -208,14 +211,75 @@ jobs:
           path: apps/shell/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
+  # ---------------------------------------------------------------- Linux
+  linux:
+    name: Linux 安装包
+    # 固定 ubuntu-24.04（glibc 2.39），避免 ubuntu-latest 切到 26.04（glibc 2.43）
+    # 后产出的 .deb 在 22.04/24.04 上报 GLIBC_2.xx not found。
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            patchelf \
+            xvfb \
+            dpkg \
+            libayatana-appindicator3-dev \
+            || sudo apt-get install -y \
+              libwebkit2gtk-4.1-dev \
+              librsvg2-dev \
+              patchelf \
+              xvfb \
+              dpkg \
+              libappindicator3-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            crates/* -> target
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install frontend dependencies
+        working-directory: apps/shell
+        run: npm ci
+
+      - name: Build Linux bundles
+        working-directory: apps/shell
+        env:
+          SQLX_OFFLINE: "true"
+        run: npx tauri build --bundles deb,appimage
+
+      - name: Verify Linux deb runtime in Xvfb
+        run: python3 scripts/verify_linux_runtime.py deb
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundles
+          path: |
+            target/release/bundle/deb/*.deb
+            target/release/bundle/appimage/*.AppImage
+            apps/shell/src-tauri/target/release/bundle/deb/*.deb
+            apps/shell/src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+
   # ---------------------------------------------------------------- Release
   publish:
     name: 挂到 Release
-    # **两个都等**：Android 虽可能被跳过（无 secrets），但成功时它的 APK 必须挂上去。
-    # 之前只写了 `needs: [windows]`，结果 Release 里只有 exe/msi，APK 被漏掉。
-    needs: [windows, android]
-    # Android 在没有 secrets 时是 `skipped`（不是 failure）。`always()` 让 publish
-    # 在这两种情况下都继续；`!failure() && !cancelled()` 保证真的失败时不发。
+    # 三个平台都等；Android 在无 secrets 时为 skipped（非 failure）。
+    needs: [windows, linux, android]
     if: always() && !failure() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -238,6 +302,12 @@ jobs:
           name: windows-bundles
           path: dist/windows
 
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-bundles
+          path: dist/linux
+
       - name: Download Android artifacts (if any)
         uses: actions/download-artifact@v4
         continue-on-error: true
@@ -255,4 +325,6 @@ jobs:
           files: |
             dist/windows/**/*.msi
             dist/windows/**/*.exe
+            dist/linux/**/*.deb
+            dist/linux/**/*.AppImage
             dist/android/**/*.apk

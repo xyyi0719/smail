@@ -142,4 +142,26 @@ test.describe("桌面 UI 冒烟", () => {
     expect(created).toBeGreaterThanOrEqual(0);
     expect(calls.indexOf("save_credential")).toBeGreaterThan(created);
   });
+
+  test("设置页内报错 Toast 显示在弹窗之上，点击关闭不会误关设置", async ({ page, app }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await app.openFolder();
+    await page.getByTestId("settings-toggle").click();
+    await page.getByRole("button", { name: "忘记凭据" }).click();
+
+    const notice = page.getByTestId("app-notice");
+    await expect(notice).toBeVisible();
+
+    const topIsNotice = await notice.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      return Boolean(top && el.contains(top));
+    });
+    expect(topIsNotice).toBe(true);
+
+    await page.getByRole("button", { name: "关闭提示" }).click();
+    await expect(notice).toHaveCount(0);
+    // 设置弹窗仍然开着
+    await expect(page.getByRole("button", { name: "关闭设置" })).toBeVisible();
+  });
 });

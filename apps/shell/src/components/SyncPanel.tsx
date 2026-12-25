@@ -74,7 +74,11 @@ function SyncPanel({
       });
       onChanged();
     } catch (e) {
-      onNotice({ kind: "error", text: `保存授权码失败：${String(e)}` });
+      const msg = String(e);
+      onNotice({
+        kind: "error",
+        text: msg.startsWith("保存授权码失败") ? msg : `保存授权码失败：${msg}`,
+      });
     } finally {
       setSaving(false);
     }

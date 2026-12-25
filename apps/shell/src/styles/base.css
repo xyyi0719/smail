@@ -178,12 +178,12 @@ select:focus-visible {
   color: var(--text-tertiary);
 }
 
-/* ---- 全局左下角浮层 Toast 栈（z-index: 50，不推挤主布局） ---- */
+/* ---- 全局左下角浮层 Toast 栈（z-index: 95，高于所有模态弹窗，不推挤主布局） ---- */
 .toast-stack {
   position: fixed;
   left: 16px;
   bottom: 16px;
-  z-index: 50;
+  z-index: 95;
   display: flex;
   flex-direction: column;
   max-width: min(400px, calc(100vw - 32px));

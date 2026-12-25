@@ -154,4 +154,52 @@ describe("授权码保存", () => {
     expect(notice).toHaveTextContent("当前平台暂不支持保存凭据");
     expect(notice).toHaveClass("app-notice-error");
   });
+
+  it("后端错误已含「保存授权码失败：」前缀时不重复拼接", async () => {
+    const backend = backendWithAccount();
+    backend.saveError = new Error("保存授权码失败：Secret Service 不可用");
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
+
+    const input = await screen.findByLabelText(/IMAP 授权码/);
+    await user.type(input, CREDENTIAL);
+    await user.click(screen.getByRole("button", { name: /保存授权码到系统凭据库/ }));
+    await settle();
+
+    const notice = screen.getByTestId("app-notice");
+    expect(notice.textContent).toContain("保存授权码失败：Secret Service 不可用");
+    expect(notice.textContent).not.toContain("保存授权码失败：保存授权码失败：");
+  });
+
+  it("切换账户时会清空上一个账户未提交的授权码与 DKIM 私钥输入", async () => {
+    const backend = createBackend({
+      accounts: [
+        makeAccount({ id: "acc-1", email: "one@163.com" }),
+        makeAccount({ id: "acc-2", email: "two@qq.com" }),
+      ],
+    });
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
+
+    await user.type(await screen.findByLabelText(/IMAP 授权码/), CREDENTIAL);
+    await user.type(await screen.findByLabelText(/私钥 PEM/), "-----BEGIN TEST-----");
+
+    await user.click(screen.getByRole("button", { name: "two@qq.com" }));
+    await settle();
+
+    expect(await screen.findByLabelText(/IMAP 授权码/)).toHaveValue("");
+    expect(await screen.findByLabelText(/私钥 PEM/)).toHaveValue("");
+  });
+
+  it("在设置页点击同步后会显示同步完成提示", async () => {
+    const backend = backendWithAccount();
+    const { user, openSettings } = await renderApp(backend);
+    await openSettings();
+
+    await user.type(await screen.findByLabelText(/IMAP 授权码/), CREDENTIAL);
+    await user.click(screen.getByRole("button", { name: "同步" }));
+    await settle();
+
+    expect(screen.getByTestId("app-notice")).toHaveTextContent("同步完成");
+  });
 });
