@@ -72,7 +72,7 @@
   * `20`：右下角写信浮层（非模态）
   * `30`：移动端底部 Dock 与悬浮写信钮 / 详情底部动作条
   * `40`：搜索下拉、行内/工具条弹出菜单（如「移动到…」Popover）
-  * `50`：全局左下角 Toast 通知栈
+  * `95`：全局左下角 Toast 通知栈（高于所有模态与半屏弹层，确保设置页/弹窗内报错立即可见）
   * `60`：移动端底部半屏弹层（邮箱/文件夹选择 Sheet）
   * `70`：居中设置模态（Overlay `70` / Content `71`）
   * `80`：二级确认/子模态（添加账户、删除账户确认、关闭草稿确认、快捷键速查 Overlay `80` / Content `81`）
@@ -224,7 +224,7 @@
 
 ### 3.7 全局反馈（Toast）与快捷键速查
 
-* **Toast 浮层栈**：固定左下角（`left: 16px; bottom: 16px; z-index: 50`），不参与文档流，绝不推挤三栏布局。支持 `ok / info / warn / unknown / error` 五级图标与柔和底色，保持 `data-testid="app-notice"`、`data-testid="app-error"`、`data-testid="attachment-error"` 契约。
+* **Toast 浮层栈与弹窗内提示**：主界面下固定左下角（`left: 16px; bottom: 16px; z-index: 95`），高于全部浮层且不推挤三栏布局；打开设置或添加账户模态时，由当前顶层弹窗直接内联挂载在标题栏下方（既避免被遮罩遮挡，也避免被 Radix `aria-hidden` 屏蔽关闭按钮）。保持 `data-testid="app-notice"`、`data-testid="app-error"`、`data-testid="attachment-error"` 唯一契约。
 * **快捷键速查（`?`）**：居中轻量 Radix Dialog，分「导航 / 邮件操作 / 写信与搜索」三栏列出，按 `Esc` 或 `?` 关闭。
 
 ---

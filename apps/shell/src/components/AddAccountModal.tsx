@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ChevronDown, ChevronLeft, X } from "lucide-react";
 import type {
@@ -53,12 +53,19 @@ interface Props {
   /** 账户建好了（可能带 id）：外层刷新列表、选中新账户并可选提示立即同步。 */
   onCreated: (account: Account, credentialSaved: boolean) => void;
   onError: (message: string) => void;
+  feedback?: ReactNode;
 }
 
 /**
  * 添加账户：两步（先在画廊选服务商，再填表单）。
  */
-export default function AddAccountModal({ open, onOpenChange, onCreated, onError }: Props) {
+export default function AddAccountModal({
+  open,
+  onOpenChange,
+  onCreated,
+  onError,
+  feedback,
+}: Props) {
   const [step, setStep] = useState<"pick" | "form">("pick");
   const [form, setForm] = useState<NewAccountRequest>(EMPTY);
   const [credential, setCredential] = useState("");
@@ -163,7 +170,15 @@ export default function AddAccountModal({ open, onOpenChange, onCreated, onError
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="add-overlay" />
-        <Dialog.Content className="add-modal" aria-describedby={undefined}>
+        <Dialog.Content
+          className="add-modal"
+          aria-describedby={undefined}
+          onInteractOutside={(event) => {
+            if (event.target instanceof Element && event.target.closest(".toast-stack")) {
+              event.preventDefault();
+            }
+          }}
+        >
           <header className="add-head">
             <div className="add-head-title-wrap">
               {step === "form" && activeProviderMeta && (
@@ -186,6 +201,8 @@ export default function AddAccountModal({ open, onOpenChange, onCreated, onError
               <X size={16} strokeWidth={2} aria-hidden="true" />
             </Dialog.Close>
           </header>
+
+          {feedback && <div className="add-feedback">{feedback}</div>}
 
           <div className="add-body">
             {step === "pick" ? (

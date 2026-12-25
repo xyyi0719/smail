@@ -366,7 +366,12 @@ function App() {
     if (!pendingOpen || folderId !== pendingOpen.folderId || messages.length === 0) {
       return;
     }
-    const found = messages.find((item) => item.uid === pendingOpen.uid);
+    const found = messages.find(
+      (item) =>
+        item.accountId === pendingOpen.accountId &&
+        item.folderId === pendingOpen.folderId &&
+        item.uid === pendingOpen.uid,
+    );
     if (found) {
       setMessage(found);
       setPendingOpen(null);
@@ -387,7 +392,7 @@ function App() {
   );
 
   const handleSynced = useCallback(
-    async (_result: SyncResult) => {
+    async (result: SyncResult) => {
       if (accountId) {
         const nextFolders = await invoke<Folder[]>("list_folders", { accountId });
         setFolders(nextFolders);
@@ -395,8 +400,12 @@ function App() {
           setMessages(await invoke<Message[]>("list_messages", { accountId, folderId }));
         }
       }
+      showNotice({
+        kind: "ok",
+        text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
+      });
     },
-    [accountId, folderId],
+    [accountId, folderId, showNotice],
   );
 
   const handleError = useCallback((msg: string) => setError(msg), []);
@@ -423,11 +432,11 @@ function App() {
           await handleSynced(result);
         } else {
           await refresh();
+          showNotice({
+            kind: "ok",
+            text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
+          });
         }
-        showNotice({
-          kind: "ok",
-          text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
-        });
       } catch (e) {
         setSyncStates((prev) => ({ ...prev, [targetAccountId]: "failed" }));
         setError(String(e));
@@ -859,6 +868,71 @@ function App() {
           ? AlertCircle
           : Info;
   const NoticeIcon = noticeIcon;
+  const feedbackContent =
+    error || attachmentError || notice ? (
+      <>
+        {error && (
+          <div className="app-error" data-testid="app-error" role="alert">
+            <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
+            <span className="app-notice-text">操作失败：{error}</span>
+            <button
+              type="button"
+              className="app-notice-close"
+              aria-label="关闭错误"
+              onClick={() => setError(null)}
+            >
+              <X size={13} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+
+        {attachmentError && (
+          <div className="app-error" data-testid="attachment-error" role="alert">
+            <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
+            <span className="app-notice-text">附件：{attachmentError}</span>
+            <button
+              type="button"
+              className="app-notice-close"
+              aria-label="关闭附件错误"
+              onClick={() => setAttachmentError(null)}
+            >
+              <X size={13} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+
+        {notice && (
+          <div
+            className={`app-notice app-notice-${notice.kind}`}
+            role="status"
+            data-testid="app-notice"
+          >
+            <NoticeIcon size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
+            <span className="app-notice-text">{notice.text}</span>
+            {noticeAction && (
+              <button
+                type="button"
+                className="app-notice-action"
+                onClick={noticeAction.onClick}
+              >
+                {noticeAction.label}
+              </button>
+            )}
+            <button
+              type="button"
+              className="app-notice-close"
+              aria-label="关闭提示"
+              onClick={() => {
+                setNotice(null);
+                setNoticeAction(null);
+              }}
+            >
+              <X size={13} strokeWidth={2} />
+            </button>
+          </div>
+        )}
+      </>
+    ) : null;
 
   return (
     <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
@@ -875,6 +949,7 @@ function App() {
         onNotice={handleNotice}
         onChanged={refresh}
         onAddAccount={() => setAddAccountOpen(true)}
+        feedback={settingsOpen && !addAccountOpen ? feedbackContent : null}
       />
 
       <AddAccountModal
@@ -898,74 +973,14 @@ function App() {
           }
         }}
         onError={handleError}
+        feedback={addAccountOpen ? feedbackContent : null}
       />
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
-      {/* ---- 全局左下角浮层 Toast 栈（不推挤三栏布局） ---- */}
-      {(error || attachmentError || notice) && (
-        <div className="toast-stack">
-          {error && (
-            <div className="app-error" data-testid="app-error" role="alert">
-              <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-              <span className="app-notice-text">操作失败：{error}</span>
-              <button
-                type="button"
-                className="app-notice-close"
-                aria-label="关闭错误"
-                onClick={() => setError(null)}
-              >
-                <X size={13} strokeWidth={2} />
-              </button>
-            </div>
-          )}
-
-          {attachmentError && (
-            <div className="app-error" data-testid="attachment-error" role="alert">
-              <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-              <span className="app-notice-text">附件：{attachmentError}</span>
-              <button
-                type="button"
-                className="app-notice-close"
-                aria-label="关闭附件错误"
-                onClick={() => setAttachmentError(null)}
-              >
-                <X size={13} strokeWidth={2} />
-              </button>
-            </div>
-          )}
-
-          {notice && (
-            <div
-              className={`app-notice app-notice-${notice.kind}`}
-              role="status"
-              data-testid="app-notice"
-            >
-              <NoticeIcon size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-              <span className="app-notice-text">{notice.text}</span>
-              {noticeAction && (
-                <button
-                  type="button"
-                  className="app-notice-action"
-                  onClick={noticeAction.onClick}
-                >
-                  {noticeAction.label}
-                </button>
-              )}
-              <button
-                type="button"
-                className="app-notice-close"
-                aria-label="关闭提示"
-                onClick={() => {
-                  setNotice(null);
-                  setNoticeAction(null);
-                }}
-              >
-                <X size={13} strokeWidth={2} />
-              </button>
-            </div>
-          )}
-        </div>
+      {/* ---- 全局左下角浮层 Toast 栈（仅在无模态弹窗接管时渲染） ---- */}
+      {!settingsOpen && !addAccountOpen && feedbackContent && (
+        <div className="toast-stack">{feedbackContent}</div>
       )}
 
       {/* ---- 骨架屏 ---- */}

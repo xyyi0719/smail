@@ -86,7 +86,11 @@ def find_package(kind: str) -> Path | None:
     for bundle_root in BUNDLE_CANDIDATES:
         directory = bundle_root / kind
         if directory.is_dir():
-            found = sorted(directory.glob(pattern))
+            found = sorted(
+                directory.glob(pattern),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            )
             if found:
                 return found[0]
     return None

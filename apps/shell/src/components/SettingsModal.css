@@ -29,6 +29,7 @@
   border-radius: 18px;
   box-shadow: var(--shadow-float);
   overflow: hidden;
+  outline: none;
 }
 
 /* ---- 左侧导航栏 ---- */
@@ -212,6 +213,51 @@
 .settings-close:hover {
   background: var(--wash-strong);
   color: var(--text-primary);
+}
+
+.settings-feedback {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 26px 0;
+}
+.settings-feedback > * + * {
+  margin-top: 8px;
+}
+.add-feedback {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 22px 0;
+}
+.add-feedback > * + * {
+  margin-top: 8px;
+}
+.settings-feedback .app-error,
+.settings-feedback .app-notice,
+.add-feedback .app-error,
+.add-feedback .app-notice {
+  box-shadow: none;
+  border-color: transparent;
+}
+.settings-feedback .app-error,
+.settings-feedback .app-notice-error,
+.add-feedback .app-error,
+.add-feedback .app-notice-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.settings-feedback .app-notice-ok,
+.add-feedback .app-notice-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.settings-feedback .app-notice-warn,
+.settings-feedback .app-notice-unknown,
+.add-feedback .app-notice-warn,
+.add-feedback .app-notice-unknown {
+  background: var(--warning-soft);
+  color: var(--warning);
 }
 
 .settings-body {
@@ -916,6 +962,7 @@
   border-radius: 18px;
   box-shadow: var(--shadow-float);
   overflow: hidden;
+  outline: none;
 }
 .add-head {
   flex: none;
@@ -1122,6 +1169,12 @@
   }
   .settings-head {
     padding: 12px 8px 12px 16px;
+  }
+  .settings-feedback {
+    padding: 10px 16px 0;
+  }
+  .add-feedback {
+    padding: 10px 16px 0;
   }
   .settings-body {
     padding: 16px 16px 28px;

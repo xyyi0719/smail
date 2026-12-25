@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Check,
@@ -64,6 +64,8 @@ interface Props {
   onNotice: (notice: Notice) => void;
   onChanged: () => void;
   onAddAccount: () => void;
+  /** 模态打开期间把全局通知/错误直接挂载在设置内容区顶部，避免被遮罩挡住或被 aria-hidden 隐藏。 */
+  feedback?: ReactNode;
 }
 
 /**
@@ -83,6 +85,7 @@ export default function SettingsModal({
   onNotice,
   onChanged,
   onAddAccount,
+  feedback,
 }: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -125,7 +128,15 @@ export default function SettingsModal({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="settings-overlay" />
-        <Dialog.Content className="settings-modal" aria-describedby={undefined}>
+        <Dialog.Content
+          className="settings-modal"
+          aria-describedby={undefined}
+          onInteractOutside={(event) => {
+            if (event.target instanceof Element && event.target.closest(".toast-stack")) {
+              event.preventDefault();
+            }
+          }}
+        >
           <nav className="settings-nav" aria-label="设置">
             <div className="settings-brand">
               <span className="settings-brand-mark" aria-hidden="true">
@@ -182,6 +193,8 @@ export default function SettingsModal({
                 <X size={16} strokeWidth={2} aria-hidden="true" />
               </Dialog.Close>
             </header>
+
+            {feedback && <div className="settings-feedback">{feedback}</div>}
 
             <div className="settings-body">
               <div className="settings-content-inner">
