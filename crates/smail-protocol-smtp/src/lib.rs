@@ -63,6 +63,7 @@
 
 pub mod error;
 pub mod probe;
+pub mod proxy;
 pub mod session;
 pub mod submit;
 pub mod transport;

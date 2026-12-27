@@ -5,18 +5,25 @@ import {
   Check,
   CloudUpload,
   Copy,
+  Globe,
   HardDrive,
   Info,
   KeyRound,
   Mail,
   ShieldCheck,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
-import type { Account, Notice, SyncResult } from "../types";
+import type { Account, Notice, ProxySettings, SyncResult } from "../types";
 import AccountList from "./AccountList";
-import VaultSyncPanel from "./VaultSyncPanel";
+import GeneralPanel from "./GeneralPanel";
+import ProxyPanel from "./ProxyPanel";
+import VaultSyncPanel, {
+  loadVaultSyncStatus,
+  type VaultSyncStatus,
+} from "./VaultSyncPanel";
 
-export type SettingsTab = "accounts" | "backup" | "about";
+export type SettingsTab = "accounts" | "general" | "network" | "backup" | "about";
 
 const TABS: Array<{
   id: SettingsTab;
@@ -29,6 +36,18 @@ const TABS: Array<{
     label: "账户",
     subtitle: "管理邮箱连接、系统钥匙串授权码与发信签名",
     icon: Mail,
+  },
+  {
+    id: "general",
+    label: "通用",
+    subtitle: "发件人品牌 Logo、显示偏好与本地图标缓存",
+    icon: SlidersHorizontal,
+  },
+  {
+    id: "network",
+    label: "网络与代理",
+    subtitle: "配置 SOCKS5 / HTTP / HTTPS 代理与按邮箱类型分流",
+    icon: Globe,
   },
   {
     id: "backup",
@@ -90,12 +109,25 @@ export default function SettingsModal({
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copiedDir, setCopiedDir] = useState(false);
+  const [vaultStatus, setVaultStatus] = useState<VaultSyncStatus | null>(() =>
+    loadVaultSyncStatus(),
+  );
+  const [proxyActive, setProxyActive] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      setTab(initialTab);
-      setCopiedDir(false);
-    }
+    if (!open) return;
+    setTab(initialTab);
+    setCopiedDir(false);
+    setVaultStatus(loadVaultSyncStatus());
+    let disposed = false;
+    void invoke<ProxySettings>("get_proxy_settings")
+      .then((res) => {
+        if (!disposed && res) setProxyActive(res.mode !== "off");
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+    };
   }, [open, initialTab]);
 
   useEffect(() => {
@@ -172,6 +204,20 @@ export default function SettingsModal({
                         {accounts.length}
                       </span>
                     )}
+                    {item.id === "network" && proxyActive && (
+                      <span
+                        className="settings-nav-dot"
+                        title="已开启网络代理"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {item.id === "backup" && vaultStatus && (
+                      <span
+                        className="settings-nav-dot"
+                        title="已配置云端备份"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -212,7 +258,18 @@ export default function SettingsModal({
                   />
                 )}
 
-                {tab === "backup" && <VaultSyncPanel onImported={onChanged} />}
+                {tab === "general" && <GeneralPanel />}
+
+                {tab === "network" && (
+                  <ProxyPanel onStatusChange={setProxyActive} />
+                )}
+
+                {tab === "backup" && (
+                  <VaultSyncPanel
+                    onImported={onChanged}
+                    onStatusChange={setVaultStatus}
+                  />
+                )}
 
                 {tab === "about" && (
                   <div className="settings-stack">

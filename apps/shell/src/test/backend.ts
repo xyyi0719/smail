@@ -381,6 +381,25 @@ export function createBackend(options: BackendOptions = {}): Backend {
       }
       return { folders: backend.folders.length, added: 0, removed: 0 };
     },
+    get_proxy_settings: () => ({
+      mode: "off",
+      scheme: "socks5",
+      host: "",
+      port: 7890,
+      username: null,
+      password: null,
+      providers: ["google", "exchange"],
+    }),
+    save_proxy_settings: (args) => args.settings,
+    test_proxy_connection: (args) => {
+      const s = (args.settings ?? {}) as { scheme?: string; host?: string; port?: number };
+      return {
+        ok: true,
+        latencyMs: 42,
+        target: "imap.gmail.com:993",
+        message: `代理可用：经 ${String(s.scheme ?? "socks5").toUpperCase()} ${s.host ?? "127.0.0.1"}:${s.port ?? 7890} 成功连通 imap.gmail.com:993（耗时 42 ms）`,
+      };
+    },
     // ---------------- DKIM ----------------
 
     // 假后端也**不回传私钥**：这里只有选择器、域名和公钥，

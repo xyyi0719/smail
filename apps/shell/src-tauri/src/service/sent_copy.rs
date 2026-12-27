@@ -89,6 +89,8 @@ const SETTLE_MS: u64 = 2500;
 /// 等多久查一次（毫秒）。
 const POLL_MS: u64 = 400;
 
+use super::proxy::ProxyStore;
+
 /// 存「已发送」副本的服务。
 #[derive(Debug, Clone)]
 pub struct SentCopyService {
@@ -105,6 +107,8 @@ pub struct SentCopyService {
     /// 却不回话时，没有超时就会**永久挂住**——用户看到的是写信面板上
     /// 永远的「正在发送」。所以这里每条命令都过超时。
     command_timeout: Duration,
+    /// 可选网络代理仓库。
+    proxy: ProxyStore,
 }
 
 impl SentCopyService {
@@ -115,7 +119,14 @@ impl SentCopyService {
             lookback: LOOKBACK,
             settle_ms: SETTLE_MS,
             command_timeout: DEFAULT_COMMAND_TIMEOUT,
+            proxy: ProxyStore::in_memory(),
         }
+    }
+
+    /// 绑定代理配置仓库。
+    pub fn with_proxy(mut self, proxy: ProxyStore) -> Self {
+        self.proxy = proxy;
+        self
     }
 
     /// 改命令超时（**给测试用**：默认 30 秒，用例里要短到能等）。
@@ -156,6 +167,7 @@ impl SentCopyService {
 
         let mut config = ImapConfig::imaps(&account.server.imap_host);
         config.port = account.server.imap_port;
+        config.proxy = self.proxy.resolve_for(account.provider);
 
         // 登录错误不能拍平：登录被拒要变 `AppError::Auth`，否则「授权码错了」
         // 会被当成可重试的协议错而永久重试。见 R25。

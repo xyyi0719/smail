@@ -34,8 +34,8 @@ pub enum ProviderKind {
     Wo,
     /// Gmail / Workspace mailboxes.
     ///
-    /// Workspace 账号自 2025-05-01 起禁用密码基础认证；个人账号在开启两步验证后
-    /// 仍可用“应用专用密码”走基础认证。Gmail 当前暂缓接入，见 ADR-0003。
+    /// 个人 Gmail 开启两步验证后可使用 16 位「应用专用密码」通过 IMAPS 993 / SMTPS 465
+    /// 登录；禁用应用专用密码的企业 Workspace 账号需待后续 OAuth2 (`XOAUTH2`) 支持。
     #[serde(rename = "google")]
     Google,
     /// Exchange / Outlook 365 mailboxes.
@@ -91,11 +91,10 @@ impl ProviderKind {
             // 沃邮箱：IMAP 已实测可用；SMTP 只接受静态 RSA，rustls 连不上（R21），
             // 但仍把 host 填上——用户至少不用猜 IMAP 那一段，SMTP 会如实报错。
             ProviderKind::Wo => ("imap.wo.cn", "smtp.wo.cn", SmtpAuth::Login),
-            // 126 未实测、Gmail/Exchange 要 OAuth2、Generic 无预设。
-            ProviderKind::Netease126
-            | ProviderKind::Google
-            | ProviderKind::Exchange
-            | ProviderKind::Generic => {
+            // Gmail：官方固定 IMAPS 993 / SMTPS 465，个人账号使用 16 位应用专用密码登录。
+            ProviderKind::Google => ("imap.gmail.com", "smtp.gmail.com", SmtpAuth::Login),
+            // 126 未实测、Exchange 要 OAuth2、Generic 无预设。
+            ProviderKind::Netease126 | ProviderKind::Exchange | ProviderKind::Generic => {
                 return None;
             }
         };
@@ -1024,15 +1023,21 @@ mod provider_preset_tests {
             .presets()
             .expect("企业邮有官方手册");
         assert_eq!(qiye.imap_host, "imap.qiye.163.com");
+
+        let gmail = ProviderKind::Google.presets().expect("Gmail 应用密码预设");
+        assert_eq!((gmail.imap_host, gmail.imap_port), ("imap.gmail.com", 993));
+        assert_eq!((gmail.smtp_host, gmail.smtp_port), ("smtp.gmail.com", 465));
+        assert_eq!(gmail.imap_tls, TlsMode::Implicit);
+        assert_eq!(gmail.smtp_tls, TlsMode::Implicit);
+        assert_eq!(gmail.smtp_auth, SmtpAuth::Login);
     }
 
-    /// **没实测过的不能瞎填**：126 缺凭据未实测、Gmail/Exchange 要 OAuth2、
+    /// **没实测过的不能瞎填**：126 缺凭据未实测、Exchange 要 OAuth2、
     /// Generic 本来就没有预设。它们必须返回 `None`，UI 才不会拿假值糊弄用户。
     #[test]
     fn unmeasured_providers_have_no_presets() {
         for kind in [
             ProviderKind::Netease126,
-            ProviderKind::Google,
             ProviderKind::Exchange,
             ProviderKind::Generic,
         ] {

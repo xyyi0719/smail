@@ -12,6 +12,7 @@ pub mod html;
 pub mod inline_error;
 pub mod inline_image;
 pub mod model;
+pub mod proxy;
 
 pub use address::{
     AddressProblem, AddressReason, AddressValidation, NormalizedAddress, validate_addresses,
@@ -22,7 +23,7 @@ pub use attachment::{
 };
 pub use error::{AppError, AppResult};
 pub use event::AppEvent;
-pub use html::{html_to_text, sanitize_html};
+pub use html::{SanitizedDisplayHtml, html_to_text, sanitize_html, sanitize_html_for_display};
 pub use inline_error::InlineImageError;
 pub use inline_image::{
     InlineImage, MAX_INLINE_IMAGE_BYTES, MAX_INLINE_TOTAL_BYTES, Rewrite, SAFE_IMAGE_CLOSE,

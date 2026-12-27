@@ -63,6 +63,8 @@ pub enum WebDavError {
 pub struct WebDavClient {
     config: WebDavConfig,
     agent: Agent,
+    /// 规范化后的服务端根地址（已含结尾 `/`）。
+    base_url: String,
     /// 拼接好的「远端目录」绝对 URL（已含结尾 `/`）。
     dir_url: String,
 }
@@ -70,34 +72,50 @@ pub struct WebDavClient {
 impl WebDavClient {
     /// 构造客户端并校验配置。
     pub fn new(config: WebDavConfig) -> Result<Self, WebDavError> {
-        if !config.base_url.starts_with("https://") {
+        let base_trimmed = config.base_url.trim();
+        if !base_trimmed.starts_with("https://") {
             // 明文 Basic 认证会把应用密码直接暴露在网络上，绝不允许。
             return Err(WebDavError::Config(
                 "服务端地址必须以 https:// 开头（坚果云固定是 https://dav.jianguoyun.com/dav/）"
                     .into(),
             ));
         }
-        let base = if config.base_url.ends_with('/') {
+        Self::build(config)
+    }
+
+    /// 内部构造（单测可借本地 `http://127.0.0.1` 假服务端验证 `MKCOL` / `GET` / `PUT`）。
+    fn build(mut config: WebDavConfig) -> Result<Self, WebDavError> {
+        config.base_url = config.base_url.trim().to_string();
+        config.username = config.username.trim().to_string();
+        config.app_password = config.app_password.trim().to_string();
+        config.remote_dir = config.remote_dir.trim().to_string();
+
+        let base_url = if config.base_url.ends_with('/') {
             config.base_url.clone()
         } else {
             format!("{}/", config.base_url)
         };
         let dir = config.remote_dir.trim_matches('/');
         let dir_url = if dir.is_empty() {
-            base.clone()
+            base_url.clone()
         } else {
-            format!("{base}{dir}/")
+            format!("{base_url}{dir}/")
         };
 
-        // 显式超时：ureq 3 默认没有任何超时，服务端挂起会永久阻塞 spawn_blocking 线程。
+        // 1. 显式超时：ureq 3 默认没有任何超时，服务端挂起会永久阻塞 spawn_blocking 线程。
+        // 2. 必须开启 `allow_non_standard_methods(true)`：ureq 3 默认只允许 RFC 9110
+        //    标准方法（GET/POST/PUT 等），会直接拒绝 WebDAV 的 `MKCOL`（报 MethodVersionMismatch），
+        //    导致任何非空 `remote_dir` 的上传在发包前就失败。
         let agent: Agent = Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(30)))
+            .allow_non_standard_methods(true)
             .build()
             .into();
 
         Ok(Self {
             config,
             agent,
+            base_url,
             dir_url,
         })
     }
@@ -111,31 +129,41 @@ impl WebDavClient {
         format!("{}:{}", self.config.username, self.config.app_password)
     }
 
-    /// 确保远端目录存在。
+    /// 确保远端目录存在（支持多级目录，如 `Apps/smail`）。
     ///
     /// **必须用 WebDAV 的 `MKCOL` 方法**——`PUT` 到一个目录 URL 不会建目录
     /// （那只是"上传一个同名文件"，会失败或造出一个文件而非目录）。
-    /// 已存在时服务端返回 `405 Method Not Allowed`，视为成功。
+    /// 已存在时：标准 WebDAV 返回 `405 Method Not Allowed`，坚果云实测幂等返回 `201`，
+    /// 两者都视为成功。
     pub fn ensure_dir(&self) -> Result<(), WebDavError> {
-        if self.config.remote_dir.trim_matches('/').is_empty() {
+        let trimmed = self.config.remote_dir.trim_matches('/');
+        if trimmed.is_empty() {
             return Ok(());
         }
-        let request = ureq::http::Request::builder()
-            .method(ureq::http::Method::from_bytes(b"MKCOL").expect("MKCOL 是合法方法名"))
-            .uri(&self.dir_url)
-            .header("Authorization", self.basic_header())
-            .body(())
-            .map_err(|e| WebDavError::Config(format!("构造 MKCOL 请求失败：{e}")))?;
-        match self.agent.run(request) {
-            Ok(_) => Ok(()),
-            Err(ureq::Error::StatusCode(405)) => Ok(()), // 目录已存在
-            Err(ureq::Error::StatusCode(401)) => Err(WebDavError::Unauthorized),
-            Err(ureq::Error::StatusCode(code)) => Err(WebDavError::Status {
-                status: code,
-                detail: format!("建目录 {}", self.dir_url),
-            }),
-            Err(e) => Err(WebDavError::Transport(e.to_string())),
+        let mut current = self.base_url.clone();
+        for segment in trimmed.split('/').filter(|s| !s.is_empty()) {
+            current.push_str(segment);
+            current.push('/');
+            let request = ureq::http::Request::builder()
+                .method(ureq::http::Method::from_bytes(b"MKCOL").expect("MKCOL 是合法方法名"))
+                .uri(&current)
+                .header("Authorization", self.basic_header())
+                .body(())
+                .map_err(|e| WebDavError::Config(format!("构造 MKCOL 请求失败：{e}")))?;
+            match self.agent.run(request) {
+                Ok(_) => {}
+                Err(ureq::Error::StatusCode(405)) => {} // 目录已存在
+                Err(ureq::Error::StatusCode(401)) => return Err(WebDavError::Unauthorized),
+                Err(ureq::Error::StatusCode(code)) => {
+                    return Err(WebDavError::Status {
+                        status: code,
+                        detail: format!("建目录 {current}"),
+                    });
+                }
+                Err(e) => return Err(WebDavError::Transport(e.to_string())),
+            }
         }
+        Ok(())
     }
 
     fn basic_header(&self) -> String {
@@ -144,7 +172,7 @@ impl WebDavClient {
         format!("Basic {}", base64(&self.auth()))
     }
 
-    /// 下载文件。文件不存在返回 `Ok(None)`。
+    /// 下载文件。文件或远端目录尚不存在时返回 `Ok(None)`。
     pub fn get(&self, filename: &str) -> Result<Option<Vec<u8>>, WebDavError> {
         let url = self.file_url(filename);
         let resp = self
@@ -160,7 +188,9 @@ impl WebDavClient {
                     .map_err(|e| WebDavError::Transport(e.to_string()))?;
                 Ok(Some(bytes))
             }
-            Err(ureq::Error::StatusCode(404)) => Ok(None),
+            // 404：目录存在但文件不存在；
+            // 409：坚果云在父目录（如 `smail/`）尚未创建时返回 `409 Conflict (AncestorsNotFound)`。
+            Err(ureq::Error::StatusCode(404 | 409)) => Ok(None),
             Err(ureq::Error::StatusCode(401)) => Err(WebDavError::Unauthorized),
             Err(ureq::Error::StatusCode(code)) => Err(WebDavError::Status {
                 status: code,
@@ -266,5 +296,194 @@ mod tests {
             c.file_url("vault.bin"),
             "https://dav.jianguoyun.com/dav/smail/vault.bin"
         );
+    }
+
+    type RecordedRequest = (String, String, Vec<u8>);
+
+    /// 极简本地 HTTP 假服务端：逐条吃请求行 + 请求头 + 请求体，按顺序回预设响应。
+    fn spawn_mock_server(
+        responses: Vec<(&'static str, &'static [u8])>,
+    ) -> (String, std::thread::JoinHandle<Vec<RecordedRequest>>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            let mut recorded = Vec::new();
+            for (status, resp_body) in responses {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = Vec::new();
+                let mut tmp = [0u8; 4096];
+                let header_end = loop {
+                    let n = stream.read(&mut tmp).expect("read");
+                    assert!(n > 0, "unexpected EOF before headers");
+                    buf.extend_from_slice(&tmp[..n]);
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break pos + 4;
+                    }
+                };
+                let head = String::from_utf8_lossy(&buf[..header_end]).into_owned();
+                let content_len: usize = head
+                    .lines()
+                    .find_map(|line| {
+                        let (k, v) = line.split_once(':')?;
+                        if k.eq_ignore_ascii_case("content-length") {
+                            v.trim().parse().ok()
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or(0);
+                while buf.len() < header_end + content_len {
+                    let n = stream.read(&mut tmp).expect("read body");
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&tmp[..n]);
+                }
+                let req_line = head.lines().next().unwrap_or("").to_string();
+                let body = buf[header_end..header_end + content_len].to_vec();
+                recorded.push((req_line, head, body));
+
+                let reply = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    resp_body.len()
+                );
+                stream.write_all(reply.as_bytes()).unwrap();
+                stream.write_all(resp_body).unwrap();
+            }
+            recorded
+        });
+        (format!("http://{addr}/dav/"), handle)
+    }
+
+    #[test]
+    fn ensure_dir_sends_mkcol_and_handles_nested_and_405() {
+        let (base_url, server) =
+            spawn_mock_server(vec![("405 Method Not Allowed", b""), ("201 Created", b"")]);
+        let client = WebDavClient::build(WebDavConfig {
+            base_url,
+            username: " user@x.com ".into(),
+            app_password: " pass\n".into(),
+            remote_dir: "/Apps/smail/".into(),
+        })
+        .unwrap();
+
+        client.ensure_dir().expect("MKCOL 应放行 405 与 201");
+
+        let reqs = server.join().unwrap();
+        assert_eq!(reqs.len(), 2);
+        assert!(reqs[0].0.starts_with("MKCOL /dav/Apps/ HTTP/1.1"));
+        assert!(reqs[1].0.starts_with("MKCOL /dav/Apps/smail/ HTTP/1.1"));
+        // 凭据首尾空白已被裁剪。
+        assert!(
+            reqs[0]
+                .1
+                .contains("Authorization: Basic dXNlckB4LmNvbTpwYXNz")
+                || reqs[0]
+                    .1
+                    .contains("authorization: Basic dXNlckB4LmNvbTpwYXNz")
+        );
+    }
+
+    #[test]
+    fn get_treats_404_and_409_as_not_found() {
+        let (base_url, server) = spawn_mock_server(vec![
+            ("409 Conflict", b"<d:error>AncestorsNotFound</d:error>"),
+            ("404 Not Found", b""),
+            ("200 OK", b"ciphertext"),
+            ("401 Unauthorized", b""),
+        ]);
+        let client = WebDavClient::build(WebDavConfig {
+            base_url,
+            username: "u".into(),
+            app_password: "p".into(),
+            remote_dir: "smail".into(),
+        })
+        .unwrap();
+
+        assert_eq!(client.get("vault.bin").unwrap(), None);
+        assert_eq!(client.get("vault.bin").unwrap(), None);
+        assert_eq!(
+            client.get("vault.bin").unwrap(),
+            Some(b"ciphertext".to_vec())
+        );
+        assert!(matches!(
+            client.get("vault.bin"),
+            Err(WebDavError::Unauthorized)
+        ));
+
+        let reqs = server.join().unwrap();
+        assert_eq!(reqs.len(), 4);
+    }
+
+    #[test]
+    fn put_uploads_ciphertext_bytes() {
+        let (base_url, server) = spawn_mock_server(vec![("201 Created", b"")]);
+        let client = WebDavClient::build(WebDavConfig {
+            base_url,
+            username: "u".into(),
+            app_password: "p".into(),
+            remote_dir: "smail".into(),
+        })
+        .unwrap();
+
+        let written = client.put("smail-vault.bin", b"secret-bytes").unwrap();
+        assert_eq!(written, 12);
+
+        let reqs = server.join().unwrap();
+        assert_eq!(reqs.len(), 1);
+        assert!(reqs[0].0.starts_with("PUT /dav/smail/smail-vault.bin "));
+        assert_eq!(reqs[0].2, b"secret-bytes");
+    }
+
+    /// 实测坚果云真实 WebDAV 链路（`MKCOL` + `PUT` + `GET` + 不存在目录 `409` → `None`）。
+    ///
+    /// 默认忽略；需要真机回归时传入凭证文件路径（两行：邮箱、应用密码）：
+    /// `SMAIL_JIANGUO_CREDS=/path/to/creds.txt cargo test -p smail-vault jianguoyun_live -- --ignored`
+    #[test]
+    #[ignore = "需要真实坚果云账号与网络，通过 SMAIL_JIANGUO_CREDS 显式触发"]
+    fn jianguoyun_live_roundtrip() {
+        let path = std::env::var("SMAIL_JIANGUO_CREDS")
+            .expect("请设置 SMAIL_JIANGUO_CREDS 指向两行凭证文件");
+        let raw = std::fs::read_to_string(&path).expect("读取凭证文件失败");
+        let mut lines = raw.lines().map(str::trim).filter(|l| !l.is_empty());
+        let username = lines.next().expect("缺少第 1 行：邮箱").to_string();
+        let app_password = lines.next().expect("缺少第 2 行：应用密码").to_string();
+
+        // 1. 不存在的目录下载应返回 Ok(None)（坚果云返回 409 AncestorsNotFound）。
+        let missing_dir_client = WebDavClient::new(WebDavConfig {
+            base_url: "https://dav.jianguoyun.com/dav/".into(),
+            username: username.clone(),
+            app_password: app_password.clone(),
+            remote_dir: "smail-nonexistent-check-0000".into(),
+        })
+        .unwrap();
+        assert_eq!(missing_dir_client.get("smail-vault.bin").unwrap(), None);
+
+        // 2. 正常目录 ensure_dir (MKCOL) + PUT + GET 往返，随后删除临时探针文件。
+        let client = WebDavClient::new(WebDavConfig {
+            base_url: "https://dav.jianguoyun.com/dav/".into(),
+            username,
+            app_password,
+            remote_dir: "smail".into(),
+        })
+        .unwrap();
+        client.ensure_dir().expect("坚果云 MKCOL 失败");
+        let probe_name = "smail-live-probe.bin";
+        let payload = b"smail-jianguoyun-live-ok";
+        let n = client.put(probe_name, payload).expect("坚果云 PUT 失败");
+        assert_eq!(n, payload.len());
+        let got = client.get(probe_name).expect("坚果云 GET 失败");
+        assert_eq!(got.as_deref(), Some(payload.as_slice()));
+
+        // 清理探针文件，不给用户网盘留垃圾。
+        let del_url = client.file_url(probe_name);
+        let _ = client
+            .agent
+            .delete(&del_url)
+            .header("Authorization", &client.basic_header())
+            .call();
     }
 }

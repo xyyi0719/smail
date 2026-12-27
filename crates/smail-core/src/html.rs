@@ -64,6 +64,8 @@
 //! * **不处理 CSS**（`style` 属性本来就删），也不处理 `srcset` 之类的多 URL 属性
 //!   （属性本来就删）。
 
+use std::collections::HashMap;
+
 /// 白名单：允许保留的标签。
 const ALLOWED_TAGS: &[&str] = &[
     "p",
@@ -116,7 +118,7 @@ const VOID_TAGS: &[&str] = &[
 pub const DROP_WITH_CONTENT: &[&str] = &[
     "script", "style", "iframe", "object", "embed", "form", "input", "button", "textarea",
     "select", "svg", "math", "template", "noscript", "frame", "frameset", "applet", "base", "link",
-    "meta",
+    "meta", "title", "xml",
 ];
 
 /// `colspan` / `rowspan` 的取值上限。
@@ -131,7 +133,21 @@ const MAX_OL_START: i64 = 100_000;
 /// 允许保留的 URL 协议。
 const ALLOWED_SCHEMES: &[&str] = &["http", "https", "mailto"];
 
-/// 消毒一段 HTML。
+/// 仅用于展示模式的额外安全语义/排版标签。
+const DISPLAY_EXTRA_TAGS: &[&str] = &[
+    "center", "small", "sub", "sup", "del", "caption", "tfoot", "dl", "dt", "dd",
+];
+
+/// 富文本邮件展示消毒结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SanitizedDisplayHtml {
+    /// 已消毒的 HTML（保留安全内联排版样式与布局属性，默认不含任何远程图片 URL）。
+    pub html: String,
+    /// 被默认拦截的远程图片数量（已忽略 1×1 追踪像素）。
+    pub blocked_remote_images: usize,
+}
+
+/// 消毒一段 HTML（严格模式：去样式、去远程图片，适合搜索派生与极简安全上下文）。
 ///
 /// 返回**重新序列化**过的安全 HTML：只含白名单标签与白名单属性，
 /// 文本与属性值都做了转义。
@@ -149,6 +165,24 @@ pub fn sanitize_html(input: &str) -> String {
     // 省掉输出缓冲的反复扩容（80KB 的邮件实测省约 5%）。
     let sanitizer = Sanitizer {
         out: String::with_capacity(input.len()),
+        ..Sanitizer::default()
+    };
+    sanitizer.run(input).html
+}
+
+/// 消毒一段 HTML 用于邮件阅读区展示。
+///
+/// 在保持同等安全边界（零脚本、零事件处理器、零定位覆盖、零 `url(...)` CSS 追踪）的前提下：
+/// * 自动跳过 `display: none` / `mso-hide: all` / `hidden` 等隐藏块（避免预读摘要与双端重复内容漏到正文）；
+/// * 保留白名单内的安全内联样式（颜色、字号、对齐、内外边距、边框、圆角等）与表格布局属性；
+/// * 当 `allow_remote_images == false` 时拦截所有远程 `http(s)` 图片并统计数量（过滤 1×1 追踪像素），
+///   当用户主动点击「显示远程图片」后传入 `true` 再安全输出带 `referrerpolicy="no-referrer"` 的 `<img>`。
+pub fn sanitize_html_for_display(input: &str, allow_remote_images: bool) -> SanitizedDisplayHtml {
+    let sanitizer = Sanitizer {
+        out: String::with_capacity(input.len()),
+        display_mode: true,
+        allow_remote_images,
+        style_rules: extract_style_rules(input),
         ..Sanitizer::default()
     };
     sanitizer.run(input)
@@ -311,8 +345,18 @@ fn allowed_attributes(tag: &str) -> &'static [(&'static str, AttrKind)] {
 }
 
 /// 在白名单里找标签名（返回静态字符串，方便放进开元素栈）。
-fn allowed_tag(name: &str) -> Option<&'static str> {
-    ALLOWED_TAGS.iter().copied().find(|tag| *tag == name)
+fn allowed_tag(name: &str, display_mode: bool) -> Option<&'static str> {
+    ALLOWED_TAGS
+        .iter()
+        .copied()
+        .find(|tag| *tag == name)
+        .or_else(|| {
+            if display_mode {
+                DISPLAY_EXTRA_TAGS.iter().copied().find(|tag| *tag == name)
+            } else {
+                None
+            }
+        })
 }
 
 /// 消毒器。
@@ -322,11 +366,19 @@ struct Sanitizer {
     out: String,
     /// 当前打开的（白名单）元素栈，用于正确处理嵌套与错乱闭合。
     stack: Vec<&'static str>,
+    /// 是否处于邮件阅读区富展示模式（保留安全样式、跳过隐藏块、统计/按需放行远程图片）。
+    display_mode: bool,
+    /// 展示模式下是否放行 `http(s)` 远程图片。
+    allow_remote_images: bool,
+    /// 展示模式下拦截的非追踪像素远程图片数。
+    blocked_remote_images: usize,
+    /// 展示模式下从 `<style>` 提取的隐藏类与安全内联样式规则。
+    style_rules: ExtractedStyleRules,
 }
 
 impl Sanitizer {
     /// 主循环。
-    fn run(mut self, input: &str) -> String {
+    fn run(mut self, input: &str) -> SanitizedDisplayHtml {
         let bytes = input.as_bytes();
         let mut i = 0usize;
 
@@ -360,7 +412,10 @@ impl Sanitizer {
             self.out.push('>');
         }
 
-        self.out
+        SanitizedDisplayHtml {
+            html: self.out,
+            blocked_remote_images: self.blocked_remote_images,
+        }
     }
 
     /// 处理 `<` 开头的标记，返回下一个位置；`None` 表示「这不是标签」。
@@ -377,7 +432,7 @@ impl Sanitizer {
             b'?' => Some(pos + skip_to_gt(rest)),
             b'/' => {
                 let (name, after) = parse_tag_name(rest, 2)?;
-                if ALLOWED_TAGS.contains(&name.as_str()) {
+                if allowed_tag(&name, self.display_mode).is_some() {
                     self.close_tag(&name);
                 }
                 Some(pos + after + skip_to_gt(&rest[after..]))
@@ -385,24 +440,30 @@ impl Sanitizer {
             c if c.is_ascii_alphabetic() => {
                 let (name, attrs, self_closing, after) = parse_start_tag(rest)?;
                 let content_start = pos + after;
-                match allowed_tag(&name) {
+
+                // 展示模式：跳过 `display:none` / `mso-hide:all` / `hidden` 以及 `<style>` 隐藏的冗余块。
+                if self.display_mode
+                    && (is_hidden_element(&attrs)
+                        || is_hidden_by_class(&attrs, &self.style_rules.hidden_classes))
+                {
+                    if self_closing || VOID_TAGS.contains(&name.as_str()) {
+                        return Some(content_start);
+                    }
+                    return Some(skip_element(&name, bytes, content_start));
+                }
+
+                // 展示模式：特殊处理 `<img>`（默认统计并拦截远程图，放行时安全输出）。
+                if self.display_mode && name == "img" {
+                    self.handle_display_img(&attrs);
+                    return Some(content_start);
+                }
+
+                match allowed_tag(&name, self.display_mode) {
                     Some(tag) => {
                         self.emit_start_tag(tag, &attrs, self_closing);
                         Some(content_start)
                     }
                     None => {
-                        // 不在白名单，分两种：
-                        //
-                        // * **危险标签**（脚本、样式、框架、表单…）→ 连内容一起删。
-                        //   这些标签里的内容本身就有副作用，或者本身就是载荷，
-                        //   只删标签留内容等于把 `<script>alert(1)</script>`
-                        //   变成一段普通文本。
-                        // * **其余未知标签**（`html` / `body` / `font` / `center` …）
-                        //   → **只删标签，内容留着**。
-                        //
-                        // 后半条是必须的：真实邮件的正文**全都被** `html` / `body`
-                        // 包着（163 的邮件就是 `<html><body>…`），
-                        // 要是连内容一起删，整封邮件**一个字都不剩**。
                         if DROP_WITH_CONTENT.contains(&name.as_str()) {
                             Some(skip_element(&name, bytes, content_start))
                         } else {
@@ -413,6 +474,56 @@ impl Sanitizer {
             }
             _ => None,
         }
+    }
+
+    /// 展示模式处理 `<img>`：默认统计并拦截远程图（过滤 1×1 追踪像素）；用户显式放行后安全输出。
+    fn handle_display_img(&mut self, attrs: &[(String, String)]) {
+        let Some((_, raw_src)) = attrs.iter().find(|(n, _)| n == "src") else {
+            return;
+        };
+        let decoded_src = decode_entities(raw_src);
+        let cleaned_src = decoded_src.trim();
+        if !is_http_url(cleaned_src) {
+            return;
+        }
+        if is_tracking_pixel(attrs) {
+            return;
+        }
+        if !self.allow_remote_images {
+            self.blocked_remote_images += 1;
+            return;
+        }
+
+        self.out.push_str("<img src=\"");
+        push_escaped_attr_value(&mut self.out, cleaned_src);
+        self.out
+            .push_str("\" referrerpolicy=\"no-referrer\" loading=\"lazy\"");
+
+        if let Some((_, raw_alt)) = attrs.iter().find(|(n, _)| n == "alt") {
+            let alt = decode_entities(raw_alt);
+            self.out.push_str(" alt=\"");
+            push_escaped_attr_value(&mut self.out, &alt);
+            self.out.push('"');
+        }
+        for dim in ["width", "height"] {
+            if let Some((_, raw_v)) = attrs.iter().find(|(n, _)| n == dim)
+                && let Some(clean) = sanitize_html_length(&decode_entities(raw_v))
+            {
+                self.out.push(' ');
+                self.out.push_str(dim);
+                self.out.push_str("=\"");
+                push_escaped_attr_value(&mut self.out, &clean);
+                self.out.push('"');
+            }
+        }
+        if let Some((_, raw_style)) = attrs.iter().find(|(n, _)| n == "style")
+            && let Some(clean_style) = sanitize_inline_style(&decode_entities(raw_style))
+        {
+            self.out.push_str(" style=\"");
+            push_escaped_attr_value(&mut self.out, &clean_style);
+            self.out.push('"');
+        }
+        self.out.push('>');
     }
 
     /// 输出一个允许保留的开始标签。
@@ -476,6 +587,70 @@ impl Sanitizer {
             self.out.push_str(attr_name);
             self.out.push_str("=\"");
             push_escaped_attr_value(&mut self.out, &value);
+            self.out.push('"');
+        }
+
+        if !self.display_mode {
+            return;
+        }
+
+        // 展示模式补充安全布局与内联样式属性（严格白名单校验，禁止定位覆盖与 url() 追踪）。
+        if let Some((_, raw_align)) = attrs.iter().find(|(n, _)| n == "align") {
+            let v = decode_entities(raw_align).trim().to_ascii_lowercase();
+            if matches!(v.as_str(), "left" | "center" | "right" | "justify") {
+                self.out.push_str(" align=\"");
+                self.out.push_str(&v);
+                self.out.push('"');
+            }
+        }
+        if matches!(tag, "td" | "th" | "tr" | "tbody" | "thead" | "tfoot")
+            && let Some((_, raw_valign)) = attrs.iter().find(|(n, _)| n == "valign")
+        {
+            let v = decode_entities(raw_valign).trim().to_ascii_lowercase();
+            if matches!(v.as_str(), "top" | "middle" | "bottom" | "baseline") {
+                self.out.push_str(" valign=\"");
+                self.out.push_str(&v);
+                self.out.push('"');
+            }
+        }
+        if matches!(tag, "table" | "tr" | "td" | "th")
+            && let Some((_, raw_bg)) = attrs.iter().find(|(n, _)| n == "bgcolor")
+            && let Some(clean_bg) = sanitize_color_value(&decode_entities(raw_bg))
+        {
+            self.out.push_str(" bgcolor=\"");
+            push_escaped_attr_value(&mut self.out, &clean_bg);
+            self.out.push('"');
+        }
+        if matches!(tag, "table" | "td" | "th") {
+            for dim in ["width", "height"] {
+                if let Some((_, raw_v)) = attrs.iter().find(|(n, _)| n == dim)
+                    && let Some(clean_v) = sanitize_html_length(&decode_entities(raw_v))
+                {
+                    self.out.push(' ');
+                    self.out.push_str(dim);
+                    self.out.push_str("=\"");
+                    push_escaped_attr_value(&mut self.out, &clean_v);
+                    self.out.push('"');
+                }
+            }
+        }
+        if tag == "table" {
+            for attr_name in ["cellpadding", "cellspacing"] {
+                if let Some((_, raw_v)) = attrs.iter().find(|(n, _)| n == attr_name)
+                    && let Ok(n) = decode_entities(raw_v).trim().parse::<u32>()
+                    && n <= 100
+                {
+                    self.out.push(' ');
+                    self.out.push_str(attr_name);
+                    self.out.push_str("=\"");
+                    self.out.push_str(&n.to_string());
+                    self.out.push('"');
+                }
+            }
+        }
+        if let Some(clean_style) = build_merged_display_style(tag, attrs, &self.style_rules) {
+            self.out.push_str(" style=\"");
+            push_escaped_attr_value(&mut self.out, &clean_style);
             self.out.push('"');
         }
     }
@@ -1017,6 +1192,821 @@ fn decode_entity(bytes: &[u8]) -> Option<(String, usize)> {
     Some((replacement.to_string(), 1 + i + 1))
 }
 
+/// 仅允许 `http://` 或 `https://` URL（用于远程图片判断）。
+fn is_http_url(value: &str) -> bool {
+    let cleaned: String = value.chars().filter(|c| !c.is_control()).collect();
+    let lower = cleaned.trim().to_ascii_lowercase();
+    lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// 判断元素是否是隐藏块（`hidden`、`display: none`、`mso-hide: all` 或零高裁切预读摘要）。
+fn is_hidden_element(attrs: &[(String, String)]) -> bool {
+    if attrs.iter().any(|(n, _)| n == "hidden") {
+        return true;
+    }
+    let Some((_, raw_style)) = attrs.iter().find(|(n, _)| n == "style") else {
+        return false;
+    };
+    let decoded = decode_entities(raw_style);
+    let mut max_height_zero = false;
+    let mut overflow_hidden = false;
+    let mut font_size_zero = false;
+    let mut line_height_zero = false;
+
+    for decl in decoded.split(';') {
+        let Some((prop, val)) = decl.split_once(':') else {
+            continue;
+        };
+        let prop = prop.trim().to_ascii_lowercase();
+        let val = val
+            .trim()
+            .trim_end_matches("!important")
+            .trim()
+            .to_ascii_lowercase();
+        match prop.as_str() {
+            "display" if val == "none" => return true,
+            "mso-hide" if val == "all" => return true,
+            "max-height" if is_zero_css_length(&val) => max_height_zero = true,
+            "overflow" if val == "hidden" => overflow_hidden = true,
+            "font-size" if is_zero_css_length(&val) => font_size_zero = true,
+            "line-height" if is_zero_css_length(&val) => line_height_zero = true,
+            _ => {}
+        }
+    }
+
+    (max_height_zero && overflow_hidden) || (font_size_zero && line_height_zero)
+}
+
+fn is_zero_css_length(val: &str) -> bool {
+    matches!(val, "0" | "0px" | "0em" | "0rem" | "0pt" | "0%")
+}
+
+/// 从邮件 `<style>` 块中提取的桌面端隐藏类与安全可内联样式表。
+#[derive(Debug, Default)]
+struct ExtractedStyleRules {
+    /// 隐藏类：`class -> is_important`。
+    hidden_classes: HashMap<String, bool>,
+    /// 简单类样式：`.foo` → 安全声明列表。
+    class_styles: HashMap<String, Vec<(String, String)>>,
+    /// 带标签类样式：`td.foo` → 安全声明列表。
+    tag_class_styles: HashMap<(String, String), Vec<(String, String)>>,
+    /// 安全正文标签样式：`p` / `a` / `td` … → 安全声明列表。
+    tag_styles: HashMap<String, Vec<(String, String)>>,
+}
+
+/// 允许从 `<style>` 自动内联到元素的安全正文标签（排除 `body`/`html`/`*` 避免无关扩散）。
+const INLINABLE_STYLE_TAGS: &[&str] = &[
+    "p",
+    "a",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "td",
+    "th",
+    "table",
+    "ul",
+    "ol",
+    "li",
+    "blockquote",
+    "hr",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClassDisplay {
+    Hidden { important: bool, has_tag: bool },
+    Visible { important: bool, has_tag: bool },
+}
+
+impl ClassDisplay {
+    fn from_decl(hidden: bool, important: bool, has_tag: bool) -> Self {
+        if hidden {
+            Self::Hidden { important, has_tag }
+        } else {
+            Self::Visible { important, has_tag }
+        }
+    }
+
+    fn precedence(self) -> (bool, bool) {
+        match self {
+            Self::Hidden { important, has_tag } | Self::Visible { important, has_tag } => {
+                (important, has_tag)
+            }
+        }
+    }
+}
+
+/// 从邮件的 `<style>` 块中提取桌面端生效的隐藏类规则及安全样式规则（用于内联回对应元素）。
+///
+/// 这样既不会把 `<style>` 泄露到宿主页面污染全局样式，又能还原绝大多数现代 HTML 邮件
+/// 写在 `<style>` 里的颜色、边距、居中、按钮背景、圆角与 flex 排版。
+fn extract_style_rules(input: &str) -> ExtractedStyleRules {
+    let bytes = input.as_bytes();
+    let mut states: HashMap<String, ClassDisplay> = HashMap::new();
+    let mut rules = ExtractedStyleRules::default();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        let Some(offset) = memchr::memchr(b'<', &bytes[i..]) else {
+            break;
+        };
+        let pos = i + offset;
+        let rest = &bytes[pos..];
+        if rest.len() < 2 {
+            break;
+        }
+        match rest[1] {
+            b'!' => {
+                i = pos + skip_bang(rest);
+            }
+            b'?' => {
+                i = pos + skip_to_gt(rest);
+            }
+            c if c.is_ascii_alphabetic() => {
+                let Some((name, _attrs, self_closing, after)) = parse_start_tag(rest) else {
+                    i = pos + 1;
+                    continue;
+                };
+                let content_start = pos + after;
+                if name == "script" && !self_closing {
+                    i = skip_element("script", bytes, content_start);
+                } else if name == "style" && !self_closing {
+                    let after_end = skip_element("style", bytes, content_start);
+                    // 找到 `</style` 的起始偏移，只把样式内容喂给解析器。
+                    let content_end = find_style_close_start(bytes, content_start, after_end);
+                    if let Ok(css) = std::str::from_utf8(&bytes[content_start..content_end]) {
+                        parse_style_block(css, &mut states, &mut rules, 0);
+                    }
+                    i = after_end;
+                } else {
+                    i = content_start;
+                }
+            }
+            _ => {
+                i = pos + 1;
+            }
+        }
+    }
+
+    rules.hidden_classes = states
+        .into_iter()
+        .filter_map(|(cls, state)| match state {
+            ClassDisplay::Hidden { important, .. } => Some((cls, important)),
+            ClassDisplay::Visible { .. } => None,
+        })
+        .collect();
+    rules
+}
+
+/// 在 `bytes[start..limit]` 中查找对应 `</style` 的起始索引，找不到时返回 `limit`。
+fn find_style_close_start(bytes: &[u8], start: usize, limit: usize) -> usize {
+    let mut i = start;
+    while i < limit {
+        let Some(offset) = memchr::memchr(b'<', &bytes[i..limit]) else {
+            return limit;
+        };
+        let lt = i + offset;
+        let rest = &bytes[lt..limit];
+        if rest.len() > 2
+            && rest[1] == b'/'
+            && let Some((name, _)) = parse_tag_name(rest, 2)
+            && name == "style"
+        {
+            return lt;
+        }
+        i = lt + 1;
+    }
+    limit
+}
+
+fn parse_style_block(
+    css: &str,
+    states: &mut HashMap<String, ClassDisplay>,
+    rules: &mut ExtractedStyleRules,
+    depth: u8,
+) {
+    if depth > 4 {
+        return;
+    }
+    let stripped = strip_css_comments(css);
+    let bytes = stripped.as_bytes();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b';') {
+            i += 1;
+        }
+        if i >= bytes.len() {
+            break;
+        }
+
+        // 处理 `@` 规则：仅进入桌面宽屏 `@media (min-width: 480px..=1200px)`，其余一律跳过。
+        if bytes[i] == b'@' {
+            let prelude_start = i;
+            while i < bytes.len() && bytes[i] != b'{' && bytes[i] != b';' {
+                if bytes[i] == b'"' || bytes[i] == b'\'' {
+                    i = skip_css_quoted(bytes, i);
+                } else {
+                    i += 1;
+                }
+            }
+            let prelude = &stripped[prelude_start..i];
+            if i < bytes.len() {
+                if bytes[i] == b'{' {
+                    let body_start = i + 1;
+                    let block_end = skip_css_block(bytes, i);
+                    let body_end = block_end.saturating_sub(1).max(body_start);
+                    if is_desktop_media_query(prelude) {
+                        parse_style_block(
+                            &stripped[body_start..body_end],
+                            states,
+                            rules,
+                            depth + 1,
+                        );
+                    }
+                    i = block_end;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        // 读取规则的选择器部分直到 `{`。
+        let sel_start = i;
+        while i < bytes.len() && bytes[i] != b'{' {
+            if bytes[i] == b'"' || bytes[i] == b'\'' {
+                i = skip_css_quoted(bytes, i);
+            } else {
+                i += 1;
+            }
+        }
+        if i >= bytes.len() {
+            break;
+        }
+        let selectors = &stripped[sel_start..i];
+        let decl_start = i + 1;
+        let block_end = skip_css_block(bytes, i);
+        let decl_end = block_end.saturating_sub(1).max(decl_start);
+        let decls = &stripped[decl_start..decl_end];
+        i = block_end;
+
+        let display_decl = parse_css_display_declaration(decls);
+        let safe_decls = parse_safe_style_declarations(decls);
+
+        for raw_sel in selectors.split(',') {
+            if let Some((tag_prefix, class_name)) = extract_simple_class_selector(raw_sel) {
+                if let Some((hidden, important)) = display_decl {
+                    apply_class_display_cascade(
+                        states,
+                        class_name.clone(),
+                        ClassDisplay::from_decl(hidden, important, tag_prefix.is_some()),
+                    );
+                }
+                if !safe_decls.is_empty() {
+                    if let Some(tag) = tag_prefix {
+                        merge_style_decls(
+                            rules.tag_class_styles.entry((tag, class_name)).or_default(),
+                            &safe_decls,
+                        );
+                    } else {
+                        merge_style_decls(
+                            rules.class_styles.entry(class_name).or_default(),
+                            &safe_decls,
+                        );
+                    }
+                }
+            } else if !safe_decls.is_empty()
+                && let Some(tag) = extract_simple_tag_selector(raw_sel)
+            {
+                merge_style_decls(rules.tag_styles.entry(tag).or_default(), &safe_decls);
+            }
+        }
+    }
+}
+
+/// 合并 CSS 声明列表，同名属性后者覆盖前者。
+fn merge_style_decls(target: &mut Vec<(String, String)>, incoming: &[(String, String)]) {
+    for (prop, val) in incoming {
+        if let Some(existing) = target.iter_mut().find(|(p, _)| p == prop) {
+            existing.1.clone_from(val);
+        } else {
+            target.push((prop.clone(), val.clone()));
+        }
+    }
+}
+
+/// 按 CSS 级联顺序合并标签样式、类样式与元素自身内联样式。
+fn build_merged_display_style(
+    tag: &str,
+    attrs: &[(String, String)],
+    rules: &ExtractedStyleRules,
+) -> Option<String> {
+    let mut merged: Vec<(String, String)> = Vec::new();
+
+    if let Some(tag_decls) = rules.tag_styles.get(tag) {
+        merge_style_decls(&mut merged, tag_decls);
+    }
+
+    if let Some((_, raw_class)) = attrs.iter().find(|(n, _)| n == "class") {
+        let decoded = decode_entities(raw_class);
+        for token in decoded.split_ascii_whitespace() {
+            if let Some(cls_decls) = rules.class_styles.get(token) {
+                merge_style_decls(&mut merged, cls_decls);
+            }
+            if let Some(tag_cls_decls) = rules
+                .tag_class_styles
+                .get(&(tag.to_string(), token.to_string()))
+            {
+                merge_style_decls(&mut merged, tag_cls_decls);
+            }
+        }
+    }
+
+    if let Some((_, raw_style)) = attrs.iter().find(|(n, _)| n == "style") {
+        let inline_decls = parse_safe_style_declarations(&decode_entities(raw_style));
+        merge_style_decls(&mut merged, &inline_decls);
+    }
+
+    if merged.is_empty() {
+        None
+    } else {
+        Some(
+            merged
+                .into_iter()
+                .map(|(p, v)| format!("{p}:{v}"))
+                .collect::<Vec<_>>()
+                .join(";"),
+        )
+    }
+}
+
+/// 仅接受安全正文标签名选择器（如 `p`、`a`、`td`）。
+fn extract_simple_tag_selector(raw_sel: &str) -> Option<String> {
+    let sel = raw_sel.trim().to_ascii_lowercase();
+    if INLINABLE_STYLE_TAGS.contains(&sel.as_str()) {
+        Some(sel)
+    } else {
+        None
+    }
+}
+
+/// 判断 `@` 规则前导是否为桌面宽屏媒体查询（如 `@media screen and (min-width: 750px)`）。
+fn is_desktop_media_query(prelude: &str) -> bool {
+    let lower = prelude.trim().to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("@media") else {
+        return false;
+    };
+    if !rest.starts_with(|c: char| c.is_ascii_whitespace() || c == '(') {
+        return false;
+    }
+    if rest.contains("print")
+        || rest.contains("max-width")
+        || rest.contains("max-device-width")
+        || rest.contains("not ")
+        || rest.contains("orientation: portrait")
+        || rest.contains("orientation:portrait")
+    {
+        return false;
+    }
+    // 要求显式声明桌面断点 `min-width: <480..=1200>px`，避免误命中超宽或移动端查询。
+    let mut search = rest;
+    while let Some(pos) = search.find("min-width") {
+        search = &search[pos + "min-width".len()..];
+        let after_colon = match search.trim_start().strip_prefix(':') {
+            Some(s) => s.trim_start(),
+            None => continue,
+        };
+        let digits: String = after_colon
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        let unit_rest = &after_colon[digits.len()..];
+        if !unit_rest
+            .trim_start()
+            .to_ascii_lowercase()
+            .starts_with("px")
+        {
+            continue;
+        }
+        if let Ok(px) = digits.parse::<f32>()
+            && (480.0..=1200.0).contains(&px)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn apply_class_display_cascade(
+    states: &mut HashMap<String, ClassDisplay>,
+    class_name: String,
+    incoming: ClassDisplay,
+) {
+    if let Some(existing) = states.get(&class_name)
+        && existing.precedence() > incoming.precedence()
+    {
+        return;
+    }
+    states.insert(class_name, incoming);
+}
+
+fn strip_css_comments(css: &str) -> String {
+    let bytes = css.as_bytes();
+    let mut out = String::with_capacity(css.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            out.push(' ');
+        } else {
+            let ch = css[i..].chars().next().expect("valid utf-8");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+fn skip_css_quoted(bytes: &[u8], start: usize) -> usize {
+    let quote = bytes[start];
+    let mut i = start + 1;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if bytes[i] == quote {
+            return i + 1;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+/// 从 `{` 位置开始，跳过整个配对的 `{ ... }` 块并返回结束 `}` 之后的索引。
+fn skip_css_block(bytes: &[u8], open_brace: usize) -> usize {
+    let mut depth = 0usize;
+    let mut i = open_brace;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' | b'\'' => i = skip_css_quoted(bytes, i),
+            b'{' => {
+                depth += 1;
+                i += 1;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                i += 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    bytes.len()
+}
+
+/// 从声明块中解析最终生效的 `display` 属性，返回 `(is_hidden, is_important)`。
+fn parse_css_display_declaration(decls: &str) -> Option<(bool, bool)> {
+    let mut result: Option<(bool, bool)> = None;
+    for decl in decls.split(';') {
+        let Some((raw_prop, raw_val)) = decl.split_once(':') else {
+            continue;
+        };
+        if !raw_prop.trim().eq_ignore_ascii_case("display") {
+            continue;
+        }
+        let val_lower = raw_val.trim().to_ascii_lowercase();
+        let (clean_val, important) = match val_lower.strip_suffix("!important") {
+            Some(v) => (v.trim(), true),
+            None => (val_lower.as_str(), false),
+        };
+        let next = if clean_val == "none" {
+            (true, important)
+        } else if matches!(
+            clean_val,
+            "block"
+                | "inline"
+                | "inline-block"
+                | "table"
+                | "table-cell"
+                | "table-row"
+                | "table-row-group"
+                | "table-header-group"
+                | "table-footer-group"
+                | "table-caption"
+                | "flex"
+                | "inline-flex"
+                | "grid"
+                | "inline-grid"
+                | "list-item"
+                | "contents"
+                | "flow-root"
+                | "initial"
+                | "unset"
+                | "revert"
+        ) {
+            (false, important)
+        } else {
+            continue;
+        };
+
+        if let Some((_, existing_important)) = result
+            && existing_important
+            && !important
+        {
+            continue;
+        }
+        result = Some(next);
+    }
+    result
+}
+
+/// 仅接受简单单类选择器（`.foo` 或 `div.foo`），返回 `(可选小写标签名, 类名)`。
+fn extract_simple_class_selector(raw_sel: &str) -> Option<(Option<String>, String)> {
+    let sel = raw_sel.trim();
+    if sel.is_empty() {
+        return None;
+    }
+    let (prefix, class_name) = sel.split_once('.')?;
+    // 拒绝多个类（`.a.b`）、后代/子代/伪类/属性选择器（含空白、`>`、`[`、`:`、`#` 等）。
+    if class_name.is_empty() || class_name.contains('.') {
+        return None;
+    }
+    if !prefix.is_empty()
+        && !prefix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    {
+        return None;
+    }
+    if !class_name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    let tag = if prefix.is_empty() {
+        None
+    } else {
+        Some(prefix.to_ascii_lowercase())
+    };
+    Some((tag, class_name.to_string()))
+}
+
+/// 判断元素是否命中了 `<style>` 提取出的隐藏类。
+fn is_hidden_by_class(attrs: &[(String, String)], hidden_classes: &HashMap<String, bool>) -> bool {
+    if hidden_classes.is_empty() {
+        return false;
+    }
+    let Some((_, raw_class)) = attrs.iter().find(|(n, _)| n == "class") else {
+        return false;
+    };
+    let decoded_class = decode_entities(raw_class);
+    let mut matched_any = false;
+    let mut matched_important = false;
+    for token in decoded_class.split_ascii_whitespace() {
+        if let Some(&important) = hidden_classes.get(token) {
+            matched_any = true;
+            if important {
+                matched_important = true;
+                break;
+            }
+        }
+    }
+    if !matched_any {
+        return false;
+    }
+
+    // 检查内联 `style` 是否显式覆盖了 `display`（如普通类被 `style="display:block"` 覆盖）。
+    if let Some((_, raw_style)) = attrs.iter().find(|(n, _)| n == "style")
+        && let Some((false, important)) = parse_css_display_declaration(&decode_entities(raw_style))
+        && (important || !matched_important)
+    {
+        return false;
+    }
+    true
+}
+
+/// 识别典型的 1×1 追踪像素（避免把隐形统计像素计入「被拦截的远程图片」）。
+fn is_tracking_pixel(attrs: &[(String, String)]) -> bool {
+    let parse_px = |name: &str| -> Option<u32> {
+        let (_, raw) = attrs.iter().find(|(n, _)| n == name)?;
+        let v = decode_entities(raw);
+        let s = v.trim().trim_end_matches("px").trim();
+        s.parse::<u32>().ok()
+    };
+    matches!((parse_px("width"), parse_px("height")), (Some(w), Some(h)) if w <= 1 && h <= 1)
+}
+
+/// 校验安全的 HTML 长度属性（`100`、`600px`、`100%`）。
+fn sanitize_html_length(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 16 {
+        return None;
+    }
+    let digits = s
+        .strip_suffix('%')
+        .or_else(|| s.strip_suffix("px"))
+        .unwrap_or(s);
+    if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        Some(s.to_string())
+    } else {
+        None
+    }
+}
+
+/// 校验安全的颜色值（`#fff`、`#1a2b3c`、`rgb(...)` 或纯英文颜色名）。
+fn sanitize_color_value(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 40 {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("url(") || lower.contains("expression") || lower.contains("javascript") {
+        return None;
+    }
+    if s.starts_with('#')
+        && matches!(s.len(), 4 | 7 | 9)
+        && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Some(s.to_string());
+    }
+    if s.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'(' | b')' | b',' | b'.' | b'%' | b' '))
+    {
+        return Some(s.to_string());
+    }
+    None
+}
+
+/// 白名单过滤内联或 `<style>` 声明列表：仅放行安全排版与视觉样式，彻底封杀定位覆盖、`url()` 与脚本注入。
+fn parse_safe_style_declarations(raw: &str) -> Vec<(String, String)> {
+    const SAFE_PROPS: &[&str] = &[
+        "color",
+        "background-color",
+        "font-size",
+        "font-weight",
+        "font-style",
+        "text-align",
+        "text-decoration",
+        "text-indent",
+        "text-transform",
+        "line-height",
+        "letter-spacing",
+        "white-space",
+        "word-break",
+        "word-wrap",
+        "overflow-wrap",
+        "direction",
+        "box-sizing",
+        "padding",
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left",
+        "margin",
+        "margin-top",
+        "margin-right",
+        "margin-bottom",
+        "margin-left",
+        "width",
+        "max-width",
+        "min-width",
+        "height",
+        "max-height",
+        "min-height",
+        "vertical-align",
+        "table-layout",
+        "overflow",
+        "overflow-x",
+        "overflow-y",
+        "opacity",
+        "list-style",
+        "list-style-type",
+        "border",
+        "border-top",
+        "border-right",
+        "border-bottom",
+        "border-left",
+        "border-color",
+        "border-top-color",
+        "border-right-color",
+        "border-bottom-color",
+        "border-left-color",
+        "border-width",
+        "border-top-width",
+        "border-right-width",
+        "border-bottom-width",
+        "border-left-width",
+        "border-style",
+        "border-top-style",
+        "border-right-style",
+        "border-bottom-style",
+        "border-left-style",
+        "border-radius",
+        "border-top-left-radius",
+        "border-top-right-radius",
+        "border-bottom-left-radius",
+        "border-bottom-right-radius",
+        "border-collapse",
+        "border-spacing",
+        "display",
+        "flex",
+        "flex-direction",
+        "flex-wrap",
+        "flex-shrink",
+        "flex-grow",
+        "justify-content",
+        "align-items",
+        "gap",
+    ];
+
+    let mut kept: Vec<(String, String)> = Vec::new();
+    for decl in raw.split(';') {
+        let Some((raw_prop, raw_val)) = decl.split_once(':') else {
+            continue;
+        };
+        let prop = raw_prop.trim().to_ascii_lowercase();
+        let val = raw_val.trim();
+        if val.is_empty() || val.len() > 160 {
+            continue;
+        }
+        let lower = val.to_ascii_lowercase();
+        if lower.contains("url(")
+            || lower.contains("expression(")
+            || lower.contains("javascript:")
+            || lower.contains("vbscript:")
+            || lower.contains("data:")
+            || lower.contains("/*")
+            || lower.contains("*/")
+            || lower.contains("@import")
+            || lower.contains("behavior")
+            || lower.contains("-moz-binding")
+            || lower.contains('\\')
+        {
+            continue;
+        }
+        // 兼容常见简写 `background: #fff` / `background: rgb(...)`，统一规范为 `background-color`。
+        if prop == "background" {
+            let clean_val = val
+                .trim()
+                .trim_end_matches("!important")
+                .trim_end_matches("!IMPORTANT")
+                .trim();
+            if let Some(color) = sanitize_color_value(clean_val) {
+                merge_style_decls(&mut kept, &[("background-color".to_string(), color)]);
+            }
+            continue;
+        }
+        if !SAFE_PROPS.contains(&prop.as_str()) {
+            continue;
+        }
+        if prop == "display" {
+            let clean_display = lower.trim_end_matches("!important").trim();
+            if !matches!(
+                clean_display,
+                "block"
+                    | "inline"
+                    | "inline-block"
+                    | "table"
+                    | "table-cell"
+                    | "table-row"
+                    | "flex"
+                    | "inline-flex"
+            ) {
+                continue;
+            }
+        }
+        merge_style_decls(&mut kept, &[(prop, val.to_string())]);
+    }
+
+    kept
+}
+
+/// 白名单过滤内联 `style` 属性并序列化为 CSS 文本。
+fn sanitize_inline_style(raw: &str) -> Option<String> {
+    let kept = parse_safe_style_declarations(raw);
+    if kept.is_empty() {
+        None
+    } else {
+        Some(
+            kept.into_iter()
+                .map(|(p, v)| format!("{p}:{v}"))
+                .collect::<Vec<_>>()
+                .join(";"),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1298,6 +2288,196 @@ mod tests {
         assert!(out.contains("<h1>T</h1>"), "{out}");
         assert!(out.contains("<blockquote>"), "{out}");
         assert!(out.contains("<pre><code>x=1</code></pre>"), "{out}");
+    }
+
+    #[test]
+    fn drops_xml_and_title_content() {
+        let input = "<html><head><title>Hidden Title</title><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></head><body><p>正文</p></body></html>";
+        let out = sanitize_html(input);
+        assert!(!out.contains("Hidden Title"), "{out}");
+        assert!(!out.contains("96"), "{out}");
+        assert!(out.contains("<p>正文</p>"), "{out}");
+    }
+
+    #[test]
+    fn display_mode_skips_hidden_blocks_and_keeps_safe_styles() {
+        let input = concat!(
+            r##"<div style="display:none;max-height:0;overflow:hidden">重复预读摘要</div>"##,
+            r##"<table width="600" align="center" bgcolor="#f8fafc"><tr>"##,
+            r##"<td style="padding:16px;color:#1f2937;position:fixed;background-image:url(https://evil.example/bg.png)">"##,
+            r##"<img src="https://cdn.example/logo.png" alt="Logo" width="120">"##,
+            r##"<img src="https://tracker.example/p.gif" width="1" height="1">"##,
+            r##"<p>你好世界</p></td></tr></table>"##
+        );
+
+        // 默认关闭远程图片：拦截 1 张正常图（忽略 1×1 像素），不泄露远程 URL
+        let blocked = sanitize_html_for_display(input, false);
+        assert_eq!(blocked.blocked_remote_images, 1);
+        assert!(!blocked.html.contains("重复预读摘要"), "{}", blocked.html);
+        assert!(!blocked.html.contains("position"), "{}", blocked.html);
+        assert!(!blocked.html.contains("evil.example"), "{}", blocked.html);
+        assert!(!blocked.html.contains("cdn.example"), "{}", blocked.html);
+        assert!(
+            !blocked.html.contains("tracker.example"),
+            "{}",
+            blocked.html
+        );
+        assert!(blocked.html.contains("padding:16px"), "{}", blocked.html);
+        assert!(blocked.html.contains("color:#1f2937"), "{}", blocked.html);
+        assert!(blocked.html.contains("你好世界"), "{}", blocked.html);
+
+        // 显式放行远程图片：安全输出正常图片，依然丢弃 1×1 追踪像素与危险 CSS
+        let allowed = sanitize_html_for_display(input, true);
+        assert_eq!(allowed.blocked_remote_images, 0);
+        assert!(
+            allowed
+                .html
+                .contains(r#"<img src="https://cdn.example/logo.png" referrerpolicy="no-referrer" loading="lazy" alt="Logo" width="120">"#),
+            "{}",
+            allowed.html
+        );
+        assert!(
+            !allowed.html.contains("tracker.example"),
+            "{}",
+            allowed.html
+        );
+    }
+
+    #[test]
+    fn display_mode_applies_top_level_style_hidden_classes_and_ignores_media_queries() {
+        // 复现网易登录提醒与常见响应式邮件的 <style> 级联结构：
+        // 1. `@media (max-width: 600px)` 里的 `.desktop-row { display: none !important }` 不能隐藏桌面内容；
+        // 2. `.ntes-edm-desktop` 先隐藏后被后续顶层规则 `div.ntes-edm-desktop { display: block !important }` 恢复显示；
+        // 3. `div.ntes-edm-mobile`、`.edm-btn-desktop`、`.mobile-btn-mm` 被顶层规则隐藏；
+        // 4. 带属性条件的 `body[data-nds-mobile="false"] .edm-btn-webmail` 被忽略，保留唯一主按钮。
+        let input = concat!(
+            r#"<html><head>"#,
+            r#"<style>@media screen and (max-width: 600px) { .desktop-row { display: none !important; } }</style>"#,
+            r#"<style>.ntes-edm-desktop { display: none; }</style>"#,
+            r#"<style>"#,
+            r#"  .edm-btn-webmail { display: block !important; }"#,
+            r#"  .edm-btn-desktop { display: none !important; }"#,
+            r#"  .mobile-btn-mm { display: none !important; }"#,
+            r#"  body[data-nds-mobile="false"] .edm-btn-webmail { display: none !important; }"#,
+            r#"</style>"#,
+            r#"<style>"#,
+            r#"  div.ntes-edm-desktop { display: block !important; }"#,
+            r#"  div.ntes-edm-mobile { display: none !important; }"#,
+            r#"</style>"#,
+            r#"</head><body>"#,
+            r#"<div class="ntes-edm-desktop desktop-row">"#,
+            r#"  <p>您的账号刚刚登录</p>"#,
+            r#"  <a class="edm-btn-webmail" href="https://reg.163.com/sec">查看安全活动</a>"#,
+            r#"  <a class="edm-btn-desktop" href="https://mail.163.com/app">查看安全活动</a>"#,
+            r#"</div>"#,
+            r#"<div class="ntes-edm-mobile">"#,
+            r#"  <p>您的账号刚刚登录</p>"#,
+            r#"  <a class="mobile-btn-out" href="https://reg.163.com/sec">查看安全活动</a>"#,
+            r#"  <a class="mobile-btn-mm" href="https://mail.163.com/app">查看安全活动</a>"#,
+            r#"</div>"#,
+            r#"</body></html>"#,
+        );
+
+        let res = sanitize_html_for_display(input, false);
+        assert_eq!(
+            res.html.matches("查看安全活动").count(),
+            1,
+            "重复的按钮/移动端副本未被去重: {}",
+            res.html
+        );
+        assert_eq!(
+            res.html.matches("您的账号刚刚登录").count(),
+            1,
+            "重复的正文未被去重: {}",
+            res.html
+        );
+        assert!(res.html.contains("https://reg.163.com/sec"), "{}", res.html);
+        assert!(
+            !res.html.contains("https://mail.163.com/app"),
+            "{}",
+            res.html
+        );
+    }
+
+    #[test]
+    fn display_mode_handles_mobile_first_netease_alert_with_mso_comment() {
+        // 复现真实网易「新设备登录提醒」（fe52c8e8）结构：
+        // - style[0] 的 `@media (min-width: 750px)` 出现在 style[1] 之前，且带标签选择器 `div.ntes-edm-desktop`；
+        // - style[1] 的顶层 `.ntes-edm-desktop { display: none !important }` 不得覆盖更高特异性的桌面规则；
+        // - style[3] 被包在 `<!--[if mso | IE]> ... <![endif]-->` 注释内（会被忽略）；
+        // - 最终必须保留桌面正文与唯一按钮 `edm-btn-webmail`，隐藏移动端与 `edm-btn-desktop`。
+        let input = concat!(
+            r#"<html><head>"#,
+            r#"<style>@media screen and (min-width:750px) and (-webkit-min-device-pixel-ratio:1) { div.ntes-edm-desktop { display: block !important } div.ntes-edm-mobile { display: none !important } }</style>"#,
+            r#"<style>.ntes-edm-desktop { display: none !important } .ntes-edm-mobile { display: block !important }</style>"#,
+            r#"<style>.edm-btn-webmail { display: block !important } .edm-btn-desktop { display: none !important } body[data-nds-mobile="false"] .edm-btn-webmail { display: none !important }</style>"#,
+            r#"</head><body>"#,
+            r#"<!--[if mso | IE]><style>div.ntes-edm-desktop{display:block!important}div.ntes-edm-mobile{display:none!important}</style><![endif]-->"#,
+            r#"<div class="ntes-edm-mobile" style="display:none"><p>新设备登录提醒</p><a href="https://m.example">查看安全活动</a></div>"#,
+            r#"<div class="ntes-edm-desktop"><p>新设备登录提醒</p>"#,
+            r#"<a class="edm-btn-webmail" href="https://reg.163.com/sec" style="display:block">查看安全活动</a>"#,
+            r#"<a class="edm-btn-desktop" href="https://mail.163.com/app" style="display:block">查看安全活动</a>"#,
+            r#"</div></body></html>"#,
+        );
+        let res = sanitize_html_for_display(input, false);
+        assert_eq!(
+            res.html.matches("新设备登录提醒").count(),
+            1,
+            "{}",
+            res.html
+        );
+        assert_eq!(res.html.matches("查看安全活动").count(), 1, "{}", res.html);
+        assert!(res.html.contains("https://reg.163.com/sec"), "{}", res.html);
+        assert!(
+            !res.html.contains("https://mail.163.com/app"),
+            "{}",
+            res.html
+        );
+    }
+
+    #[test]
+    fn display_mode_inlines_safe_style_block_rules_and_background_shorthand() {
+        let input = concat!(
+            r##"<style>"##,
+            r##"  p { margin: 0 0 8px; color: #334155; }"##,
+            r##"  .card { background: #f6f8f9; border-radius: 8px; padding: 16px; display: flex; justify-content: center; position: fixed; }"##,
+            r##"  a.cta { background: #2563eb; color: #ffffff; height: 40px; background-image: url(https://evil.example/bg.png); }"##,
+            r##"</style>"##,
+            r##"<div class="card"><p style="color:#0f172a">正文</p><a class="cta" href="https://example.com">立即查看</a></div>"##,
+        );
+        let res = sanitize_html_for_display(input, false);
+        assert!(
+            res.html.contains("background-color:#f6f8f9"),
+            "{}",
+            res.html
+        );
+        assert!(res.html.contains("border-radius:8px"), "{}", res.html);
+        assert!(res.html.contains("display:flex"), "{}", res.html);
+        assert!(res.html.contains("justify-content:center"), "{}", res.html);
+        assert!(
+            res.html.contains("background-color:#2563eb"),
+            "{}",
+            res.html
+        );
+        assert!(res.html.contains("height:40px"), "{}", res.html);
+        // 内联样式覆盖标签样式，且危险属性被拦截
+        assert!(res.html.contains("color:#0f172a"), "{}", res.html);
+        assert!(!res.html.contains("position"), "{}", res.html);
+        assert!(!res.html.contains("evil.example"), "{}", res.html);
+    }
+
+    #[test]
+    fn display_mode_respects_inline_override_vs_important_hidden_class() {
+        let input = concat!(
+            r#"<style>.soft-hide { display: none; } .hard-hide { display: none !important; }</style>"#,
+            r#"<div class="soft-hide" style="display:block">内联覆盖可见</div>"#,
+            r#"<div class="soft-hide">普通隐藏</div>"#,
+            r#"<div class="hard-hide" style="display:block">强制隐藏</div>"#,
+        );
+        let res = sanitize_html_for_display(input, false);
+        assert!(res.html.contains("内联覆盖可见"), "{}", res.html);
+        assert!(!res.html.contains("普通隐藏"), "{}", res.html);
+        assert!(!res.html.contains("强制隐藏"), "{}", res.html);
     }
 
     #[test]

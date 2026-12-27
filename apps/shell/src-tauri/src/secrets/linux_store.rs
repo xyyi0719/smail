@@ -36,7 +36,9 @@
 //! 解锁是用户的决定，不是程序能替他做的。
 
 use async_trait::async_trait;
+use dbus_secret_service::{EncryptionType as SsEncryptionType, Error as SsError, SecretService};
 use keyring::{Entry, Error as KeyringError};
+use zeroize::Zeroizing;
 
 use smail_api::SecretStoreError;
 use smail_api::secret::{SecretStore, SecretValue};
@@ -80,11 +82,18 @@ impl SecretStore for LinuxSecretStore {
     }
 
     async fn set(&self, secret_ref: &str, value: &SecretValue) -> Result<(), SecretStoreError> {
-        let entry = Self::entry(secret_ref)?;
-        // 存**原始字节**，不是把它当字符串：`SecretValue` 本来就可能不是合法 UTF-8。
-        entry
-            .set_secret(value.as_bytes())
-            .map_err(|error| map_error(&error, secret_ref))
+        let secret_ref_owned = secret_ref.to_string();
+        // 放进 Zeroizing 缓冲传入阻塞线程：避免 Secret Service 弹系统密码框期间
+        // 卡住 tokio 异步运行时，同时确保临时拷贝在返回前被清零。
+        let bytes = Zeroizing::new(value.as_bytes().to_vec());
+
+        tokio::task::spawn_blocking(move || set_blocking(&secret_ref_owned, &bytes))
+            .await
+            .map_err(|error| {
+                SecretStoreError::Unavailable(format!(
+                    "钥匙串写入任务异常终止（{secret_ref}）：{error}"
+                ))
+            })?
     }
 
     async fn delete(&self, secret_ref: &str) -> Result<bool, SecretStoreError> {
@@ -94,6 +103,68 @@ impl SecretStore for LinuxSecretStore {
             Err(KeyringError::NoEntry) => Ok(false),
             Err(error) => Err(map_error(&error, secret_ref)),
         }
+    }
+}
+
+/// 是否有可用的图形桌面会话（用于判断是否可触发系统原生钥匙串创建弹窗）。
+///
+/// 无头服务器 / CI 均未设置 `DISPLAY` / `WAYLAND_DISPLAY`，不会误弹或阻塞。
+fn has_graphical_session() -> bool {
+    std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+        || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
+}
+
+/// 当 Linux 桌面（如 xrdp / Sway / i3）尚未初始化 `default` 钥匙串集合时，
+/// 通过 D-Bus Secret Service 的 `CreateCollection("Default", "default")`
+/// 唤起系统原生弹窗（`gcr-prompter` / KWallet）让用户自行设置钥匙串密码。
+///
+/// 返回：
+/// * `Ok(true)`：原本缺少 `default` 集合，现已由用户完成创建，可重试写入；
+/// * `Ok(false)`：`default` 集合原本就存在（无需重试，沿用原始错误）；
+/// * `Err(SecretStoreError)`：用户取消弹窗或 D-Bus 失败。
+fn ensure_default_collection(secret_ref: &str) -> Result<bool, SecretStoreError> {
+    let ss = SecretService::connect(SsEncryptionType::Plain).map_err(|error| {
+        SecretStoreError::Unavailable(format!(
+            "Secret Service 不可用（{secret_ref}）：{error}。可能没有 D-Bus 会话，或没有 gnome-keyring / KWallet 之类的守护进程"
+        ))
+    })?;
+
+    match ss.get_default_collection() {
+        Ok(_) => Ok(false),
+        Err(SsError::NoResult) => {
+            ss.create_collection("Default", "default")
+                .map_err(|error| match error {
+                    SsError::Prompt => SecretStoreError::Denied(format!(
+                        "已取消创建系统默认钥匙串（{secret_ref}），授权码未保存"
+                    )),
+                    other => SecretStoreError::Unavailable(format!(
+                        "创建系统默认钥匙串失败（{secret_ref}）：{other}"
+                    )),
+                })?;
+            Ok(true)
+        }
+        Err(_) => Ok(false),
+    }
+}
+
+/// 阻塞执行的写入逻辑（在 `spawn_blocking` 中运行）。
+fn set_blocking(secret_ref: &str, bytes: &[u8]) -> Result<(), SecretStoreError> {
+    let entry = LinuxSecretStore::entry(secret_ref)?;
+    match entry.set_secret(bytes) {
+        Ok(()) => Ok(()),
+        // `keyring 3.6.3` 在 `default` 集合不存在时不会调用 `CreateCollection`，
+        // 会直接报 `NoStorageAccess("Secret Service: no result found")`。
+        // 在图形桌面会话下主动唤起一次系统原生建库弹窗，成功后立刻重试写入。
+        Err(KeyringError::NoStorageAccess(inner)) if has_graphical_session() => {
+            if ensure_default_collection(secret_ref)? {
+                entry
+                    .set_secret(bytes)
+                    .map_err(|error| map_error(&error, secret_ref))
+            } else {
+                Err(map_error(&KeyringError::NoStorageAccess(inner), secret_ref))
+            }
+        }
+        Err(error) => Err(map_error(&error, secret_ref)),
     }
 }
 
@@ -107,9 +178,9 @@ fn map_error(error: &KeyringError, secret_ref: &str) -> SecretStoreError {
         KeyringError::PlatformFailure(inner) => SecretStoreError::Unavailable(format!(
             "Secret Service 不可用（{secret_ref}）：{inner}。可能没有 D-Bus 会话，或没有 gnome-keyring / KWallet 之类的守护进程"
         )),
-        // 被系统或用户拒绝（例如 collection 被锁定后解锁失败）。
+        // 被系统或用户拒绝（例如 collection 被锁定、或尚未创建默认钥匙串）。
         KeyringError::NoStorageAccess(inner) => SecretStoreError::Denied(format!(
-            "系统拒绝了钥匙串访问（{secret_ref}）：{inner}。可能钥匙串被锁定了"
+            "系统拒绝了钥匙串访问（{secret_ref}）：{inner}。可能钥匙串被锁定，或尚未创建默认钥匙串（default）"
         )),
         // 参数问题：条目名不合法之类。
         KeyringError::Invalid(attribute, reason) => SecretStoreError::Invalid(format!(

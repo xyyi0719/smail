@@ -97,6 +97,12 @@ describe("服务商预设", () => {
       imapHost: "imap.qiye.163.com",
       smtpHost: "smtp.qiye.163.com",
     });
+    expect(PROVIDER_PRESETS.google).toMatchObject({
+      imapHost: "imap.gmail.com",
+      imapPort: 993,
+      smtpHost: "smtp.gmail.com",
+      smtpPort: 465,
+    });
   });
 
   it("有预设的服务商：服务器参数默认收起，展开后是预设值", async () => {

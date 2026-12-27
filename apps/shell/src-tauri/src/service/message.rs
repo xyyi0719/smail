@@ -168,76 +168,97 @@ pub struct MessageBodyView {
     pub html_safe: Option<String>,
     /// 正文字符集。
     pub charset: Option<String>,
+    /// 本次消毒时默认拦截的远程图片数量（用户点击「显示远程图片」后重新拉取即归零）。
+    #[serde(default)]
+    pub blocked_remote_images: usize,
 }
 
 impl MessageBodyView {
-    /// 从领域对象构造（顺带消毒 HTML）。
+    /// 从领域对象构造（顺带消毒 HTML，默认拦截远程图片）。
     pub fn from_domain(body: MessageBody) -> Self {
-        Self::from_domain_with_images(body, &[])
+        Self::from_domain_with_options(body, &[], false)
     }
 
-    /// 从领域对象构造，并把 `cid:` 内联图片换成 `data:`。
-    ///
-    /// `images` 是**已经读进内存**的内联图片（见
-    /// [`smail_core::inline_image`]）。处理顺序是刻意的：
-    /// 1. 先把能对上的 `<img src="cid:…">` 换成 `data:`，并用
-    ///    [`smail_core::inline_image::SAFE_IMAGE_OPEN`] 之类的一次性控制字符
-    ///    把这段**圈起来**；
-    /// 2. 圈外的一切照旧过消毒器（远程图片、脚本、样式都照删）；
-    /// 3. 圈内的片段是**我们自己拼的**（只有 `src="data:image/…"` 与转义过的 `alt`），
-    ///    直接把圈去掉。
-    ///
-    /// 这样即使消毒器的行为再变，也不会出现「没经过消毒的原文混进输出」：
-    /// 圈内只可能是本函数自己写出去的字节。
+    /// 从领域对象构造，并把 `cid:` 内联图片换成 `data:`（默认拦截远程图片）。
     pub fn from_domain_with_images(
         body: MessageBody,
         images: &[smail_core::inline_image::InlineImage],
     ) -> Self {
+        Self::from_domain_with_options(body, images, false)
+    }
+
+    /// 从领域对象构造，可控制是否放行 `http(s)` 远程图片。
+    pub fn from_domain_with_options(
+        body: MessageBody,
+        images: &[smail_core::inline_image::InlineImage],
+        allow_remote_images: bool,
+    ) -> Self {
+        let mut blocked_remote_images = 0;
         let html_safe = body
             .html_raw
             .as_deref()
-            .map(|html| sanitize_with_inline_images(html, images))
+            .map(|html| {
+                let res = sanitize_with_inline_images_opts(html, images, allow_remote_images);
+                blocked_remote_images = res.blocked_remote_images;
+                res.html
+            })
             .filter(|html| !html.is_empty());
         MessageBodyView {
             message_id: body.message_id,
             text_plain: body.text_plain,
             html_safe,
             charset: body.charset,
+            blocked_remote_images,
         }
     }
 }
 
-/// 消毒 HTML，但保留**本机已下载**的内联图片。
-///
-/// 没有内联图片时与 [`smail_core::html::sanitize_html`] 完全等价。
+/// 消毒 HTML，但保留**本机已下载**的内联图片（默认拦截远程图片）。
 pub fn sanitize_with_inline_images(
     html: &str,
     images: &[smail_core::inline_image::InlineImage],
 ) -> String {
+    sanitize_with_inline_images_opts(html, images, false).html
+}
+
+/// 消毒 HTML（保留安全排版样式与本机内联图片，按 `allow_remote_images` 控制远程图片）。
+pub fn sanitize_with_inline_images_opts(
+    html: &str,
+    images: &[smail_core::inline_image::InlineImage],
+    allow_remote_images: bool,
+) -> smail_core::html::SanitizedDisplayHtml {
+    use smail_core::html::{SanitizedDisplayHtml, sanitize_html_for_display};
     use smail_core::inline_image::{SAFE_IMAGE_CLOSE, SAFE_IMAGE_OPEN, rewrite_inline_images};
 
     if images.is_empty() {
-        return smail_core::html::sanitize_html(html);
+        return sanitize_html_for_display(html, allow_remote_images);
     }
 
     let rewritten = rewrite_inline_images(html, images);
     let mut out = String::with_capacity(rewritten.html.len());
+    let mut blocked = 0usize;
     let mut rest = rewritten.html.as_str();
 
     while let Some(start) = rest.find(SAFE_IMAGE_OPEN) {
-        out.push_str(&smail_core::html::sanitize_html(&rest[..start]));
+        let seg = sanitize_html_for_display(&rest[..start], allow_remote_images);
+        out.push_str(&seg.html);
+        blocked += seg.blocked_remote_images;
         let after_open = &rest[start + SAFE_IMAGE_OPEN.len()..];
         let Some(end) = after_open.find(SAFE_IMAGE_CLOSE) else {
-            // 理论上不会发生（改写与扫描是同一个函数），兜底：剩下的全交给消毒器。
             rest = after_open;
             break;
         };
         out.push_str(&after_open[..end]);
         rest = &after_open[end + SAFE_IMAGE_CLOSE.len()..];
     }
-    out.push_str(&smail_core::html::sanitize_html(rest));
+    let tail = sanitize_html_for_display(rest, allow_remote_images);
+    out.push_str(&tail.html);
+    blocked += tail.blocked_remote_images;
 
-    out
+    SanitizedDisplayHtml {
+        html: out,
+        blocked_remote_images: blocked,
+    }
 }
 
 #[derive(Debug, Clone)]

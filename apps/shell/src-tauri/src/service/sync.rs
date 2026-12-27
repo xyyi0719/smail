@@ -25,16 +25,24 @@ use smail_sync::{
 };
 use sqlx::SqlitePool;
 
+use super::proxy::ProxyStore;
+
 /// 同步服务。
 #[derive(Debug, Clone)]
 pub struct SyncService {
     pool: SqlitePool,
+    proxy: ProxyStore,
 }
 
 impl SyncService {
-    /// 用连接池构造。
+    /// 用连接池构造（默认直连，不走代理）。
     pub fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+        Self::with_proxy(pool, ProxyStore::in_memory())
+    }
+
+    /// 用连接池与代理配置仓库构造。
+    pub fn with_proxy(pool: SqlitePool, proxy: ProxyStore) -> Self {
+        Self { pool, proxy }
     }
 
     /// 连上服务器并登录。
@@ -51,9 +59,10 @@ impl SyncService {
             .as_str()
             .ok_or_else(|| AppError::Invalid("授权码不是合法的 UTF-8 文本".into()))?;
 
-        // 连接参数来自账户配置。
+        // 连接参数来自账户配置，并按邮箱服务商类型决定是否走代理。
         let mut config = ImapConfig::imaps(&account.server.imap_host);
         config.port = account.server.imap_port;
+        config.proxy = self.proxy.resolve_for(account.provider);
 
         // **不要**把这里的错误一律拍平成 `AppError::Protocol`。
         //

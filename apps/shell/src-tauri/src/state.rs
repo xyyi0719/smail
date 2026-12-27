@@ -11,8 +11,10 @@ use smail_api::SecretValue;
 use smail_sync::Scheduler;
 use sqlx::SqlitePool;
 
+use crate::service::sync_vault::SavedVaultSession;
 use crate::service::{
-    AccountService, AttachmentService, ComposeService, MessageService, SyncService,
+    AccountService, AttachmentService, AvatarStore, ComposeService, MessageService, ProxyStore,
+    SyncService,
 };
 
 /// 本次会话的账户凭据（**只在内存里**，不落盘）。
@@ -83,6 +85,10 @@ pub struct AppState {
     pub compose: ComposeService,
     /// 附件下载服务。
     pub attachments: AttachmentService,
+    /// 网络代理配置仓库（所有 IMAP / SMTP 连接按邮箱类型共享）。
+    pub proxy: ProxyStore,
+    /// 发件人品牌域名 Logo 本地缓存仓库。
+    pub avatars: AvatarStore,
     /// 后台同步调度器：一个账户一个 actor。
     ///
     /// 它是**唯一的长期同步循环**。Command 里那种「点一下同步一次」
@@ -94,6 +100,8 @@ pub struct AppState {
     ///
     /// 用 [`SecretValue`]：丢弃时清零，`Debug` 只打印长度不打印内容。
     credentials: Arc<Credentials>,
+    /// 本次会话已验证的 WebDAV 备份登录状态（`(session, persisted_in_keychain)`）。
+    vault_session: Mutex<Option<(SavedVaultSession, bool)>>,
 }
 
 impl AppState {
@@ -105,6 +113,7 @@ impl AppState {
         credentials: Arc<Credentials>,
         pool: SqlitePool,
     ) -> Self {
+        let avatars = AvatarStore::new(data_dir.clone());
         Self {
             data_dir,
             accounts: services.accounts,
@@ -112,10 +121,19 @@ impl AppState {
             sync: services.sync,
             compose: services.compose,
             attachments: services.attachments,
+            proxy: ProxyStore::in_memory(),
+            avatars,
             scheduler,
             pool,
             credentials,
+            vault_session: Mutex::new(None),
         }
+    }
+
+    /// 绑定持久化代理配置仓库。
+    pub fn with_proxy(mut self, proxy: ProxyStore) -> Self {
+        self.proxy = proxy;
+        self
     }
 
     /// 数据库文件路径。
@@ -143,6 +161,25 @@ impl AppState {
     /// 忘掉某个账户的凭据。
     pub fn forget_credential(&self, account_id: &str) {
         self.credentials.forget(account_id);
+    }
+
+    /// 缓存已验证的 WebDAV 备份登录会话（含是否已写入系统钥匙串）。
+    pub fn remember_vault_session(&self, session: SavedVaultSession, persisted: bool) {
+        if let Ok(mut slot) = self.vault_session.lock() {
+            *slot = Some((session, persisted));
+        }
+    }
+
+    /// 读取内存中缓存的 WebDAV 备份登录会话。
+    pub fn cached_vault_session(&self) -> Option<(SavedVaultSession, bool)> {
+        self.vault_session.lock().ok()?.clone()
+    }
+
+    /// 清除内存中的 WebDAV 备份登录会话。
+    pub fn forget_vault_session(&self) {
+        if let Ok(mut slot) = self.vault_session.lock() {
+            *slot = None;
+        }
     }
 }
 

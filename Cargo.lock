@@ -4280,6 +4280,7 @@ dependencies = [
  "base64 0.22.1",
  "rustls",
  "rustls-native-certs",
+ "smail-core",
  "smail-testkit",
  "thiserror 2.0.21",
  "tokio",
@@ -4297,6 +4298,7 @@ dependencies = [
  "android-keyring",
  "async-trait",
  "base64 0.22.1",
+ "dbus-secret-service",
  "keyring",
  "serde",
  "serde_json",
@@ -4322,6 +4324,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "ureq",
  "windows",
  "zeroize",
 ]

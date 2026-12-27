@@ -44,6 +44,7 @@ use sqlx::SqlitePool;
 
 use super::account::AccountService;
 use super::dkim::DkimService;
+use super::proxy::ProxyStore;
 use super::sent_copy::{SentCopyOutcome, SentCopyService};
 use super::{current_time_ms, new_operation_id};
 
@@ -262,18 +263,26 @@ pub struct ComposeService {
     sent_copy: SentCopyService,
     /// 发信前的 DKIM 签名（账户配了才动字节）。
     dkim: DkimService,
+    /// 网络代理配置仓库（SMTP 发信与 IMAP 补「已发送」共用）。
+    proxy: ProxyStore,
 }
 
 impl ComposeService {
     /// 用连接池与账户服务构造。
     pub fn new(pool: SqlitePool, accounts: AccountService) -> Self {
+        Self::with_proxy(pool, accounts, ProxyStore::in_memory())
+    }
+
+    /// 用连接池、账户服务与代理配置仓库构造。
+    pub fn with_proxy(pool: SqlitePool, accounts: AccountService, proxy: ProxyStore) -> Self {
         let dkim = DkimService::new(accounts.clone());
         Self {
             pool,
             accounts,
             trust: TlsTrust::SystemRoots,
-            sent_copy: SentCopyService::new(ImapTlsTrust::SystemRoots),
+            sent_copy: SentCopyService::new(ImapTlsTrust::SystemRoots).with_proxy(proxy.clone()),
             dkim,
+            proxy,
         }
     }
 
@@ -296,6 +305,7 @@ impl ComposeService {
             trust: smtp_trust,
             sent_copy: SentCopyService::new(imap_trust),
             dkim,
+            proxy: ProxyStore::in_memory(),
         }
     }
 
@@ -933,7 +943,8 @@ impl ComposeService {
         recipients: &[String],
         bytes: &[u8],
     ) -> Result<(SubmitOutcome, Option<String>), SmtpError> {
-        let config = smtp_config(account)?;
+        let mut config = smtp_config(account)?;
+        config.proxy = self.proxy.resolve_for(account.provider);
         let password = credential
             .as_str()
             .ok_or_else(|| SmtpError::Invalid("授权码不是合法的 UTF-8 文本".to_string()))?;

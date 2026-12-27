@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Account, Folder, SyncState } from "../types";
-import { PROVIDER_LABELS } from "../types";
+import { PROVIDER_SHORT_LABELS } from "../types";
 import { avatarHue } from "../avatar";
 
 /**
@@ -128,7 +128,7 @@ export default function FolderNav({
                 style={{ background: `var(--avatar-${avatarHue(account.email)}-ink)` }}
               />
               <span className="sidebar-account-label">
-                {PROVIDER_LABELS[account.provider] ?? account.provider} · {account.email}
+                {formatAccountCompact(account)}
               </span>
               {isSyncing && (
                 <span className="sidebar-sync-indicator" title="同步中">
@@ -202,6 +202,13 @@ export default function FolderNav({
       </div>
     </aside>
   );
+}
+
+/** 侧栏底部账户紧凑文案：省略「邮箱」字样与 `@域名` 后缀（如 `163 · alice`）。 */
+function formatAccountCompact(account: Account): string {
+  const provider = PROVIDER_SHORT_LABELS[account.provider] ?? account.provider;
+  const local = account.email.split("@")[0]?.trim() || account.email;
+  return `${provider} · ${local}`;
 }
 
 /** 按文件夹名挑选语义图标；自建文件夹统一用 `FolderIcon`。 */

@@ -137,11 +137,16 @@ export default function AddAccountModal({
     try {
       const account = await invoke<Account>("create_account", { request: form });
       let credentialSaved = false;
-      if (credential.trim() !== "") {
+      // Google 应用专用密码展示为 4×4 带空格分段，粘贴时自动去掉空白。
+      const normalizedCredential =
+        form.provider === "google"
+          ? credential.replace(/\s+/g, "")
+          : credential.trim();
+      if (normalizedCredential !== "") {
         try {
           await invoke("save_credential", {
             accountId: account.id,
-            credential: credential.trim(),
+            credential: normalizedCredential,
           });
           credentialSaved = true;
         } catch (credentialError) {
@@ -256,16 +261,26 @@ export default function AddAccountModal({
                   </label>
 
                   <label className="field">
-                    <span>授权码</span>
+                    <span>{form.provider === "google" ? "应用专用密码" : "授权码"}</span>
                     <input
                       type="password"
                       value={credential}
                       onChange={(e) => setCredential(e.target.value)}
-                      placeholder="邮箱客户端授权码（非网页登录密码）"
+                      placeholder={
+                        form.provider === "google"
+                          ? "Google 账号安全页生成的 16 位应用专用密码"
+                          : "邮箱客户端授权码（非网页登录密码）"
+                      }
                       autoComplete="off"
                       spellCheck={false}
                     />
                   </label>
+
+                  {form.provider === "google" && (
+                    <p className="add-provider-note" data-testid="gmail-app-password-hint">
+                      Gmail 请先在 Google 账号开启两步验证，再生成 16 位「应用专用密码」（粘贴带空格会自动去除）。若当前网络无法直连，可在「偏好设置 → 网络与代理」中为 Gmail 开启代理。
+                    </p>
+                  )}
 
                   <label className="field">
                     <span>显示名（可选）</span>

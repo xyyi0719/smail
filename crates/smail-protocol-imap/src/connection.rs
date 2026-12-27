@@ -17,14 +17,17 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
+use smail_core::proxy::ProxyEndpoint;
+
 use crate::error::ProtocolError;
+use crate::proxy::{ProxyStream, connect_via_proxy_with_trust};
 
 /// 协议层使用的流类型。
 ///
 /// 用 `BufReader` 包一层是为了**先读掉服务器问候行**再交给 IMAP 客户端，
 /// 这样问候行不会和后续响应混在一起；`BufReader` 同时实现 `AsyncWrite`，
-/// 因此不影响命令下发。
-pub type ImapStream = BufReader<TlsStream<TcpStream>>;
+/// 因此不影响命令下发。底层支持直连/SOCKS5/HTTP TCP 与 HTTPS 代理外层 TLS 流。
+pub type ImapStream = BufReader<TlsStream<ProxyStream>>;
 
 /// 已登录的 IMAP 会话。
 pub type Session = async_imap::Session<ImapStream>;
@@ -52,6 +55,8 @@ pub struct ImapConfig {
     pub connect_timeout: Duration,
     /// 单条命令的超时。
     pub command_timeout: Duration,
+    /// 可选网络代理（配置后先经代理建隧道，再与目标服务器端到端 TLS 握手）。
+    pub proxy: Option<ProxyEndpoint>,
 }
 
 impl ImapConfig {
@@ -62,6 +67,7 @@ impl ImapConfig {
             port: 993,
             connect_timeout: Duration::from_secs(15),
             command_timeout: Duration::from_secs(30),
+            proxy: None,
         }
     }
 }
@@ -181,25 +187,37 @@ async fn connect_tls(
 ) -> Result<(ImapStream, TlsInfo), ProtocolError> {
     let tls_connector = build_tls_connector(trust)?;
 
-    let tcp = tokio::time::timeout(
-        config.connect_timeout,
-        TcpStream::connect((config.host.as_str(), config.port)),
-    )
-    .await
-    .map_err(|_| ProtocolError::Timeout(format!("连接 {}:{} 超时", config.host, config.port)))?
-    .map_err(|e| {
-        ProtocolError::Connect(format!("连接 {}:{} 失败: {e}", config.host, config.port))
-    })?;
-
-    // Nagle 会给 IMAP 带来延迟。
-    let _ = tcp.set_nodelay(true);
+    let transport = if let Some(proxy) = &config.proxy {
+        connect_via_proxy_with_trust(
+            proxy,
+            &config.host,
+            config.port,
+            config.connect_timeout,
+            trust,
+        )
+        .await
+        .map_err(ProtocolError::Connect)?
+    } else {
+        let tcp = tokio::time::timeout(
+            config.connect_timeout,
+            TcpStream::connect((config.host.as_str(), config.port)),
+        )
+        .await
+        .map_err(|_| ProtocolError::Timeout(format!("连接 {}:{} 超时", config.host, config.port)))?
+        .map_err(|e| {
+            ProtocolError::Connect(format!("连接 {}:{} 失败: {e}", config.host, config.port))
+        })?;
+        // Nagle 会给 IMAP 带来延迟。
+        let _ = tcp.set_nodelay(true);
+        ProxyStream::Plain(tcp)
+    };
 
     let server_name = rustls::pki_types::ServerName::try_from(config.host.clone())
         .map_err(|e| ProtocolError::Tls(format!("主机名不合法: {e}")))?;
 
     let stream = tokio::time::timeout(
         config.connect_timeout,
-        tls_connector.connect(server_name, tcp),
+        tls_connector.connect(server_name, transport),
     )
     .await
     .map_err(|_| ProtocolError::Timeout("TLS 握手超时".into()))?
@@ -210,7 +228,7 @@ async fn connect_tls(
 }
 
 /// 构造 TLS 连接器。
-fn build_tls_connector(trust: &TlsTrust) -> Result<TlsConnector, ProtocolError> {
+pub(crate) fn build_tls_connector(trust: &TlsTrust) -> Result<TlsConnector, ProtocolError> {
     let mut roots = rustls::RootCertStore::empty();
 
     match trust {
@@ -287,7 +305,7 @@ pub(crate) fn classify_imap_error(err: async_imap::error::Error) -> ProtocolErro
 }
 
 /// 提取 TLS 会话信息。
-fn tls_info(stream: &TlsStream<TcpStream>) -> TlsInfo {
+fn tls_info(stream: &TlsStream<ProxyStream>) -> TlsInfo {
     let (_io, session) = stream.get_ref();
 
     TlsInfo {

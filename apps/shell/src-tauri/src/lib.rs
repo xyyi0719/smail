@@ -32,7 +32,7 @@ use tauri::Manager;
 
 use crate::service::scheduler::{AppConnector, TauriSink};
 use crate::service::{
-    AccountService, AttachmentService, ComposeService, MessageService, SyncService,
+    AccountService, AttachmentService, ComposeService, MessageService, ProxyStore, SyncService,
 };
 use crate::state::{AppState, Credentials, Services};
 
@@ -149,6 +149,14 @@ pub fn run() {
             cmd::resend_uncertain,
             cmd::vault_upload,
             cmd::vault_import,
+            cmd::vault_connection_status,
+            cmd::vault_quick_upload,
+            cmd::vault_clear_connection,
+            cmd::get_proxy_settings,
+            cmd::save_proxy_settings,
+            cmd::test_proxy_connection,
+            cmd::get_domain_avatar,
+            cmd::clear_avatar_cache,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Smail application")
@@ -312,9 +320,11 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
 
     // 凭据容器要在建调度器之前存在：连接器靠它取授权码。
     let credentials = Arc::new(Credentials::default());
+    // 代理配置仓库：所有收发连接共享，保存后立刻对后续连接生效。
+    let proxy = ProxyStore::load(data_dir.clone());
 
     let accounts = AccountService::new(pool.clone());
-    let sync = SyncService::new(pool.clone());
+    let sync = SyncService::with_proxy(pool.clone(), proxy.clone());
 
     // 调度器：一个账户一个 actor，`poll_interval_secs` 决定节奏。
     //
@@ -345,13 +355,18 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
             accounts,
             messages: MessageService::new(pool.clone()),
             sync,
-            compose: ComposeService::new(pool.clone(), AccountService::new(pool.clone())),
+            compose: ComposeService::with_proxy(
+                pool.clone(),
+                AccountService::new(pool.clone()),
+                proxy.clone(),
+            ),
             attachments,
         },
         scheduler,
         credentials,
         pool,
-    ))
+    )
+    .with_proxy(proxy))
 }
 
 /// 初始化结构化日志。

@@ -228,6 +228,55 @@ describe("列表筛选、多选批量操作与快捷键", () => {
       destinationFolderId: "f-archive",
     });
   });
+
+  it("右键单封邮件弹出上下文菜单并支持展开移动到文件夹", async () => {
+    const backend = richBackend();
+    const { user, openFolder } = await renderApp(backend);
+    await openFolder();
+
+    const firstRow = screen.getAllByTestId("message-item")[0]!;
+    await user.pointer({ keys: "[MouseRight]", target: firstRow });
+    await settle();
+
+    const menu = screen.getByTestId("message-context-menu");
+    expect(menu).toBeVisible();
+    expect(within(menu).getByRole("menuitem", { name: /标为已读/ })).toBeVisible();
+    expect(within(menu).getByRole("menuitem", { name: /回复全部/ })).toBeVisible();
+
+    await user.click(within(menu).getByRole("menuitem", { name: "移动到" }));
+    await user.click(within(menu).getByRole("menuitem", { name: "工作" }));
+    await settle();
+
+    expect(backend.callsTo("move_messages")).toHaveLength(1);
+    expect(backend.callsTo("move_messages")[0]!.args).toMatchObject({
+      uids: [202],
+      destinationFolderId: "f-work",
+    });
+    expect(screen.queryByTestId("message-context-menu")).toBeNull();
+  });
+
+  it("多选态右键已勾选行弹出批量菜单并执行批量标已读", async () => {
+    const backend = richBackend();
+    const { user, openFolder } = await renderApp(backend);
+    await openFolder();
+
+    const checkboxes = screen.getAllByRole("button", { name: "勾选此邮件" });
+    await user.click(checkboxes[0]!);
+    await user.click(checkboxes[1]!);
+    await settle();
+
+    const firstRow = screen.getAllByTestId("message-item")[0]!;
+    await user.pointer({ keys: "[MouseRight]", target: firstRow });
+    await settle();
+
+    const menu = screen.getByTestId("message-context-menu");
+    expect(menu).toHaveTextContent("已选 2 封邮件");
+    await user.click(within(menu).getByRole("menuitem", { name: "标为已读" }));
+    await settle();
+
+    expect(backend.callsTo("set_message_flag")).toHaveLength(2);
+    expect(backend.callsTo("set_message_flag").map((c) => c.args.uid)).toEqual([202, 201]);
+  });
 });
 
 describe("0 账户欢迎页、删除确认与搜索键盘导航", () => {

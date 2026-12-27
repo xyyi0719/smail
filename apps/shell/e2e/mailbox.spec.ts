@@ -53,12 +53,27 @@ test("点开一封邮件能看到正文", async ({ app, page }) => {
     uid: 102,
   });
 
-  // 「打开不自动标已读」：只给按钮，不动服务器上的已读位。
+  // 打开瞬间尚未满 1 秒：先显示「标记为已读」，不立刻回写；停留 1 秒后自动标已读。
   await expect(
     page.getByRole("button", { name: "标记为已读" }),
   ).toBeVisible();
   expect(daemon.calls.some((call) => call.cmd === "set_message_flag")).toBe(
     false,
   );
+
+  await expect(
+    page.getByRole("button", { name: "标记为未读" }),
+  ).toBeVisible({ timeout: 3000 });
+  const daemonAfter = await app.daemon();
+  const flagCall = daemonAfter.calls.find(
+    (call) => call.cmd === "set_message_flag",
+  );
+  expect(flagCall?.args).toMatchObject({
+    accountId: "acc-1",
+    folderId: "f-inbox",
+    uid: 102,
+    flag: "seen",
+    value: true,
+  });
 });
 

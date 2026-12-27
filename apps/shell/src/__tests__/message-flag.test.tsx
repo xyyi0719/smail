@@ -8,7 +8,7 @@
  * - 界面的无障碍状态跟不跟得上；
  * - 后端报错时界面会不会说谎（说成功了 / 把状态改了）。
  */
-import { screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { createBackend } from "../test/backend";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
 import { ACCOUNT_EMAIL, renderApp, settle } from "../test/harness";
@@ -115,5 +115,46 @@ describe("邮件标记回写", () => {
       flag: "seen",
       value: true,
     });
+  });
+
+  it("打开未读邮件停留 1 秒后自动标为已读，手动标回未读后不再翻回", async () => {
+    const backend = backendWithMessage(0);
+    const { user, openFolder } = await renderApp(backend);
+    await openFolder();
+
+    await user.click(screen.getByRole("button", { name: /测试邮件/ }));
+    await settle();
+
+    // 刚点开时未满 1 秒，不立刻回写
+    expect(backend.callsTo("set_message_flag")).toHaveLength(0);
+
+    // 停留满 1 秒后自动静默标记为已读
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1100));
+    });
+    await settle();
+
+    const callsAfterAuto = backend.callsTo("set_message_flag");
+    expect(callsAfterAuto).toHaveLength(1);
+    expect(callsAfterAuto[0]!.args).toEqual({
+      accountId: "acc-1",
+      folderId: "f1",
+      uid: 101,
+      flag: "seen",
+      value: true,
+    });
+    expect(screen.getByRole("button", { name: "标记为未读" })).toBeVisible();
+
+    // 手动标回未读后，即使再停 1 秒也不会被自动翻回已读
+    await user.click(screen.getByRole("button", { name: "标记为未读" }));
+    await settle();
+    expect(backend.callsTo("set_message_flag")).toHaveLength(2);
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 1100));
+    });
+    await settle();
+    expect(backend.callsTo("set_message_flag")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "标记为已读" })).toBeVisible();
   });
 });
