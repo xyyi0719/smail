@@ -22,17 +22,151 @@
 //! 这满足「换设备同步一次就能用」的主诉求，且**不会丢数据**（最坏情况是
 //! 用户手动删了再导）。真正的双向合并留给后续（L2 完整版）。
 
+use std::fmt;
+
 use smail_api::SecretValue;
 use smail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
 use smail_core::{AppError, AppResult};
 use smail_vault::webdav::{WebDavClient, WebDavConfig};
 use smail_vault::{VaultAccount, VaultPayload};
+use zeroize::Zeroizing;
 
+use crate::secrets;
 use crate::service::AccountService;
 use crate::service::credential::CredentialService;
 
 /// 远端文件名。
 pub const REMOTE_FILENAME: &str = "smail-vault.bin";
+
+/// 已登录的 WebDAV 备份会话在平台钥匙串里的固定引用名。
+///
+/// 仅在用户主动成功上传/下载后写入操作系统钥匙串（用于后续一键「上传现有设置」）；
+/// 绝不写入 SQLite、`localStorage` 或日志。
+pub const VAULT_CONNECTION_REF: &str = "smail:vault:webdav";
+
+/// 已保存的 WebDAV 登录凭据与主密码（序列化存入系统钥匙串或仅驻留当前会话内存）。
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct SavedVaultSession {
+    pub base_url: String,
+    pub username: String,
+    pub app_password: String,
+    pub remote_dir: String,
+    pub passphrase: String,
+}
+
+impl fmt::Debug for SavedVaultSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SavedVaultSession")
+            .field("base_url", &self.base_url)
+            .field("username", &self.username)
+            .field("app_password", &"<redacted>")
+            .field("remote_dir", &self.remote_dir)
+            .field("passphrase", &"<redacted>")
+            .finish()
+    }
+}
+
+impl SavedVaultSession {
+    /// 从用户输入构造规范化后的会话快照。
+    pub fn from_config(dav: &WebDavConfig, passphrase: &str) -> Self {
+        Self {
+            base_url: dav.base_url.trim().to_string(),
+            username: dav.username.trim().to_string(),
+            app_password: dav.app_password.trim().to_string(),
+            remote_dir: dav.remote_dir.trim().to_string(),
+            passphrase: passphrase.to_string(),
+        }
+    }
+
+    /// 转换为 WebDAV 客户端配置。
+    pub fn to_webdav_config(&self) -> WebDavConfig {
+        WebDavConfig {
+            base_url: self.base_url.clone(),
+            username: self.username.clone(),
+            app_password: self.app_password.clone(),
+            remote_dir: self.remote_dir.clone(),
+        }
+    }
+
+    /// 投影为可安全返回给前端的非敏感连接状态。
+    pub fn connection_status(&self, persisted: bool) -> VaultConnectionStatus {
+        VaultConnectionStatus {
+            connected: true,
+            persisted,
+            base_url: Some(self.base_url.clone()),
+            username: Some(self.username.clone()),
+            remote_dir: Some(self.remote_dir.clone()),
+        }
+    }
+}
+
+/// 返回给前端的 WebDAV 登录状态（绝不含应用密码或主密码）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultConnectionStatus {
+    pub connected: bool,
+    /// 是否已持久化到系统钥匙串（`false` 表示仅本次运行内存有效）。
+    pub persisted: bool,
+    pub base_url: Option<String>,
+    pub username: Option<String>,
+    pub remote_dir: Option<String>,
+}
+
+impl VaultConnectionStatus {
+    pub fn disconnected() -> Self {
+        Self {
+            connected: false,
+            persisted: false,
+            base_url: None,
+            username: None,
+            remote_dir: None,
+        }
+    }
+}
+
+/// 把已验证的 WebDAV 登录会话存入系统钥匙串（零化临时 JSON 缓冲）。
+pub async fn save_vault_session(session: &SavedVaultSession) -> Result<(), String> {
+    let json = Zeroizing::new(
+        serde_json::to_string(session).map_err(|e| format!("序列化备份凭据失败：{e}"))?,
+    );
+    let secret = SecretValue::new(json.as_bytes().to_vec());
+    secrets::platform_store()
+        .set(VAULT_CONNECTION_REF, &secret)
+        .await
+        .map_err(|e| format!("保存备份登录状态到系统钥匙串失败：{e}"))
+}
+
+/// 从系统钥匙串读取已保存的 WebDAV 登录会话。
+pub async fn load_vault_session() -> Result<Option<SavedVaultSession>, String> {
+    let Some(secret) = secrets::platform_store()
+        .get(VAULT_CONNECTION_REF)
+        .await
+        .map_err(|e| format!("读取备份登录状态失败：{e}"))?
+    else {
+        return Ok(None);
+    };
+    let text = Zeroizing::new(
+        secret
+            .as_str()
+            .ok_or_else(|| "备份登录状态不是合法 UTF-8".to_string())?
+            .to_string(),
+    );
+    match serde_json::from_str::<SavedVaultSession>(&text) {
+        Ok(session) => Ok(Some(session)),
+        Err(error) => {
+            tracing::warn!(%error, "已保存的备份登录状态无法解析，忽略");
+            Ok(None)
+        }
+    }
+}
+
+/// 从系统钥匙串删除已保存的 WebDAV 登录会话。
+pub async fn clear_vault_session() -> Result<bool, String> {
+    secrets::platform_store()
+        .delete(VAULT_CONNECTION_REF)
+        .await
+        .map_err(|e| format!("清除备份登录状态失败：{e}"))
+}
 
 /// 同步结果（回给前端展示）。
 #[derive(Debug, Clone)]
@@ -362,5 +496,66 @@ fn map_webdav_error(error: smail_vault::webdav::WebDavError) -> AppError {
         W::Config(msg) => AppError::Invalid(msg),
         W::Transport(msg) => AppError::Storage(format!("网络错误：{msg}")),
         W::Status { status, detail } => AppError::Storage(format!("服务端返回 {status}：{detail}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use smail_api::mock::InMemorySecretStore;
+
+    #[test]
+    fn saved_vault_session_debug_redacts_secrets() {
+        let session = SavedVaultSession {
+            base_url: "https://dav.jianguoyun.com/dav/".into(),
+            username: "user@example.com".into(),
+            app_password: "super-secret-app-password".into(),
+            remote_dir: "smail".into(),
+            passphrase: "super-secret-master-pass".into(),
+        };
+        let debug = format!("{session:?}");
+        assert!(debug.contains("user@example.com"));
+        assert!(!debug.contains("super-secret-app-password"));
+        assert!(!debug.contains("super-secret-master-pass"));
+    }
+
+    #[allow(clippy::await_holding_lock)]
+    #[tokio::test]
+    async fn saved_vault_session_roundtrips_and_clears_via_keychain() {
+        let _serial = secrets::test_hooks::serial_guard();
+        let store = Arc::new(InMemorySecretStore::new());
+        let _inject = secrets::test_hooks::install(store, "vault-session-test");
+
+        assert!(load_vault_session().await.unwrap().is_none());
+
+        let session = SavedVaultSession::from_config(
+            &WebDavConfig {
+                base_url: " https://dav.jianguoyun.com/dav/ ".into(),
+                username: " user@example.com ".into(),
+                app_password: " app-pw-123 ".into(),
+                remote_dir: " smail ".into(),
+            },
+            "master-pw-456",
+        );
+        save_vault_session(&session).await.unwrap();
+
+        let loaded = load_vault_session().await.unwrap().expect("应能读回会话");
+        assert_eq!(loaded.base_url, "https://dav.jianguoyun.com/dav/");
+        assert_eq!(loaded.username, "user@example.com");
+        assert_eq!(loaded.app_password, "app-pw-123");
+        assert_eq!(loaded.remote_dir, "smail");
+        assert_eq!(loaded.passphrase, "master-pw-456");
+
+        let status = loaded.connection_status(true);
+        assert!(status.connected);
+        assert!(status.persisted);
+        let status_json = serde_json::to_string(&status).unwrap();
+        assert!(!status_json.contains("app-pw-123"));
+        assert!(!status_json.contains("master-pw-456"));
+
+        assert!(clear_vault_session().await.unwrap());
+        assert!(load_vault_session().await.unwrap().is_none());
     }
 }

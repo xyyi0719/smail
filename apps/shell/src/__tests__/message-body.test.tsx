@@ -129,4 +129,31 @@ describe("邮件正文渲染", () => {
 
     expect(openUrlMock).not.toHaveBeenCalled();
   });
+
+  it("存在被拦截的远程图片时显示提示条，点击后以 allowRemoteImages=true 重新加载", async () => {
+    const backend = backendWithBody({
+      messageId: "<m1@example.com>",
+      textPlain: null,
+      htmlSafe: "<p>含图邮件正文</p>",
+      charset: "utf-8",
+      blockedRemoteImages: 3,
+    });
+    const user = await openMail(backend);
+
+    expect(screen.getByTestId("remote-images-banner")).toHaveTextContent(
+      "已拦截 3 张远程图片以保护隐私",
+    );
+
+    await user.click(screen.getByRole("button", { name: "显示远程图片" }));
+    await settle();
+
+    const openCalls = backend.callsTo("open_message");
+    expect(openCalls.length).toBeGreaterThanOrEqual(2);
+    expect(openCalls[openCalls.length - 1]!.args).toMatchObject({
+      accountId: "acc-1",
+      folderId: "f1",
+      uid: 101,
+      allowRemoteImages: true,
+    });
+  });
 });

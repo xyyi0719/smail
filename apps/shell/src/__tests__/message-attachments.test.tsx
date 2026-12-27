@@ -85,13 +85,19 @@ async function click(user: UserLike, target: Element) {
 type UserLike = { click: (target: Element) => Promise<void> };
 
 describe("邮件附件", () => {
-  it("正文下面列出附件：文件名、大小、下载按钮", async () => {
+  it("正文上方列出附件：文件名、大小、下载按钮", async () => {
     await openMail(backendWith([makeAttachment()]));
 
     const panel = await screen.findByTestId("message-attachments");
     expect(within(panel).getByText("销售报告.pdf")).toBeTruthy();
     expect(within(panel).getByText(/2\.0 MB/)).toBeTruthy();
     expect(within(panel).getByTestId("attachment-download")).toBeEnabled();
+
+    const body = document.querySelector(".message-body");
+    expect(body).not.toBeNull();
+    expect(
+      Boolean(panel.compareDocumentPosition(body!) & Node.DOCUMENT_POSITION_FOLLOWING),
+    ).toBe(true);
   });
 
   it("没有附件时整块不出现（不留空标题）", async () => {

@@ -47,6 +47,8 @@ smail-message = { workspace = true }
 smail-dkim = { workspace = true }
 # 私钥在内存里用完即抹。
 zeroize = { workspace = true }
+base64 = { workspace = true }
+ureq = { workspace = true }
 sqlx = { workspace = true }
 # 异步运行时：服务层要 `tokio::time::sleep`（补「已发送」副本前等一拍）。
 tokio = { workspace = true }
@@ -68,6 +70,10 @@ windows = { workspace = true }
 # Linux 用 D-Bus（Secret Service）；其它平台不带这个特性。
 # Android 的构建器由下面的 android-keyring 提供。
 keyring = { workspace = true, features = ["sync-secret-service"] }
+# `keyring` 已间接依赖同版本 `dbus-secret-service`（不引入新第三方 crate）。
+# 直接声明用于处理 `keyring 3.6.3` 在 xrdp / 轻量桌面下缺少 `default` 集合时
+# 不会自动调用 `CreateCollection("Default", "default")` 的缺陷。
+dbus-secret-service = "4"
 
 [dev-dependencies]
 # 临时目录用于测试库文件。

@@ -43,6 +43,18 @@ export const PROVIDER_LABELS: Record<ProviderKind, string> = {
   generic: "其它",
 };
 
+/** 服务商简称（用于侧栏底部账户切换等紧凑位置，省略「邮箱」后缀）。 */
+export const PROVIDER_SHORT_LABELS: Record<ProviderKind, string> = {
+  netease_163: "163",
+  netease_126: "126",
+  netease_enterprise: "企业",
+  tencent: "QQ",
+  wo: "沃",
+  google: "Gmail",
+  exchange: "Exchange",
+  generic: "其它",
+};
+
 /** 加密方式显示名。 */
 export const TLS_LABELS: Record<TlsMode, string> = {
   none: "明文",
@@ -258,13 +270,14 @@ export interface MessageBody {
   messageId: string;
   textPlain: string | null;
   /**
-   * **后端消毒过的** HTML——标签与属性都在白名单里，
-   * 脚本、事件处理器、远程图片、样式都没了。
+   * **后端消毒过的** HTML——保留安全内联排版样式，默认拦截远程图片。
    *
    * 原始 HTML 不出后端（ARCHITECTURE §7），所以这里可以**直接渲染**。
    */
   htmlSafe: string | null;
   charset: string | null;
+  /** 本次默认拦截的远程图片张数（用户点击「显示远程图片」后归零）。 */
+  blockedRemoteImages?: number;
 }
 
 /**
@@ -624,4 +637,38 @@ export const PROVIDER_PRESETS: Partial<Record<ProviderKind, ProviderPreset>> = {
     smtpTls: "implicit",
     smtpAuth: "login",
   },
+  google: {
+    imapHost: "imap.gmail.com",
+    imapPort: 993,
+    imapTls: "implicit",
+    smtpHost: "smtp.gmail.com",
+    smtpPort: 465,
+    smtpTls: "implicit",
+    smtpAuth: "login",
+  },
 };
+
+/** 代理协议类型（与 `smail_core::proxy::ProxyScheme` 对齐）。 */
+export type ProxyScheme = "socks5" | "http" | "https";
+
+/** 代理分流模式（与 `smail_core::proxy::ProxyRouteMode` 对齐）。 */
+export type ProxyRouteMode = "off" | "all" | "selected_providers";
+
+/** 应用级网络代理配置（与 `smail_core::proxy::ProxySettings` 对齐）。 */
+export interface ProxySettings {
+  mode: ProxyRouteMode;
+  scheme: ProxyScheme;
+  host: string;
+  port: number;
+  username: string | null;
+  password: string | null;
+  providers: ProviderKind[];
+}
+
+/** 代理连通性测试返回。 */
+export interface ProxyTestResult {
+  ok: boolean;
+  latencyMs: number;
+  target: string;
+  message: string;
+}

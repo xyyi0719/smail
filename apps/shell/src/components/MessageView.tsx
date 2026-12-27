@@ -9,6 +9,7 @@ import {
   ChevronRight,
   FolderInput,
   Forward,
+  Image as ImageIcon,
   Mail,
   MailOpen,
   MoreHorizontal,
@@ -23,7 +24,7 @@ import { Skeleton } from "./ui/skeleton";
 import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
 import type { Folder, Message, MessageBody } from "../types";
 import { findArchiveFolder, formatAddress, isStarred, isUnread } from "../types";
-import { avatarHue, avatarInitial } from "../avatar";
+import SenderAvatar from "./SenderAvatar";
 import { useNarrow } from "../useNarrow";
 
 interface Props {
@@ -49,7 +50,7 @@ interface Props {
  * 邮件正文阅读区（桌面 + 移动共用结构）。
  *
  * - 只渲染后端消毒过的 `htmlSafe`（链接交由系统浏览器打开，不让应用跳走）。
- * - 打开邮件**不自动**标已读；工具栏保留唯一一份同名「标记为已读 / 标记为未读」。
+ * - 打开未读邮件停留 1 秒自动标已读；工具栏保留唯一一份同名「标记为已读 / 标记为未读」。
  * - 完整接通归档 / 移动到文件夹 / 删除 / 回复 / 回复全部 / 转发。
  */
 function MessageView({
@@ -75,6 +76,8 @@ function MessageView({
   const [moveOpen, setMoveOpen] = useState(false);
   const [mobMoveOpen, setMobMoveOpen] = useState(false);
   const [metaExpanded, setMetaExpanded] = useState(false);
+  const [remoteImagesAllowed, setRemoteImagesAllowed] = useState(false);
+  const [loadingImages, setLoadingImages] = useState(false);
   const narrow = useNarrow();
 
   const starred = isStarred(message);
@@ -91,6 +94,8 @@ function MessageView({
     setMoveOpen(false);
     setMobMoveOpen(false);
     setMetaExpanded(false);
+    setRemoteImagesAllowed(false);
+    setLoadingImages(false);
   }, [accountId, folderId, message.uid]);
 
   useEffect(() => {
@@ -128,6 +133,28 @@ function MessageView({
 
   const plain = body?.textPlain ?? null;
   const html = body?.htmlSafe ?? null;
+  const blockedImages = body?.blockedRemoteImages ?? 0;
+
+  const handleLoadRemoteImages = async () => {
+    setLoadingImages(true);
+    try {
+      const result = await invoke<MessageBody | null>("open_message", {
+        accountId,
+        folderId,
+        uid: message.uid,
+        allowRemoteImages: true,
+      });
+      if (result) {
+        setBody(result);
+        onBodyChange?.(result);
+        setRemoteImagesAllowed(true);
+      }
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setLoadingImages(false);
+    }
+  };
 
   const handleBodyClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const anchor = (event.target as HTMLElement).closest("a");
@@ -401,9 +428,7 @@ function MessageView({
 
           {/* ---- 发件人行（点击展开/收起完整元信息） ---- */}
           <div className="reader-sender">
-            <span className="row-avatar" aria-hidden="true" data-hue={avatarHue(senderEmail)}>
-              {avatarInitial(senderName)}
-            </span>
+            <SenderAvatar email={senderEmail} name={senderName} />
             <div className="reader-sender-text">
               <button
                 type="button"
@@ -458,12 +483,37 @@ function MessageView({
 
           <div className="reader-body-divider" aria-hidden="true" />
 
+          <AttachmentPanel
+            accountId={accountId}
+            folderId={folderId}
+            message={message}
+            ready={!loading}
+            onError={onAttachmentError}
+          />
+
           {loading && (
             <div className="reader-skeleton" aria-label="正在加载正文">
               <Skeleton className="h-4 w-5/6" />
               <Skeleton className="h-4 w-full" />
               <Skeleton className="h-4 w-4/5" />
               <Skeleton className="h-4 w-2/3" />
+            </div>
+          )}
+
+          {!loading && html && blockedImages > 0 && !remoteImagesAllowed && (
+            <div className="reader-remote-banner" data-testid="remote-images-banner">
+              <span className="reader-remote-text">
+                <ImageIcon size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>已拦截 {blockedImages} 张远程图片以保护隐私</span>
+              </span>
+              <button
+                type="button"
+                className="reader-remote-btn"
+                disabled={loadingImages}
+                onClick={() => void handleLoadRemoteImages()}
+              >
+                {loadingImages ? "加载中…" : "显示远程图片"}
+              </button>
             </div>
           )}
 
@@ -478,14 +528,6 @@ function MessageView({
           {!loading && !html && plain && <pre className="message-body">{plain}</pre>}
 
           {!loading && !html && !plain && <p className="reader-empty">这封邮件没有正文。</p>}
-
-          <AttachmentPanel
-            accountId={accountId}
-            folderId={folderId}
-            message={message}
-            ready={!loading}
-            onError={onAttachmentError}
-          />
 
           {/* ---- 桌面端底部快捷回复栏 ---- */}
           {!narrow && onReply && (

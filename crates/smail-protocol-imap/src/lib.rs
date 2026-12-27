@@ -20,6 +20,7 @@ pub mod error;
 pub mod folders;
 pub mod idle;
 pub mod probe;
+pub mod proxy;
 pub mod transfer;
 pub mod utf7;
 
@@ -43,6 +44,7 @@ pub use probe::{
     ExtensionSupport, FolderSummary, MailboxSummary, ProbeConfig, ProbeReport, auth_mechanisms,
     capability_names, extension_support, probe,
 };
+pub use proxy::{ProxyStream, connect_via_proxy, connect_via_proxy_with_trust};
 pub use transfer::{
     TransferOutcome, build_copy_command, build_move_command, build_store_deleted_command,
     build_uid_expunge_command, copy_messages, copy_messages_with_timeout, mark_deleted,

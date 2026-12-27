@@ -269,7 +269,9 @@ pub async fn open_message(
     account_id: String,
     folder_id: String,
     uid: i64,
+    allow_remote_images: Option<bool>,
 ) -> Result<Option<MessageBodyView>, String> {
+    let allow_remote = allow_remote_images.unwrap_or(false);
     // 先在本地找这封邮件。
     //
     // 本地**根本没有**它 → 返回 None（「没这封邮件」与「拉失败」是两回事）。
@@ -284,7 +286,7 @@ pub async fn open_message(
 
     // 本地有正文 → 直接返回（**HTML 已消毒**）。
     //
-    // 已下载的内联图片在这里换成 `data:`（`cid:` 之外的外链照样被删）。
+    // 已下载的内联图片在这里换成 `data:`；默认拦截远程图片，仅在用户显式放行时输出 `<img>`。
     if let Some(body) = state
         .messages
         .get_body(&account_id, &folder_id, uid)
@@ -292,8 +294,10 @@ pub async fn open_message(
         .map_err(|e| user_error(&e))?
     {
         let images = state.attachments.inline_images(&body.message_id).await;
-        return Ok(Some(MessageBodyView::from_domain_with_images(
-            body, &images,
+        return Ok(Some(MessageBodyView::from_domain_with_options(
+            body,
+            &images,
+            allow_remote,
         )));
     }
 
@@ -310,22 +314,11 @@ pub async fn open_message(
         return Err("这个账户还没保存授权码，请先同步一次".to_string());
     };
 
-    let password = credential
-        .as_str()
-        .ok_or_else(|| "授权码不是合法的 UTF-8 文本".to_string())?
-        .to_string();
-
-    let mut config = smail_protocol_imap::ImapConfig::imaps(&account.server.imap_host);
-    config.port = account.server.imap_port;
-
-    let (mut session, _caps, _tls) = smail_protocol_imap::connect_and_login_with(
-        &config,
-        &smail_protocol_imap::TlsTrust::SystemRoots,
-        &account.username,
-        &password,
-    )
-    .await
-    .map_err(|e| format!("连接或登录失败: {e}"))?;
+    let mut session = state
+        .sync
+        .connect(&account, &credential)
+        .await
+        .map_err(|e| format!("连接或登录失败: {}", user_error(&e)))?;
 
     // 需要 epoch 才能定位邮件。
     let folder = state
@@ -352,11 +345,20 @@ pub async fn open_message(
     .await
     .map_err(|e| user_error(&e))?;
 
-    state
+    if let Some(body) = state
         .messages
-        .get_body_view(&account_id, &folder_id, uid)
+        .get_body(&account_id, &folder_id, uid)
         .await
-        .map_err(|e| user_error(&e))
+        .map_err(|e| user_error(&e))?
+    {
+        let images = state.attachments.inline_images(&body.message_id).await;
+        return Ok(Some(MessageBodyView::from_domain_with_options(
+            body,
+            &images,
+            allow_remote,
+        )));
+    }
+    Ok(None)
 }
 
 // ---------------------------------------------------------------------------
@@ -1250,11 +1252,42 @@ impl WebDavParams {
 pub struct VaultUploadResult {
     pub account_count: usize,
     pub ciphertext_bytes: usize,
+    /// 登录凭据是否已持久化到系统钥匙串（供下次启动免密一键上传）。
+    pub persisted: bool,
+}
+
+/// 一键「上传现有设置」结果（附带非敏感连接位置供前端更新状态卡）。
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultQuickUploadResult {
+    pub account_count: usize,
+    pub ciphertext_bytes: usize,
+    pub base_url: String,
+    pub username: String,
+    pub remote_dir: String,
+}
+
+/// 把已验证的 WebDAV 登录状态写入内存缓存，并尽力持久化到系统钥匙串。
+async fn store_verified_vault_session(
+    state: &State<'_, AppState>,
+    dav: &smail_vault::webdav::WebDavConfig,
+    passphrase: &str,
+) -> bool {
+    let session = crate::service::sync_vault::SavedVaultSession::from_config(dav, passphrase);
+    let persisted = match crate::service::sync_vault::save_vault_session(&session).await {
+        Ok(()) => true,
+        Err(error) => {
+            tracing::warn!(%error, "WebDAV 登录状态未能写入系统钥匙串，仅本次会话有效");
+            false
+        }
+    };
+    state.remember_vault_session(session, persisted);
+    persisted
 }
 
 /// 把本机全部账户（含授权码）加密后上传到 WebDAV。
 ///
-/// * `passphrase`：主密码。**只在本次调用内使用，不落盘、不进日志。**
+/// * `passphrase`：主密码。仅在验证通过后写入本机系统钥匙串（用于一键上传），不进数据库、不进日志。
 /// * 没有授权码的账户会被跳过（同步过去也用不了）。
 #[tauri::command]
 pub async fn vault_upload(
@@ -1264,18 +1297,16 @@ pub async fn vault_upload(
 ) -> Result<VaultUploadResult, String> {
     let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
     let device_id = device_id_for(&state);
+    let dav = params.into_config();
     let summary = service
-        .upload(
-            &params.into_config(),
-            &passphrase,
-            &device_id,
-            current_time_ms(),
-        )
+        .upload(&dav, &passphrase, &device_id, current_time_ms())
         .await
         .map_err(|e| user_error(&e))?;
+    let persisted = store_verified_vault_session(&state, &dav, &passphrase).await;
     Ok(VaultUploadResult {
         account_count: summary.account_count,
         ciphertext_bytes: summary.ciphertext_bytes,
+        persisted,
     })
 }
 
@@ -1286,6 +1317,8 @@ pub struct VaultImportResult {
     pub imported: usize,
     pub skipped_existing: Vec<String>,
     pub without_credential: Vec<String>,
+    /// 登录凭据是否已持久化到系统钥匙串。
+    pub persisted: bool,
 }
 
 /// 从 WebDAV 下载并用主密码解密，把账户与授权码导入本机。
@@ -1298,15 +1331,88 @@ pub async fn vault_import(
     passphrase: String,
 ) -> Result<VaultImportResult, String> {
     let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
+    let dav = params.into_config();
     let summary = service
-        .import(&params.into_config(), &passphrase, current_time_ms())
+        .import(&dav, &passphrase, current_time_ms())
         .await
         .map_err(|e| user_error(&e))?;
+    let persisted = store_verified_vault_session(&state, &dav, &passphrase).await;
     Ok(VaultImportResult {
         imported: summary.imported,
         skipped_existing: summary.skipped_existing,
         without_credential: summary.without_credential,
+        persisted,
     })
+}
+
+/// 读取当前 WebDAV 登录状态（绝不返回密码）。
+#[tauri::command]
+pub async fn vault_connection_status(
+    state: State<'_, AppState>,
+) -> Result<crate::service::sync_vault::VaultConnectionStatus, String> {
+    if let Some((session, persisted)) = state.cached_vault_session() {
+        return Ok(session.connection_status(persisted));
+    }
+    match crate::service::sync_vault::load_vault_session().await {
+        Ok(Some(session)) => {
+            let status = session.connection_status(true);
+            state.remember_vault_session(session, true);
+            Ok(status)
+        }
+        Ok(None) => Ok(crate::service::sync_vault::VaultConnectionStatus::disconnected()),
+        Err(error) => {
+            tracing::warn!(%error, "检查已保存的 WebDAV 登录状态失败");
+            Ok(crate::service::sync_vault::VaultConnectionStatus::disconnected())
+        }
+    }
+}
+
+/// 使用已保存的 WebDAV 登录凭据与主密码一键上传当前账户设置（免重新输入密码）。
+#[tauri::command]
+pub async fn vault_quick_upload(
+    state: State<'_, AppState>,
+) -> Result<VaultQuickUploadResult, String> {
+    let session = match state.cached_vault_session() {
+        Some((session, _)) => session,
+        None => match crate::service::sync_vault::load_vault_session().await {
+            Ok(Some(session)) => {
+                state.remember_vault_session(session.clone(), true);
+                session
+            }
+            Ok(None) => {
+                return Err("尚未保存 WebDAV 登录状态，请先在下方填写并上传或下载一次".into());
+            }
+            Err(error) => return Err(error),
+        },
+    };
+    let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
+    let device_id = device_id_for(&state);
+    let summary = service
+        .upload(
+            &session.to_webdav_config(),
+            &session.passphrase,
+            &device_id,
+            current_time_ms(),
+        )
+        .await
+        .map_err(|e| user_error(&e))?;
+    Ok(VaultQuickUploadResult {
+        account_count: summary.account_count,
+        ciphertext_bytes: summary.ciphertext_bytes,
+        base_url: session.base_url,
+        username: session.username,
+        remote_dir: session.remote_dir,
+    })
+}
+
+/// 清除已保存的 WebDAV 登录凭据（内存 + 系统钥匙串）。
+#[tauri::command]
+pub async fn vault_clear_connection(state: State<'_, AppState>) -> Result<(), String> {
+    state.forget_vault_session();
+    if let Err(error) = crate::service::sync_vault::clear_vault_session().await {
+        tracing::warn!(%error, "清除系统钥匙串里的 WebDAV 登录状态失败");
+    }
+    Ok(())
 }
 
 /// 设备标识：用数据目录路径的 hash（稳定、不含主机名等敏感信息）。
@@ -1315,4 +1421,56 @@ fn device_id_for(state: &State<'_, AppState>) -> String {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     state.data_dir.hash(&mut h);
     format!("dev-{:016x}", h.finish())
+}
+
+// ===========================================================================
+// 网络与代理设置（SOCKS5 / HTTP CONNECT + 按邮箱类型分流）
+// ===========================================================================
+
+/// 读取当前代理设置。
+#[tauri::command]
+pub async fn get_proxy_settings(
+    state: State<'_, AppState>,
+) -> Result<smail_core::proxy::ProxySettings, String> {
+    Ok(state.proxy.get())
+}
+
+/// 保存代理设置（立即对所有后续 IMAP / SMTP 连接生效）。
+#[tauri::command]
+pub async fn save_proxy_settings(
+    state: State<'_, AppState>,
+    settings: smail_core::proxy::ProxySettings,
+) -> Result<smail_core::proxy::ProxySettings, String> {
+    state.proxy.save(settings).map_err(|e| user_error(&e))
+}
+
+/// 测试代理服务器到目标邮件服务器端口的连通性（无需先保存即可验证）。
+#[tauri::command]
+pub async fn test_proxy_connection(
+    settings: smail_core::proxy::ProxySettings,
+    target_host: Option<String>,
+    target_port: Option<u16>,
+) -> Result<crate::service::ProxyTestResult, String> {
+    crate::service::proxy::test_proxy_connection(&settings, target_host.as_deref(), target_port)
+        .await
+        .map_err(|e| user_error(&e))
+}
+
+// ===========================================================================
+// 发件人品牌域名 Logo 本地缓存
+// ===========================================================================
+
+/// 按发件域名获取品牌 Logo 的 `data:` URI（优先命中内存与磁盘缓存；失败返回 `null`）。
+#[tauri::command]
+pub async fn get_domain_avatar(
+    state: State<'_, AppState>,
+    domain: String,
+) -> Result<Option<String>, String> {
+    Ok(state.avatars.get_or_fetch(&domain).await)
+}
+
+/// 清除本机缓存的品牌域名 Logo 文件，返回清理的数量。
+#[tauri::command]
+pub async fn clear_avatar_cache(state: State<'_, AppState>) -> Result<usize, String> {
+    state.avatars.clear_cache().map_err(|e| user_error(&e))
 }

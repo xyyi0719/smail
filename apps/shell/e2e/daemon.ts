@@ -206,6 +206,23 @@ export function installDaemon(config: TauriDaemonConfig): void {
     // WebDAV 同步：E2E 不真的连网。上传回一个固定摘要，导入回一个账户。
     vault_upload: () => ({ accountCount: config.accounts.length, ciphertextBytes: 1024 }),
     vault_import: () => ({ imported: 1, skippedExisting: [], withoutCredential: [] }),
+    // 网络代理设置
+    get_proxy_settings: () => ({
+      mode: "off",
+      scheme: "socks5",
+      host: "",
+      port: 7890,
+      username: null,
+      password: null,
+      providers: ["google", "exchange"],
+    }),
+    save_proxy_settings: (args) => args.settings,
+    test_proxy_connection: () => ({
+      ok: true,
+      latencyMs: 36,
+      target: "imap.gmail.com:993",
+      message: "代理可用：经 SOCKS5 127.0.0.1:7890 成功连通 imap.gmail.com:993（耗时 36 ms）",
+    }),
     create_account: (args) => {
       const request = (args.request ?? {}) as { email?: string; provider?: string };
       // 界面拿到 id 后要存凭据并选中新账户，所以这里给一个稳定的 id。

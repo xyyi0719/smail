@@ -163,6 +163,15 @@ pub async fn sync_account_as_with(
         };
         folder_dao::upsert_folder(pool, &folder).await?;
 
+        // 并发同步同一新账户时，两路可能同时为新文件夹生成不同 UUID；
+        // `upsert_folder` 冲突时会保留先落盘那条的 `id`，因此必须回读库里真实存在的
+        // 文件夹记录再拉取邮件，避免拿旧 UUID 写 `message` 撞外键约束（SQLite 787）。
+        let folder = folder_dao::list_folders(pool, &account.id)
+            .await?
+            .into_iter()
+            .find(|row| row.remote_name == item.raw_name)
+            .unwrap_or(folder);
+
         // 3. 拉取这个文件夹。
         //
         // 单个文件夹失败**不该**让整轮同步失败：邮箱里常有一个文件夹

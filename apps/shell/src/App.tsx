@@ -150,6 +150,8 @@ function App() {
 
   /** 当前打开邮件的正文缓存（仅用于快捷键 r/a/f 引用原正文）。 */
   const activeBodyRef = useRef<MessageBody | null>(null);
+  /** 用户在阅读当前邮件期间主动标为未读时记下其 key，防止 1s 自动已读立刻翻回去。 */
+  const manualUnreadKeyRef = useRef<string | null>(null);
   const activeScopeRef = useRef<{ accountId: string | null; folderId: string | null }>({
     accountId: null,
     folderId: null,
@@ -465,7 +467,20 @@ function App() {
   );
 
   const handleSetFlag = useCallback(
-    async (target: Message, flag: FlagTarget, value: boolean) => {
+    async (
+      target: Message,
+      flag: FlagTarget,
+      value: boolean,
+      options?: { silent?: boolean },
+    ) => {
+      const targetKey = `${target.accountId}:${target.folderId}:${target.uid}`;
+      if (flag === "seen") {
+        if (!value) {
+          manualUnreadKeyRef.current = targetKey;
+        } else if (manualUnreadKeyRef.current === targetKey) {
+          manualUnreadKeyRef.current = null;
+        }
+      }
       try {
         const result = await invoke<FlagIntentResult>("set_message_flag", {
           accountId: target.accountId,
@@ -474,9 +489,13 @@ function App() {
           flag,
           value,
         });
-        showNotice(describeFlagIntent(result));
+        if (!options?.silent) {
+          showNotice(describeFlagIntent(result));
+        }
       } catch (e) {
-        setError(String(e));
+        if (!options?.silent) {
+          setError(String(e));
+        }
         return;
       }
 
@@ -488,11 +507,36 @@ function App() {
           return next.find((m) => m.uid === target.uid) ?? prev;
         });
       } catch (e) {
-        setError(String(e));
+        if (!options?.silent) {
+          setError(String(e));
+        }
       }
     },
     [reloadMessages, showNotice],
   );
+
+  // 打开未读邮件停留 1 秒自动标记为已读（快速切换邮件会取消计时，手动标未读不重复翻回）。
+  useEffect(() => {
+    if (!message) {
+      manualUnreadKeyRef.current = null;
+      return;
+    }
+    const key = `${message.accountId}:${message.folderId}:${message.uid}`;
+    if (manualUnreadKeyRef.current && manualUnreadKeyRef.current !== key) {
+      manualUnreadKeyRef.current = null;
+    }
+    if (!isUnread(message) || manualUnreadKeyRef.current === key) {
+      return;
+    }
+    const target = message;
+    const timer = window.setTimeout(() => {
+      if (manualUnreadKeyRef.current === key) return;
+      void handleSetFlag(target, "seen", true, { silent: true });
+    }, 1000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [message, handleSetFlag]);
 
   const handleToggleStar = useCallback(
     (target: Message) => handleSetFlag(target, "flagged", !isStarred(target)),
@@ -592,6 +636,9 @@ function App() {
     async (flag: FlagTarget, value: boolean) => {
       if (!accountId || !folderId || selectedUids.size === 0) return;
       const targets = messages.filter((m) => selectedUids.has(m.uid));
+      if (flag === "seen" && !value && message && selectedUids.has(message.uid)) {
+        manualUnreadKeyRef.current = `${message.accountId}:${message.folderId}:${message.uid}`;
+      }
       let failed = 0;
       for (const target of targets) {
         try {
@@ -647,6 +694,31 @@ function App() {
       setComposeAccountId(accountId);
     },
     [message, accountId, accountEmail],
+  );
+
+  /** 列表右键菜单触发的回复 / 回复全部 / 转发（不要求先打开该封邮件）。 */
+  const handleQuickReply = useCallback(
+    async (target: Message, kind: "reply" | "reply_all" | "forward") => {
+      let body: MessageBody | null = null;
+      if (
+        message &&
+        message.accountId === target.accountId &&
+        message.folderId === target.folderId &&
+        message.uid === target.uid &&
+        activeBodyRef.current
+      ) {
+        body = activeBodyRef.current;
+      } else {
+        body = await invoke<MessageBody | null>("open_message", {
+          accountId: target.accountId,
+          folderId: target.folderId,
+          uid: target.uid,
+        }).catch(() => null);
+      }
+      setComposeSeed(buildReplySeed(kind, target, body, accountEmail));
+      setComposeAccountId(target.accountId);
+    },
+    [message, accountEmail],
   );
 
   const openCompose = useCallback(() => {
@@ -1331,6 +1403,18 @@ function App() {
                   onQuickDelete={(item) =>
                     handleDeleteUids(item.accountId, item.folderId, [item.uid])
                   }
+                  folders={folders}
+                  currentFolderId={folderId}
+                  onMove={(item, dest) =>
+                    handleMoveUids(item.accountId, item.folderId, [item.uid], dest)
+                  }
+                  onReply={handleQuickReply}
+                  onBatchFlag={handleBatchFlag}
+                  onBatchArchive={() => handleArchiveUids(accountId, folderId, batchTargetUids)}
+                  onBatchMove={(dest) =>
+                    handleMoveUids(accountId, folderId, batchTargetUids, dest)
+                  }
+                  onBatchDelete={() => handleDeleteUids(accountId, folderId, batchTargetUids)}
                   selectedUids={selectedUids}
                   onToggleCheck={handleToggleCheck}
                   filter={filter}

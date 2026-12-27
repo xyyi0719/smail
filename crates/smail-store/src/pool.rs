@@ -30,8 +30,8 @@ impl Default for PoolConfig {
     fn default() -> Self {
         Self {
             max_connections: 4,
-            busy_timeout: Duration::from_secs(5),
-            acquire_timeout: Duration::from_secs(10),
+            busy_timeout: Duration::from_secs(15),
+            acquire_timeout: Duration::from_secs(15),
         }
     }
 }

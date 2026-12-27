@@ -25,7 +25,10 @@ use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
+use smail_core::proxy::ProxyEndpoint;
+
 use crate::error::SmtpError;
+use crate::proxy::{ProxyStream, connect_via_proxy};
 
 /// TLS 模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +64,8 @@ pub struct SmtpConfig {
     pub command_timeout: Duration,
     /// TLS 协议版本偏好。
     pub tls_versions: TlsVersions,
+    /// 可选网络代理（配置后先经代理建隧道，再与目标服务器端到端 TLS 握手）。
+    pub proxy: Option<ProxyEndpoint>,
 }
 
 impl SmtpConfig {
@@ -73,6 +78,7 @@ impl SmtpConfig {
             connect_timeout: Duration::from_secs(15),
             command_timeout: Duration::from_secs(30),
             tls_versions: TlsVersions::default(),
+            proxy: None,
         }
     }
 
@@ -85,6 +91,7 @@ impl SmtpConfig {
             connect_timeout: Duration::from_secs(15),
             command_timeout: Duration::from_secs(30),
             tls_versions: TlsVersions::default(),
+            proxy: None,
         }
     }
 
@@ -234,22 +241,22 @@ pub(crate) struct Transport {
 }
 
 enum Conn {
-    Plain(TcpStream),
-    Tls(Box<TlsStream<TcpStream>>),
+    Plain(ProxyStream),
+    Tls(Box<TlsStream<ProxyStream>>),
 }
 
 impl Transport {
-    /// 包裹一条明文 TCP 连接。
-    pub(crate) fn plain(tcp: TcpStream) -> Self {
+    /// 包裹一条下层连接（直连 / SOCKS5 / HTTP / HTTPS 代理隧道）。
+    pub(crate) fn plain(stream: ProxyStream) -> Self {
         Self {
-            conn: Some(Conn::Plain(tcp)),
+            conn: Some(Conn::Plain(stream)),
             buf: Vec::new(),
             pos: 0,
         }
     }
 
     /// 包裹一条已经握好手的 TLS 连接。
-    pub(crate) fn tls(tls: TlsStream<TcpStream>) -> Self {
+    pub(crate) fn tls(tls: TlsStream<ProxyStream>) -> Self {
         Self {
             conn: Some(Conn::Tls(Box::new(tls))),
             buf: Vec::new(),
@@ -416,19 +423,36 @@ impl Transport {
     }
 }
 
-/// 建立明文 TCP 连接。
-async fn connect_tcp(config: &SmtpConfig) -> Result<TcpStream, SmtpError> {
-    let tcp = tokio::time::timeout(
-        config.connect_timeout,
-        TcpStream::connect((config.host.as_str(), config.port)),
-    )
-    .await
-    .map_err(|_| SmtpError::Timeout(format!("连接 {}:{} 超时", config.host, config.port)))?
-    .map_err(|e| SmtpError::Connect(format!("连接 {}:{} 失败: {e}", config.host, config.port)))?;
+/// 建立下层传输连接（如配置了代理，则先通过代理建立隧道）。
+async fn connect_transport(
+    config: &SmtpConfig,
+    trust: &TlsTrust,
+) -> Result<ProxyStream, SmtpError> {
+    if let Some(proxy) = &config.proxy {
+        connect_via_proxy(
+            proxy,
+            &config.host,
+            config.port,
+            config.connect_timeout,
+            trust,
+        )
+        .await
+        .map_err(SmtpError::Connect)
+    } else {
+        let tcp = tokio::time::timeout(
+            config.connect_timeout,
+            TcpStream::connect((config.host.as_str(), config.port)),
+        )
+        .await
+        .map_err(|_| SmtpError::Timeout(format!("连接 {}:{} 超时", config.host, config.port)))?
+        .map_err(|e| {
+            SmtpError::Connect(format!("连接 {}:{} 失败: {e}", config.host, config.port))
+        })?;
 
-    // Nagle 会给「发一条命令、等一条响应」的交互带来延迟。
-    let _ = tcp.set_nodelay(true);
-    Ok(tcp)
+        // Nagle 会给「发一条命令、等一条响应」的交互带来延迟。
+        let _ = tcp.set_nodelay(true);
+        Ok(ProxyStream::Plain(tcp))
+    }
 }
 
 /// 隐式 TLS：连上就握手。
@@ -436,9 +460,9 @@ pub(crate) async fn connect_tls(
     config: &SmtpConfig,
     trust: &TlsTrust,
 ) -> Result<Transport, SmtpError> {
-    let tcp = connect_tcp(config).await?;
+    let stream = connect_transport(config, trust).await?;
     let tls = handshake(
-        tcp,
+        stream,
         &config.host,
         config.connect_timeout,
         trust,
@@ -450,24 +474,24 @@ pub(crate) async fn connect_tls(
 
 /// 明文连接（**仅供 STARTTLS 升级路径使用**）。
 pub(crate) async fn connect_plain(config: &SmtpConfig) -> Result<Transport, SmtpError> {
-    let tcp = connect_tcp(config).await?;
-    Ok(Transport::plain(tcp))
+    let stream = connect_transport(config, &TlsTrust::SystemRoots).await?;
+    Ok(Transport::plain(stream))
 }
 
 /// TLS 握手。
 async fn handshake(
-    tcp: TcpStream,
+    stream: ProxyStream,
     host: &str,
     timeout: Duration,
     trust: &TlsTrust,
     versions: TlsVersions,
-) -> Result<TlsStream<TcpStream>, SmtpError> {
+) -> Result<TlsStream<ProxyStream>, SmtpError> {
     let tls_connector = build_tls_connector(trust, versions)?;
 
     let server_name = ServerName::try_from(host.to_string())
         .map_err(|e| SmtpError::Tls(format!("主机名不合法: {e}")))?;
 
-    let stream = tokio::time::timeout(timeout, tls_connector.connect(server_name, tcp))
+    let stream = tokio::time::timeout(timeout, tls_connector.connect(server_name, stream))
         .await
         .map_err(|_| SmtpError::Timeout("TLS 握手超时".into()))?
         .map_err(|e| classify_tls_error(host, e))?;
@@ -540,7 +564,10 @@ fn known_tls_hint(host: &str) -> String {
 }
 
 /// 构造 TLS 连接器。
-fn build_tls_connector(trust: &TlsTrust, versions: TlsVersions) -> Result<TlsConnector, SmtpError> {
+pub(crate) fn build_tls_connector(
+    trust: &TlsTrust,
+    versions: TlsVersions,
+) -> Result<TlsConnector, SmtpError> {
     let mut roots = rustls::RootCertStore::empty();
 
     match trust {

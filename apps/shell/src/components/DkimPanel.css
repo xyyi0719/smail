@@ -146,6 +146,18 @@
   flex-direction: column;
   min-width: 0;
 }
+.dkim-field input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  line-height: 1.4;
+  background-color: var(--surface-canvas);
+  font-size: 13px;
+}
+.dkim-field input:focus-visible,
+.dkim-key:focus-visible {
+  background-color: var(--surface-paper);
+}
 .dkim-label {
   display: block;
   margin-bottom: 5px;
@@ -159,6 +171,9 @@
   color: var(--text-primary);
 }
 .dkim-key {
+  width: 100%;
+  padding: 8px 11px;
+  background-color: var(--surface-canvas);
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
   font-size: 12px;
 }

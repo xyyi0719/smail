@@ -15,10 +15,12 @@
 
 pub mod account;
 pub mod attachment;
+pub mod avatar;
 pub mod compose;
 pub mod credential;
 pub mod dkim;
 pub mod message;
+pub mod proxy;
 pub mod scheduler;
 pub mod sent_copy;
 pub mod sync;
@@ -26,10 +28,12 @@ pub mod sync_vault;
 
 pub use account::AccountService;
 pub use attachment::{AttachmentDownload, AttachmentService};
+pub use avatar::AvatarStore;
 pub use compose::{ComposeService, DraftDto, DraftInput, SendResult, SendResultState};
 pub use credential::CredentialService;
 pub use dkim::{DkimConfigDto, DkimService};
 pub use message::{FolderDto, MessageFlag, MessageService, SearchHitDto};
+pub use proxy::{ProxyStore, ProxyTestResult};
 pub use sent_copy::{SentCopyOutcome, SentCopyService};
 pub use sync::SyncService;
 

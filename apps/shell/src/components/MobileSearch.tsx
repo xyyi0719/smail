@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Search, X } from "lucide-react";
-import { avatarHue, avatarInitial } from "../avatar";
+import SenderAvatar from "./SenderAvatar";
 import { formatRowTime } from "../time";
 import type { SearchHit } from "./HeaderSearch";
 
@@ -105,9 +105,7 @@ export default function MobileSearch({ onOpen, onClose, onError }: Props) {
               data-testid="search-result"
               onClick={() => onOpen(hit)}
             >
-              <span className="row-avatar" data-hue={avatarHue(hit.from)} aria-hidden="true">
-                {avatarInitial(hit.from)}
-              </span>
+              <SenderAvatar email={hit.from} name={hit.from} />
               <span className="mob-srow-main">
                 <span className="mob-srow-top">
                   <span className="mob-srow-from">{hit.from || "（未知发件人）"}</span>

@@ -124,6 +124,14 @@
   align-items: center;
   justify-content: center;
 }
+.settings-nav-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--success);
+}
 .settings-nav-item:hover {
   background: var(--wash);
   color: var(--text-primary);
@@ -789,8 +797,13 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+.vault-hero-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
 .vault-hero-title {
-  margin: 0;
+  margin: 0 8px 0 0;
   font-size: 14.5px;
   font-weight: 700;
   color: var(--text-primary);
@@ -801,6 +814,84 @@
   line-height: 1.55;
   color: var(--text-tertiary);
 }
+.vault-status-meta {
+  border-top: 1px solid var(--line);
+}
+.vault-status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+.vault-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 12px 0 0;
+}
+.vault-quick-btn svg {
+  flex: none;
+  margin-right: 6px;
+}
+.vault-status-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+.vault-status-relogin-hint {
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+/* ---- 通用设置：开关行与操作行（严守 Android WebView 83 兼容红线，无 flex gap / inset） ---- */
+.settings-switch-row,
+.settings-action-row {
+  display: flex;
+  align-items: center;
+  padding: 14px 16px;
+}
+.settings-action-row {
+  border-top: 1px solid var(--line);
+}
+.settings-switch-row .settings-row-copy,
+.settings-action-row .settings-row-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 16px;
+}
+.settings-switch {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line-strong);
+  cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+.settings-switch-on {
+  background: var(--brand);
+}
+.settings-switch-thumb {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 24%);
+  transform: translateX(0);
+  transition: transform 0.16s ease;
+}
+.settings-switch-on .settings-switch-thumb {
+  transform: translateX(18px);
+}
 .vault-section-pad {
   padding: 15px 16px;
 }
@@ -810,12 +901,22 @@
   gap: 12px 14px;
 }
 .vault-section-pad input {
+  width: 100%;
   height: 36px;
-  background: var(--surface-canvas);
+  padding: 0 11px;
+  line-height: 1.4;
+  background-color: var(--surface-canvas);
   font-size: 13px;
 }
-.vault-section-pad input:focus-visible {
-  background: var(--surface-paper);
+.vault-section-pad select {
+  height: 36px;
+  padding: 0 32px 0 11px;
+  background-color: var(--surface-canvas);
+  font-size: 13px;
+}
+.vault-section-pad input:focus-visible,
+.vault-section-pad select:focus-visible {
+  background-color: var(--surface-paper);
 }
 .vault-mono-input {
   font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
@@ -893,6 +994,110 @@
 .vault-err {
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+/* ---- 网络与代理设置 ---- */
+.proxy-mode-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.proxy-mode-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s, box-shadow 0.12s;
+}
+.proxy-mode-card:hover {
+  border-color: var(--text-tertiary);
+  background: var(--surface-elevated);
+}
+.proxy-mode-card-active,
+.proxy-mode-card-active:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+.proxy-mode-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.proxy-mode-desc {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+}
+.proxy-providers-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.proxy-providers-hint {
+  margin: 0 0 9px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.proxy-provider-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: -3px;
+}
+.proxy-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin: 3px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-canvas);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s, color 0.12s;
+}
+.proxy-chip svg {
+  flex: none;
+  margin-right: 4px;
+}
+.proxy-chip:hover {
+  border-color: var(--text-tertiary);
+  color: var(--text-primary);
+}
+.proxy-chip-active,
+.proxy-chip-active:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+.proxy-field-full {
+  grid-column: 1 / -1;
+}
+.proxy-scheme-note {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+.add-provider-note {
+  margin: 2px 0 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--brand-soft);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 /* ---- 关于页 ---- */
@@ -1071,16 +1276,24 @@
   margin-top: 12px;
 }
 .add-form-card input,
-.add-advanced-card input,
+.add-advanced-card input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  line-height: 1.4;
+  background-color: var(--surface-canvas);
+  font-size: 13px;
+}
 .add-advanced-card select {
   height: 36px;
-  background: var(--surface-canvas);
+  padding: 0 32px 0 11px;
+  background-color: var(--surface-canvas);
   font-size: 13px;
 }
 .add-form-card input:focus-visible,
 .add-advanced-card input:focus-visible,
 .add-advanced-card select:focus-visible {
-  background: var(--surface-paper);
+  background-color: var(--surface-paper);
 }
 .add-grid {
   display: grid;
@@ -1158,12 +1371,17 @@
   .settings-nav-list {
     flex-direction: row;
     width: 100%;
+    overflow-x: auto;
+  }
+  .proxy-mode-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .settings-nav-list > * + * {
     margin-top: 0;
     margin-left: 4px;
   }
   .settings-nav-item {
+    flex: none;
     height: 40px;
     padding: 0 12px;
   }
