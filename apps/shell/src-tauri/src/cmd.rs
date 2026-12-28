@@ -1577,3 +1577,63 @@ pub async fn get_domain_avatar(
 pub async fn clear_avatar_cache(state: State<'_, AppState>) -> Result<usize, String> {
     state.avatars.clear_cache().map_err(|e| user_error(&e))
 }
+
+// ===========================================================================
+// GitHub Releases 检查更新与静默更新
+// ===========================================================================
+
+/// 检查 GitHub 最新正式 Release 是否有新版本。
+#[tauri::command]
+pub async fn check_for_update() -> Result<crate::service::updater::UpdateCheckResult, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    tokio::task::spawn_blocking(move || crate::service::updater::check_latest_release(&current))
+        .await
+        .map_err(|e| format!("检查更新任务异常：{e}"))?
+}
+
+/// 下载并校验 GitHub Release 安装包；Windows 下默认以静默/自动进度条模式拉起更新并重启。
+#[tauri::command]
+pub async fn install_update(
+    app: tauri::AppHandle,
+    asset_url: String,
+    asset_name: String,
+    expected_sha256: Option<String>,
+    silent: Option<bool>,
+) -> Result<crate::service::updater::UpdateInstallResult, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let (path, sha256, verified) = tokio::task::spawn_blocking(move || {
+        crate::service::updater::download_and_verify(
+            &asset_url,
+            &asset_name,
+            expected_sha256.as_deref(),
+            &current,
+        )
+    })
+    .await
+    .map_err(|e| format!("下载更新任务异常：{e}"))??;
+
+    let path_str = path.to_string_lossy().to_string();
+    let can_launch = cfg!(windows) && path_str.to_ascii_lowercase().ends_with("-setup.exe");
+
+    if can_launch {
+        crate::service::updater::launch_windows_updater(&path, silent.unwrap_or(false))?;
+        let handle = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+            handle.exit(0);
+        });
+        return Ok(crate::service::updater::UpdateInstallResult {
+            status: "launched".to_string(),
+            path: path_str,
+            sha256,
+            verified,
+        });
+    }
+
+    Ok(crate::service::updater::UpdateInstallResult {
+        status: "downloaded".to_string(),
+        path: path_str,
+        sha256,
+        verified,
+    })
+}

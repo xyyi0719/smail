@@ -34,6 +34,7 @@ import MessageView from "./components/MessageView";
 import HeaderSearch, { type SearchHit } from "./components/HeaderSearch";
 import MoveFolderMenu from "./components/MoveFolderMenu";
 import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
+import { isAutoCheckUpdateEnabled, type UpdateCheckResult } from "./components/UpdatePanel";
 import AddAccountModal from "./components/AddAccountModal";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import { Skeleton } from "./components/ui/skeleton";
@@ -770,6 +771,28 @@ function App() {
     if (targetAccountId) setAccountId(targetAccountId);
     setSettingsTab(tab);
     setSettingsOpen(true);
+  }, []);
+
+  // 启动后延迟静默检查 GitHub 新版本（失败完全静默，不打扰日常使用）。
+  useEffect(() => {
+    if (!isAutoCheckUpdateEnabled()) return;
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      void invoke<UpdateCheckResult>("check_for_update")
+        .then((res) => {
+          if (!disposed && res?.hasUpdate) {
+            setNotice({
+              kind: "info",
+              text: `发现新版本 v${res.latestVersion}，可在「设置 → 关于」中下载更新`,
+            });
+          }
+        })
+        .catch(() => undefined);
+    }, 3000);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
   }, []);
 
   const scrollToIndex = (index: number) => {
