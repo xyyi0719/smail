@@ -300,6 +300,8 @@ pub async fn open_message(
     // 本地有正文 → 直接返回（**HTML 已消毒**）。
     //
     // 已下载的内联图片在这里换成 `data:`；默认拦截远程图片，仅在用户显式放行时输出 `<img>`。
+    // 若是旧版本落库的邮件且仍含有未解析的 `cid:` 内联图片，则本会话尝试静默重拉一次
+    // （`BODY.PEEK[]` 不改已读状态），失败时平滑回退到现有缓存正文。
     if let Some(body) = state
         .messages
         .get_body(&account_id, &folder_id, uid)
@@ -307,6 +309,22 @@ pub async fn open_message(
         .map_err(|e| user_error(&e))?
     {
         let images = state.attachments.inline_images(&body.message_id).await;
+        let needs_cid_refresh = body
+            .html_raw
+            .as_deref()
+            .is_some_and(|raw| contains_unresolved_cid_image(raw, &images));
+        if needs_cid_refresh
+            && state.mark_cid_refresh_attempted(&body.message_id)
+            && let Ok(Some(refreshed)) =
+                try_refetch_body(&state, &account_id, &folder_id, uid).await
+        {
+            let refreshed_images = state.attachments.inline_images(&refreshed.message_id).await;
+            return Ok(Some(MessageBodyView::from_domain_with_options(
+                refreshed,
+                &refreshed_images,
+                allow_remote,
+            )));
+        }
         return Ok(Some(MessageBodyView::from_domain_with_options(
             body,
             &images,
@@ -372,6 +390,78 @@ pub async fn open_message(
         )));
     }
     Ok(None)
+}
+
+/// 检查原始 HTML 中是否仍残留未匹配本地 `inline_images` 的 `cid:` 图片引用。
+fn contains_unresolved_cid_image(
+    html_raw: &str,
+    images: &[smail_core::inline_image::InlineImage],
+) -> bool {
+    let lower = html_raw.to_ascii_lowercase();
+    if !lower.contains("cid:") || !lower.contains("<img") {
+        return false;
+    }
+    let rewritten = smail_core::inline_image::rewrite_inline_images(html_raw, images);
+    let check = if rewritten.replaced > 0 {
+        rewritten.html.to_ascii_lowercase()
+    } else {
+        lower
+    };
+    check.contains("src=\"cid:") || check.contains("src='cid:") || check.contains("src=cid:")
+}
+
+/// 静默重拉一次正文（`BODY.PEEK[]`），用于补齐旧版本缓存中缺失的内联 `cid:` 图片。
+async fn try_refetch_body(
+    state: &State<'_, AppState>,
+    account_id: &str,
+    folder_id: &str,
+    uid: i64,
+) -> Result<Option<smail_core::model::MessageBody>, String> {
+    let Some(account) = state
+        .accounts
+        .get(account_id)
+        .await
+        .map_err(|e| user_error(&e))?
+    else {
+        return Ok(None);
+    };
+    let Some(credential) = resolve_credential(state, &account).await? else {
+        return Ok(None);
+    };
+    let Some(folder) = state
+        .messages
+        .list_folders(account_id)
+        .await
+        .map_err(|e| user_error(&e))?
+        .into_iter()
+        .find(|f| f.id == folder_id)
+    else {
+        return Ok(None);
+    };
+    let Some(uidvalidity) = folder.uidvalidity else {
+        return Ok(None);
+    };
+    let mut session = state
+        .sync
+        .connect(&account, &credential)
+        .await
+        .map_err(|e| user_error(&e))?;
+    smail_sync::fetch_body(
+        state.pool(),
+        &mut session,
+        account_id,
+        folder_id,
+        &folder.raw_name,
+        uid,
+        uidvalidity,
+    )
+    .await
+    .map_err(|e| user_error(&e))?;
+    state
+        .messages
+        .get_body(account_id, folder_id, uid)
+        .await
+        .map_err(|e| user_error(&e))
 }
 
 // ---------------------------------------------------------------------------

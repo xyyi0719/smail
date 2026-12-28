@@ -135,7 +135,7 @@ const ALLOWED_SCHEMES: &[&str] = &["http", "https", "mailto"];
 
 /// 仅用于展示模式的额外安全语义/排版标签。
 const DISPLAY_EXTRA_TAGS: &[&str] = &[
-    "center", "small", "sub", "sup", "del", "caption", "tfoot", "dl", "dt", "dd",
+    "center", "small", "sub", "sup", "del", "caption", "tfoot", "dl", "dt", "dd", "font",
 ];
 
 /// 富文本邮件展示消毒结果。
@@ -476,28 +476,36 @@ impl Sanitizer {
         }
     }
 
-    /// 展示模式处理 `<img>`：默认统计并拦截远程图（过滤 1×1 追踪像素）；用户显式放行后安全输出。
+    /// 展示模式处理 `<img>`：
+    /// * 安全位图 `data:image/*;base64,...`（不含 SVG，限制大小）属于内联资源，无远程请求风险，直接安全输出；
+    /// * 远程 `http(s)` 图片默认统计并拦截（过滤 1×1 追踪像素），用户显式放行后安全输出。
     fn handle_display_img(&mut self, attrs: &[(String, String)]) {
         let Some((_, raw_src)) = attrs.iter().find(|(n, _)| n == "src") else {
             return;
         };
         let decoded_src = decode_entities(raw_src);
         let cleaned_src = decoded_src.trim();
-        if !is_http_url(cleaned_src) {
+        let is_inline_data = is_safe_inline_data_image_uri(cleaned_src);
+        let is_remote = !is_inline_data && is_http_url(cleaned_src);
+        if !is_inline_data && !is_remote {
             return;
         }
         if is_tracking_pixel(attrs) {
             return;
         }
-        if !self.allow_remote_images {
+        if is_remote && !self.allow_remote_images {
             self.blocked_remote_images += 1;
             return;
         }
 
         self.out.push_str("<img src=\"");
         push_escaped_attr_value(&mut self.out, cleaned_src);
-        self.out
-            .push_str("\" referrerpolicy=\"no-referrer\" loading=\"lazy\"");
+        if is_remote {
+            self.out
+                .push_str("\" referrerpolicy=\"no-referrer\" loading=\"lazy\"");
+        } else {
+            self.out.push_str("\" loading=\"lazy\"");
+        }
 
         if let Some((_, raw_alt)) = attrs.iter().find(|(n, _)| n == "alt") {
             let alt = decode_entities(raw_alt);
@@ -654,6 +662,46 @@ impl Sanitizer {
                 self.out.push_str(" border=\"");
                 self.out.push_str(&n.to_string());
                 self.out.push('"');
+            }
+        }
+        if tag == "font" {
+            if let Some((_, raw_color)) = attrs.iter().find(|(n, _)| n == "color")
+                && let Some(clean_color) = sanitize_color_value(&decode_entities(raw_color))
+            {
+                self.out.push_str(" color=\"");
+                push_escaped_attr_value(&mut self.out, &clean_color);
+                self.out.push('"');
+            }
+            if let Some((_, raw_face)) = attrs.iter().find(|(n, _)| n == "face")
+                && let Some(clean_face) = sanitize_font_family(&decode_entities(raw_face))
+            {
+                self.out.push_str(" face=\"");
+                push_escaped_attr_value(&mut self.out, &clean_face);
+                self.out.push('"');
+            }
+            if let Some((_, raw_size)) = attrs.iter().find(|(n, _)| n == "size") {
+                let s = decode_entities(raw_size);
+                let s = s.trim();
+                let ok = matches!(
+                    s,
+                    "1" | "2"
+                        | "3"
+                        | "4"
+                        | "5"
+                        | "6"
+                        | "7"
+                        | "+1"
+                        | "+2"
+                        | "+3"
+                        | "-1"
+                        | "-2"
+                        | "-3"
+                );
+                if ok {
+                    self.out.push_str(" size=\"");
+                    self.out.push_str(s);
+                    self.out.push('"');
+                }
             }
         }
         if let Some(clean_style) = build_merged_display_style(tag, attrs, &self.style_rules) {
@@ -1205,6 +1253,74 @@ fn is_http_url(value: &str) -> bool {
     let cleaned: String = value.chars().filter(|c| !c.is_control()).collect();
     let lower = cleaned.trim().to_ascii_lowercase();
     lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// 严格校验安全的内联位图 `data:image/*;base64,...` URI。
+///
+/// 仅放行常见光栅图片（明确拒绝 SVG 等可执行 XML），校验 base64 载荷并限制长度，
+/// 防止借 `data:` 注入脚本或撑爆内存。
+fn is_safe_inline_data_image_uri(value: &str) -> bool {
+    const MAX_DATA_URI_LEN: usize = 3 * 1024 * 1024;
+    if value.len() > MAX_DATA_URI_LEN {
+        return false;
+    }
+    if value.bytes().any(|b| b.is_ascii_control()) {
+        return false;
+    }
+    let Some((header, payload)) = value.split_once(',') else {
+        return false;
+    };
+    let header_lower = header.trim().to_ascii_lowercase();
+    let Some(mime_and_enc) = header_lower.strip_prefix("data:") else {
+        return false;
+    };
+    let Some(mime) = mime_and_enc.strip_suffix(";base64") else {
+        return false;
+    };
+    let allowed_mime = matches!(
+        mime.trim(),
+        "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp" | "image/bmp"
+    );
+    if !allowed_mime {
+        return false;
+    }
+    let mut non_ws = 0usize;
+    for b in payload.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if !(b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')) {
+            return false;
+        }
+        non_ws += 1;
+    }
+    non_ws > 0
+}
+
+/// 校验安全的字体族名称（兼容中英文字体与逗号分隔回退，拒绝 CSS 注入）。
+fn sanitize_font_family(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if s.is_empty() || s.len() > 120 {
+        return None;
+    }
+    let lower = s.to_ascii_lowercase();
+    if lower.contains("url(")
+        || lower.contains("expression(")
+        || lower.contains("javascript:")
+        || lower.contains("vbscript:")
+        || lower.contains("data:")
+        || lower.contains("/*")
+        || lower.contains("*/")
+        || lower.contains("@import")
+    {
+        return None;
+    }
+    if s.chars()
+        .any(|ch| ch.is_control() || matches!(ch, ';' | '{' | '}' | '<' | '>' | '\\' | '(' | ')'))
+    {
+        return None;
+    }
+    Some(s.to_string())
 }
 
 /// 判断元素是否是隐藏块（`hidden`、`display: none`、`mso-hide: all` 或零高裁切预读摘要）。
@@ -1861,6 +1977,7 @@ fn parse_safe_style_declarations(raw: &str) -> Vec<(String, String)> {
     const SAFE_PROPS: &[&str] = &[
         "color",
         "background-color",
+        "font-family",
         "font-size",
         "font-weight",
         "font-style",
@@ -1973,6 +2090,16 @@ fn parse_safe_style_declarations(raw: &str) -> Vec<(String, String)> {
             continue;
         }
         if !SAFE_PROPS.contains(&prop.as_str()) {
+            continue;
+        }
+        if prop == "font-family" {
+            let clean_val = val
+                .trim_end_matches("!important")
+                .trim_end_matches("!IMPORTANT")
+                .trim();
+            if let Some(safe) = sanitize_font_family(clean_val) {
+                merge_style_decls(&mut kept, &[(prop, safe)]);
+            }
             continue;
         }
         if prop == "display" {
@@ -2523,6 +2650,52 @@ mod tests {
         // 内联样式覆盖标签样式，且危险属性被拦截
         assert!(res.html.contains("color:#0f172a"), "{}", res.html);
         assert!(!res.html.contains("position"), "{}", res.html);
+        assert!(!res.html.contains("evil.example"), "{}", res.html);
+    }
+
+    #[test]
+    fn display_mode_preserves_safe_inline_data_images_and_blocks_svg_or_html() {
+        let input = concat!(
+            r#"<p><img src="data:image/png;base64,iVBORw0KGgo=" alt="联通Logo" width="180" height="40"></p>"#,
+            r#"<img src="data:image/svg+xml;base64,PHN2Zz4=" alt="svg">"#,
+            r#"<img src="data:text/html;base64,PHNjcmlwdD4=" alt="html">"#,
+            r#"<img src="https://remote.example/banner.png" alt="remote">"#,
+        );
+        let res = sanitize_html_for_display(input, false);
+        assert!(
+            res.html
+                .contains(r#"src="data:image/png;base64,iVBORw0KGgo=""#),
+            "{}",
+            res.html
+        );
+        assert!(res.html.contains(r#"alt="联通Logo""#), "{}", res.html);
+        assert!(res.html.contains(r#"width="180""#), "{}", res.html);
+        assert!(!res.html.contains("svg+xml"), "{}", res.html);
+        assert!(!res.html.contains("text/html"), "{}", res.html);
+        assert!(!res.html.contains("remote.example"), "{}", res.html);
+        assert_eq!(res.blocked_remote_images, 1, "只应统计远程图片");
+    }
+
+    #[test]
+    fn display_mode_preserves_safe_font_tag_and_font_family() {
+        let input = concat!(
+            r#"<p style="font-family:'KaiTi', serif; font-size:18px">祝工作顺利</p>"#,
+            r##"<font color="#666666" face="Microsoft YaHei" size="2">项目管理部</font>"##,
+            r#"<p style="font-family:url(https://evil.example/f.woff)">危险字体</p>"#,
+        );
+        let res = sanitize_html_for_display(input, false);
+        assert!(
+            res.html.contains("font-family:'KaiTi', serif"),
+            "{}",
+            res.html
+        );
+        assert!(
+            res.html.contains(
+                r##"<font color="#666666" face="Microsoft YaHei" size="2">项目管理部</font>"##
+            ),
+            "{}",
+            res.html
+        );
         assert!(!res.html.contains("evil.example"), "{}", res.html);
     }
 
