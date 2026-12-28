@@ -62,49 +62,80 @@
   font-variant-numeric: tabular-nums;
 }
 
-.compose-button {
+.sidebar-primary-actions {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 8px;
+}
+
+.compose-button,
+.receive-button {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 40px;
-  padding: 0 14px;
-  border: 0;
+  height: 38px;
+  padding: 0 10px;
   border-radius: var(--radius-md);
-  background: var(--brand);
-  color: #ffffff;
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 1px 2px rgb(37 99 235 / 26%);
-  transition: background-color 0.12s, box-shadow 0.12s;
+  white-space: nowrap;
+  transition: background-color 0.12s, border-color 0.12s, box-shadow 0.12s, color 0.12s;
 }
-.compose-button svg {
-  margin-right: 8px;
+.compose-button {
+  border: 0;
+  background: var(--brand);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgb(37 99 235 / 26%);
+}
+.receive-button {
+  border: 1px solid var(--line-strong);
+  background: var(--surface-paper);
+  color: var(--text-primary);
+}
+.compose-button svg,
+.receive-button svg {
+  flex: none;
+  margin-right: 6px;
 }
 .compose-button:hover:not(:disabled) {
   background: var(--brand-hover);
   box-shadow: 0 2px 8px rgb(37 99 235 / 32%);
 }
-.compose-button:disabled {
+.receive-button:hover:not(:disabled) {
+  background: var(--wash);
+  border-color: var(--text-tertiary);
+}
+.compose-button:disabled,
+.receive-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
 .folder-nav {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   margin-top: 12px;
   min-height: 0;
   overflow-y: auto;
+  padding-bottom: 8px;
+}
+.folder-nav-dragging {
+  user-select: none;
+  cursor: grabbing;
 }
 .folder-nav > * + * {
   margin-top: 2px;
 }
 .folder-link {
+  flex: none;
   display: flex;
   align-items: center;
   height: 34px;
+  min-height: 34px;
   padding: 0 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -141,6 +172,56 @@
   font-size: 11.5px;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
+}
+.folder-link-dragging {
+  opacity: 0.45;
+}
+.folder-link-drop-before {
+  box-shadow: inset 0 2px 0 var(--brand);
+}
+.folder-link-drop-into {
+  background: var(--brand-soft);
+  color: var(--brand);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+.folder-group {
+  flex: none;
+  margin-top: 4px;
+}
+.folder-group-toggle {
+  width: 100%;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+.folder-group-body {
+  display: flex;
+  flex-direction: column;
+  padding-left: 10px;
+  margin-top: 2px;
+}
+.folder-group-body > * + * {
+  margin-top: 2px;
+}
+.folder-reset-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.folder-reset-btn svg {
+  margin-right: 4px;
+}
+.folder-reset-btn:hover {
+  background: var(--wash);
+  color: var(--text-secondary);
 }
 
 .sidebar-foot {
@@ -294,6 +375,31 @@
 }
 .list-head > * + * {
   margin-left: 6px;
+}
+.layout-toggle-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-paper);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
+}
+.layout-toggle-btn svg {
+  flex: none;
+  margin-right: 5px;
+}
+.layout-toggle-btn:hover {
+  background: var(--wash);
+  border-color: var(--line-strong);
+  color: var(--text-primary);
 }
 
 .list-caption {
@@ -1326,15 +1432,22 @@
   border-left: 3px solid var(--line-strong);
   color: var(--text-secondary);
 }
-/* 现代 HTML 邮件普遍用多层 table/td 排版，绝不能强行给所有单元格画网格边框。 */
+/* 现代 HTML 邮件普遍用多层 table/td 排版，绝不能强行覆盖 border-collapse / border，
+   仅对显式声明 border="1" 的数据表格补齐清晰网格线与内边距。 */
 .message-body-html table {
-  border-collapse: collapse;
   max-width: 100% !important;
 }
 .message-body-html td,
 .message-body-html th {
-  border: 0;
   vertical-align: top;
+}
+.message-body-html table[border="1"] {
+  border-collapse: collapse;
+}
+.message-body-html table[border="1"] td,
+.message-body-html table[border="1"] th {
+  border: 1px solid var(--line-strong);
+  padding: 6px 10px;
 }
 .message-body-html th {
   font-weight: 600;

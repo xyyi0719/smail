@@ -320,6 +320,26 @@ impl MessageService {
         Ok(messages)
     }
 
+    /// 跨文件夹列出某账户全部已加星标的邮件（含本地尚未同步到服务器的星标意图），按时间倒序排列。
+    pub async fn list_starred_messages(&self, account_id: &str) -> AppResult<Vec<Message>> {
+        let folders = folder_dao::list_folders(&self.pool, account_id).await?;
+        let mut starred = Vec::new();
+        for folder in &folders {
+            let messages = self.list_messages(account_id, &folder.id).await?;
+            for msg in messages {
+                if msg.flags.contains(MessageFlags::FLAGGED) {
+                    starred.push(msg);
+                }
+            }
+        }
+        starred.sort_by(|a, b| {
+            let ta = a.date_sent.or(a.internal_date).unwrap_or(0);
+            let tb = b.date_sent.or(b.internal_date).unwrap_or(0);
+            tb.cmp(&ta).then_with(|| b.uid.cmp(&a.uid))
+        });
+        Ok(starred)
+    }
+
     /// 搜索本地缓存里的邮件。
     ///
     /// 搜索只落在**本地缓存**上（不查服务器）：远端 IMAP 的搜索能力不可靠

@@ -40,6 +40,7 @@ import { Skeleton } from "./components/ui/skeleton";
 import { useNarrow } from "./useNarrow";
 import { buildReplySeed } from "./quote";
 import { loadAttachmentLimits } from "./attachmentLimits";
+import { displayFolderName, VIRTUAL_STARRED_ID } from "./folderOrder";
 import type {
   Account,
   FlagIntentResult,
@@ -140,6 +141,7 @@ function App() {
   const [accountId, setAccountId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [folderId, setFolderId] = useState<string | null>(null);
+  const [starredView, setStarredView] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [message, setMessage] = useState<Message | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -152,11 +154,16 @@ function App() {
   const activeBodyRef = useRef<MessageBody | null>(null);
   /** 用户在阅读当前邮件期间主动标为未读时记下其 key，防止 1s 自动已读立刻翻回去。 */
   const manualUnreadKeyRef = useRef<string | null>(null);
-  const activeScopeRef = useRef<{ accountId: string | null; folderId: string | null }>({
+  const activeScopeRef = useRef<{
+    accountId: string | null;
+    folderId: string | null;
+    starredView: boolean;
+  }>({
     accountId: null,
     folderId: null,
+    starredView: false,
   });
-  activeScopeRef.current = { accountId, folderId };
+  activeScopeRef.current = { accountId, folderId, starredView };
   const handleBodyChange = useCallback((body: MessageBody | null) => {
     activeBodyRef.current = body;
   }, []);
@@ -184,15 +191,16 @@ function App() {
 
   const accountSubtitle = `${accounts?.length ?? 0} 账号 · ${unreadCount} 未读`;
 
-  const folderCounts = useMemo(
-    () => (folderId ? { [folderId]: messages.length } : {}),
-    [folderId, messages.length],
-  );
+  const folderCounts = useMemo(() => {
+    if (starredView) return { [VIRTUAL_STARRED_ID]: messages.length };
+    return folderId ? { [folderId]: messages.length } : {};
+  }, [folderId, starredView, messages.length]);
 
-  const folderName = useMemo(
-    () => folders.find((f) => f.id === folderId)?.name ?? null,
-    [folders, folderId],
-  );
+  const folderName = useMemo(() => {
+    if (starredView) return "星标邮件";
+    const current = folders.find((f) => f.id === folderId);
+    return current ? displayFolderName(current) : null;
+  }, [folders, folderId, starredView]);
 
   const refresh = useCallback(async () => {
     try {
@@ -205,6 +213,16 @@ function App() {
 
   const reloadMessages = useCallback(
     async (targetAccountId: string, targetFolderId: string) => {
+      if (starredView) {
+        const next = await invoke<Message[]>("list_starred_messages", {
+          accountId: targetAccountId,
+        });
+        if (accountId !== targetAccountId || !starredView) {
+          return null;
+        }
+        setMessages(next);
+        return next;
+      }
       const next = await invoke<Message[]>("list_messages", {
         accountId: targetAccountId,
         folderId: targetFolderId,
@@ -215,7 +233,7 @@ function App() {
       setMessages(next);
       return next;
     },
-    [accountId, folderId],
+    [accountId, folderId, starredView],
   );
 
   // 自动选中首个账户；当前账户被删除后回退到下一个账户（或置空）。
@@ -310,13 +328,19 @@ function App() {
     register<OpsChangedEvent>(OPS_CHANGED_EVENT, (event) => {
       const accId = event.payload?.payload?.account_id;
       const scope = activeScopeRef.current;
-      if (accId && accId === scope.accountId && scope.folderId) {
-        void invoke<Message[]>("list_messages", {
-          accountId: accId,
-          folderId: scope.folderId,
-        })
-          .then(setMessages)
-          .catch(() => undefined);
+      if (accId && accId === scope.accountId) {
+        if (scope.starredView) {
+          void invoke<Message[]>("list_starred_messages", { accountId: accId })
+            .then(setMessages)
+            .catch(() => undefined);
+        } else if (scope.folderId) {
+          void invoke<Message[]>("list_messages", {
+            accountId: accId,
+            folderId: scope.folderId,
+          })
+            .then(setMessages)
+            .catch(() => undefined);
+        }
       }
     });
 
@@ -327,6 +351,7 @@ function App() {
   }, [refresh]);
 
   useEffect(() => {
+    setStarredView(false);
     if (!accountId) {
       setFolders([]);
       setFolderId(null);
@@ -343,7 +368,18 @@ function App() {
   useEffect(() => {
     setSelectedUids(new Set());
     setBatchMoveOpen(false);
-    if (!accountId || !folderId) {
+    if (!accountId) {
+      setMessages([]);
+      setMessage(null);
+      return;
+    }
+    if (starredView) {
+      void invoke<Message[]>("list_starred_messages", { accountId })
+        .then(setMessages)
+        .catch((e) => setError(String(e)));
+      return;
+    }
+    if (!folderId) {
       setMessages([]);
       setMessage(null);
       return;
@@ -351,7 +387,7 @@ function App() {
     void invoke<Message[]>("list_messages", { accountId, folderId })
       .then(setMessages)
       .catch((e) => setError(String(e)));
-  }, [accountId, folderId]);
+  }, [accountId, folderId, starredView]);
 
   // 切邮件时清掉上一封的附件错误。
   useEffect(() => {
@@ -359,6 +395,7 @@ function App() {
   }, [message?.uid]);
 
   const handleOpenHit = useCallback((hit: SearchHit) => {
+    setStarredView(false);
     setPendingOpen(hit);
     setAccountId(hit.accountId);
     setFolderId(hit.folderId);
@@ -398,7 +435,9 @@ function App() {
       if (accountId) {
         const nextFolders = await invoke<Folder[]>("list_folders", { accountId });
         setFolders(nextFolders);
-        if (folderId) {
+        if (starredView) {
+          setMessages(await invoke<Message[]>("list_starred_messages", { accountId }));
+        } else if (folderId) {
           setMessages(await invoke<Message[]>("list_messages", { accountId, folderId }));
         }
       }
@@ -407,7 +446,7 @@ function App() {
         text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
       });
     },
-    [accountId, folderId, showNotice],
+    [accountId, folderId, starredView, showNotice],
   );
 
   const handleError = useCallback((msg: string) => setError(msg), []);
@@ -1209,10 +1248,22 @@ function App() {
                 subtitle={accountSubtitle}
                 folders={folders}
                 selectedId={folderId}
+                starredActive={starredView}
                 counts={folderCounts}
-                onSelect={(folder) => setFolderId(folder.id)}
+                onSelect={(folder) => {
+                  setStarredView(false);
+                  setFolderId(folder.id);
+                  setFilter("all");
+                }}
+                onSelectStarred={() => {
+                  setStarredView(true);
+                  setFilter("all");
+                }}
                 onCompose={openCompose}
                 composeDisabled={!accountId}
+                onSync={() => void handleSync()}
+                syncing={syncing}
+                syncDisabled={!accountId}
                 accounts={accounts}
                 accountId={accountId}
                 syncStates={syncStates}
@@ -1230,17 +1281,7 @@ function App() {
                   <HeaderSearch onOpen={handleOpenHit} onError={handleError} />
                   <button
                     type="button"
-                    className="tool-btn"
-                    aria-label="刷新"
-                    title="刷新"
-                    onClick={() => void handleSync()}
-                    disabled={!accountId || syncing}
-                  >
-                    <RefreshCw size={16} strokeWidth={1.9} className={syncing ? "spin" : undefined} />
-                  </button>
-                  <button
-                    type="button"
-                    className="tool-btn"
+                    className="layout-toggle-btn"
                     data-testid="layout-toggle"
                     aria-label={layout === "3col" ? "切换为两栏" : "切换为三栏"}
                     title={
@@ -1251,9 +1292,15 @@ function App() {
                     onClick={() => setLayout(layout === "3col" ? "2col" : "3col")}
                   >
                     {layout === "3col" ? (
-                      <Columns2 size={16} strokeWidth={1.9} />
+                      <>
+                        <Columns2 size={15} strokeWidth={1.9} aria-hidden="true" />
+                        <span>两栏</span>
+                      </>
                     ) : (
-                      <Columns3 size={16} strokeWidth={1.9} />
+                      <>
+                        <Columns3 size={15} strokeWidth={1.9} aria-hidden="true" />
+                        <span>三栏</span>
+                      </>
                     )}
                   </button>
                 </div>
@@ -1452,10 +1499,10 @@ function App() {
             </section>
 
             <section className="reader-pane" aria-label="邮件正文">
-              {accountId && folderId && message ? (
+              {accountId && message ? (
                 <MessageView
                   accountId={accountId}
-                  folderId={folderId}
+                  folderId={message.folderId}
                   folders={folders}
                   message={message}
                   onToggleSeen={handleToggleSeen}

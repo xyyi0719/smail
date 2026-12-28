@@ -23,7 +23,7 @@ export function backendWithAccount() {
 
 /** 打开写信面板（账户由 App 自动选中，不用先点）。 */
 export async function openCompose(user: AppHarness["user"]): Promise<void> {
-  await user.click(screen.getByRole("button", { name: "写邮件" }));
+  await user.click(screen.getByRole("button", { name: "写信" }));
   await settle();
 }
 

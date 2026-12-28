@@ -647,6 +647,14 @@ impl Sanitizer {
                     self.out.push('"');
                 }
             }
+            if let Some((_, raw_b)) = attrs.iter().find(|(n, _)| n == "border")
+                && let Ok(n) = decode_entities(raw_b).trim().parse::<u32>()
+                && n <= 10
+            {
+                self.out.push_str(" border=\"");
+                self.out.push_str(&n.to_string());
+                self.out.push('"');
+            }
         }
         if let Some(clean_style) = build_merged_display_style(tag, attrs, &self.style_rules) {
             self.out.push_str(" style=\"");
@@ -1940,6 +1948,15 @@ fn parse_safe_style_declarations(raw: &str) -> Vec<(String, String)> {
         if val.is_empty() || val.len() > 160 {
             continue;
         }
+        // 兼容 `background` 简写（含 `background: #fff`、`background: #f5f5f5 no-repeat`、
+        // 以及带远端图兜底色 `background: #fff url(...) no-repeat`）：只安全提取颜色转为 `background-color`，
+        // 绝不保留任何 `url(...)`。
+        if prop == "background" {
+            if let Some(color) = extract_safe_background_color(val) {
+                merge_style_decls(&mut kept, &[("background-color".to_string(), color)]);
+            }
+            continue;
+        }
         let lower = val.to_ascii_lowercase();
         if lower.contains("url(")
             || lower.contains("expression(")
@@ -1953,18 +1970,6 @@ fn parse_safe_style_declarations(raw: &str) -> Vec<(String, String)> {
             || lower.contains("-moz-binding")
             || lower.contains('\\')
         {
-            continue;
-        }
-        // 兼容常见简写 `background: #fff` / `background: rgb(...)`，统一规范为 `background-color`。
-        if prop == "background" {
-            let clean_val = val
-                .trim()
-                .trim_end_matches("!important")
-                .trim_end_matches("!IMPORTANT")
-                .trim();
-            if let Some(color) = sanitize_color_value(clean_val) {
-                merge_style_decls(&mut kept, &[("background-color".to_string(), color)]);
-            }
             continue;
         }
         if !SAFE_PROPS.contains(&prop.as_str()) {
@@ -1990,6 +1995,61 @@ fn parse_safe_style_declarations(raw: &str) -> Vec<(String, String)> {
     }
 
     kept
+}
+
+/// 从 `background` 简写中安全提取纯色值（支持 `#hex`、`rgb(...)`、`rgba(...)` 与常见颜色关键字），
+/// 丢弃 `url(...)`、定位与平铺参数。
+fn extract_safe_background_color(raw: &str) -> Option<String> {
+    let clean = raw
+        .trim()
+        .trim_end_matches("!important")
+        .trim_end_matches("!IMPORTANT")
+        .trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let lower_full = clean.to_ascii_lowercase();
+    if lower_full.contains("expression(")
+        || lower_full.contains("javascript:")
+        || lower_full.contains("vbscript:")
+    {
+        return None;
+    }
+    // 整串就是合法颜色（如 `#fff`、`rgb(255, 255, 255)`）
+    if !lower_full.contains("url(")
+        && !lower_full.contains("repeat")
+        && !lower_full.contains("scroll")
+        && !lower_full.contains("fixed")
+        && !lower_full.contains("center")
+        && !lower_full.contains("top")
+        && !lower_full.contains("bottom")
+        && !lower_full.contains("left")
+        && !lower_full.contains("right")
+        && !lower_full.contains("none")
+        && let Some(c) = sanitize_color_value(clean)
+    {
+        return Some(c);
+    }
+    // 复合简写（如 `#f5f5f5 no-repeat center` 或 `#fff url(https://...) no-repeat`）：提取首个安全色值
+    for token in clean.split_ascii_whitespace() {
+        let t_low = token.to_ascii_lowercase();
+        if t_low.starts_with('#') && sanitize_color_value(token).is_some() {
+            return Some(token.to_string());
+        }
+        if (t_low.starts_with("rgb(") || t_low.starts_with("rgba("))
+            && token.ends_with(')')
+            && let Some(c) = sanitize_color_value(token)
+        {
+            return Some(c);
+        }
+        if matches!(
+            t_low.as_str(),
+            "white" | "black" | "transparent" | "red" | "blue" | "green" | "gray" | "grey"
+        ) {
+            return Some(t_low);
+        }
+    }
+    None
 }
 
 /// 白名单过滤内联 `style` 属性并序列化为 CSS 文本。
@@ -2463,6 +2523,20 @@ mod tests {
         // 内联样式覆盖标签样式，且危险属性被拦截
         assert!(res.html.contains("color:#0f172a"), "{}", res.html);
         assert!(!res.html.contains("position"), "{}", res.html);
+        assert!(!res.html.contains("evil.example"), "{}", res.html);
+    }
+
+    #[test]
+    fn display_mode_preserves_table_border_and_shorthand_background_fallback_color() {
+        let input = r##"<table border="1" cellpadding="8" style="background: #f8fafc url(https://evil.example/bg.png) no-repeat center"><tr><td>数据</td></tr></table>"##;
+        let res = sanitize_html_for_display(input, false);
+        assert!(res.html.contains(r#"border="1""#), "{}", res.html);
+        assert!(res.html.contains(r#"cellpadding="8""#), "{}", res.html);
+        assert!(
+            res.html.contains("background-color:#f8fafc"),
+            "{}",
+            res.html
+        );
         assert!(!res.html.contains("evil.example"), "{}", res.html);
     }
 

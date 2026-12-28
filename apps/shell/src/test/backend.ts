@@ -284,6 +284,13 @@ export function createBackend(options: BackendOptions = {}): Backend {
       dataDir: null,
     }),
     list_folders: () => backend.folders.map((folder) => ({ ...folder })),
+    list_starred_messages: (args) =>
+      backend.messages
+        .filter((message) => {
+          if (args.accountId && message.accountId !== args.accountId) return false;
+          return (message.flags & 2) !== 0;
+        })
+        .map((message) => ({ ...message })),
     // 每次都返回**新的对象**：按账户与文件夹过滤，与真后端一致。
     list_messages: (args) =>
       backend.messages

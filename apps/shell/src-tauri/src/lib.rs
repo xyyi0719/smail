@@ -127,6 +127,7 @@ pub fn run() {
             cmd::sync_account,
             cmd::list_folders,
             cmd::list_messages,
+            cmd::list_starred_messages,
             cmd::search_messages,
             cmd::open_message,
             cmd::list_attachments,
