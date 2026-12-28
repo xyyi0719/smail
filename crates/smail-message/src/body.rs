@@ -195,7 +195,50 @@ pub fn parse_message(raw: &[u8]) -> Result<ParsedMessage, MessageError> {
         }
     }
 
+    // 把正文里能匹配上 `Content-ID` 的内联位图（无论是否带 `Content-Disposition: inline`
+    // 或 `filename`，兼容 Foxmail / Outlook / 企业邮箱签名 Logo）直接转为安全的
+    // `data:image/*;base64,...` 写入 `html_raw`，离线即显且不污染附件栏。
+    if let Some(html) = parsed.html_raw.as_deref() {
+        let inline_images = collect_inline_images(&numbered);
+        if !inline_images.is_empty() {
+            let rewritten = smail_core::inline_image::rewrite_inline_images(html, &inline_images);
+            if rewritten.replaced > 0 {
+                parsed.html_raw = Some(strip_inline_markers(&rewritten.html));
+            }
+        }
+    }
+
     Ok(parsed)
+}
+
+/// 从 MIME 叶子部件中收集带 `Content-ID` 的安全内联位图（自动拒绝 SVG、空字节与超限图）。
+fn collect_inline_images(
+    numbered: &[(Vec<usize>, Part)],
+) -> Vec<smail_core::inline_image::InlineImage> {
+    let mut images = Vec::new();
+    for (_, part) in numbered {
+        let Some(raw_cid) = part.headers.get("Content-ID") else {
+            continue;
+        };
+        let mime = part.content_type.mime_type.as_str();
+        if !mime.starts_with("image/") {
+            continue;
+        }
+        if let Ok(image) =
+            smail_core::inline_image::InlineImage::new(raw_cid, mime, part.content.clone())
+        {
+            images.push(image);
+        }
+    }
+    images
+}
+
+/// 去掉 `rewrite_inline_images` 注入的包裹标记，保留安全的 `<img src="data:...">` 供展示层统一消毒。
+fn strip_inline_markers(input: &str) -> String {
+    use smail_core::inline_image::{SAFE_IMAGE_CLOSE, SAFE_IMAGE_OPEN};
+    input
+        .replace(SAFE_IMAGE_OPEN, "")
+        .replace(SAFE_IMAGE_CLOSE, "")
 }
 
 /// 解码主题。
@@ -461,6 +504,38 @@ mod tests {
         let millis = parse_rfc5322_date("1 Jan 2024 00:00:00 +0000").expect("应当能解析");
 
         assert_eq!(millis, 1_704_067_200_000);
+    }
+
+    #[test]
+    fn inlines_cid_image_without_disposition_or_filename() {
+        let png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let raw = format!(
+            "From: a@example.com\r\n\
+             To: b@example.com\r\n\
+             Subject: inline logo\r\n\
+             MIME-Version: 1.0\r\n\
+             Content-Type: multipart/related; boundary=\"b1\"\r\n\
+             \r\n\
+             --b1\r\n\
+             Content-Type: text/html; charset=utf-8\r\n\
+             \r\n\
+             <p>hi</p><img src=\"cid:sig_logo@example.com\" alt=\"logo\">\r\n\
+             --b1\r\n\
+             Content-Type: image/png\r\n\
+             Content-Transfer-Encoding: base64\r\n\
+             Content-ID: <sig_logo@example.com>\r\n\
+             \r\n\
+             {png_b64}\r\n\
+             --b1--\r\n"
+        );
+        let parsed = parse_message(raw.as_bytes()).expect("应当能解析");
+        let html = parsed.html_raw.as_deref().expect("应有 HTML 正文");
+        assert!(
+            html.contains(&format!("src=\"data:image/png;base64,{png_b64}\"")),
+            "{html}"
+        );
+        assert!(!html.contains("cid:sig_logo@example.com"), "{html}");
+        assert!(parsed.attachments.is_empty(), "无名内联图不应污染附件栏");
     }
 
     #[test]

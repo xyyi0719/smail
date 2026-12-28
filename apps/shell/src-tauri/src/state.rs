@@ -2,7 +2,7 @@
 //!
 //! 由 Tauri `manage` 注入。持有应用数据目录与各领域服务。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -102,6 +102,8 @@ pub struct AppState {
     credentials: Arc<Credentials>,
     /// 本次会话已验证的 WebDAV 备份登录状态（`(session, persisted_in_keychain)`）。
     vault_session: Mutex<Option<(SavedVaultSession, bool)>>,
+    /// 本次会话已尝试补拉内联 `cid:` 图片的邮件 ID（避免缺失 CID 的旧邮件反复重拉）。
+    cid_refresh_attempted: Mutex<HashSet<String>>,
 }
 
 impl AppState {
@@ -127,6 +129,7 @@ impl AppState {
             pool,
             credentials,
             vault_session: Mutex::new(None),
+            cid_refresh_attempted: Mutex::new(HashSet::new()),
         }
     }
 
@@ -180,6 +183,14 @@ impl AppState {
         if let Ok(mut slot) = self.vault_session.lock() {
             *slot = None;
         }
+    }
+
+    /// 标记某封邮件本次会话已尝试补拉内联 `cid:` 图片；首次返回 `true`。
+    pub fn mark_cid_refresh_attempted(&self, message_id: &str) -> bool {
+        self.cid_refresh_attempted
+            .lock()
+            .map(|mut set| set.insert(message_id.to_string()))
+            .unwrap_or(false)
     }
 }
 
