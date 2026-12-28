@@ -18,6 +18,7 @@ import type { Account, Notice, ProxySettings, SyncResult } from "../types";
 import AccountList from "./AccountList";
 import GeneralPanel from "./GeneralPanel";
 import ProxyPanel from "./ProxyPanel";
+import UpdatePanel from "./UpdatePanel";
 import VaultSyncPanel, {
   loadVaultSyncStatus,
   type VaultSyncStatus,
@@ -291,6 +292,8 @@ export default function SettingsModal({
                         </div>
                       </div>
                     </section>
+
+                    <UpdatePanel currentVersion={info?.version} />
 
                     <div className="settings-block">
                       <h4 className="settings-group-label">运行环境</h4>

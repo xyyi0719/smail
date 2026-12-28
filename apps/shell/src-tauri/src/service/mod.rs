@@ -25,6 +25,7 @@ pub mod scheduler;
 pub mod sent_copy;
 pub mod sync;
 pub mod sync_vault;
+pub mod updater;
 
 pub use account::AccountService;
 pub use attachment::{AttachmentDownload, AttachmentService};

@@ -1,0 +1,418 @@
+//! GitHub Releases 检查更新与静默/自动安装服务（零新依赖，复用 `ureq` 与 `ring`）。
+//!
+//! 安全边界：
+//! * 只访问固定仓库 `xyyi0719/smail` 的 GitHub Releases API；
+//! * 下载仅允许 `https://github.com/xyyi0719/smail/releases/download/...`
+//!   与 `https://objects.githubusercontent.com/...`；
+//! * 若 GitHub API 返回 `digest: "sha256:..."`，落盘时**强制核对 SHA-256**，
+//!   校验失败立即删除临时文件并报错；
+//! * Windows 端下载 `-setup.exe` 后支持以 `/S /UPDATE /R`（完全静默）或
+//!   `/P /UPDATE /R`（极简自动进度条）启动安装器并自动重启，沿用原安装目录。
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use ring::digest::{Context, SHA256};
+use serde::{Deserialize, Serialize};
+
+const GITHUB_LATEST_API: &str = "https://api.github.com/repos/xyyi0719/smail/releases/latest";
+const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/xyyi0719/smail/releases/download/";
+const ALLOWED_CDN_PREFIX: &str = "https://objects.githubusercontent.com/";
+const MAX_DOWNLOAD_BYTES: u64 = 300 * 1024 * 1024;
+const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
+
+/// 检查更新返回给前端的结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCheckResult {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub release_url: String,
+    pub notes: String,
+    pub published_at: Option<String>,
+    pub asset_name: Option<String>,
+    pub asset_url: Option<String>,
+    pub asset_size: Option<u64>,
+    pub asset_sha256: Option<String>,
+    /// 当前平台是否支持一键下载并静默/被动安装重启。
+    pub supports_silent_update: bool,
+}
+
+/// 下载/触发更新后的结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInstallResult {
+    /// `launched` 表示已校验并拉起静默更新器（前端提示即将重启）；
+    /// `downloaded` 表示已校验并保存到本地路径供用户手动安装。
+    pub status: String,
+    pub path: String,
+    pub sha256: String,
+    pub verified: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    html_url: String,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: u64,
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+/// 解析 `v1.2.3` / `1.2.3-beta.1` 的核心数字版本号 `(major, minor, patch)`。
+pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let core = trimmed.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next().unwrap_or("0").parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+/// 判断 `latest` 是否严格新于 `current`。
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver(current), parse_semver(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => false,
+    }
+}
+
+/// 校验下载 URL 必须来自固定仓库 Release 或 GitHub CDN。
+pub fn is_allowed_download_url(url: &str) -> bool {
+    let u = url.trim();
+    u.starts_with(ALLOWED_DOWNLOAD_PREFIX) || u.starts_with(ALLOWED_CDN_PREFIX)
+}
+
+/// 校验文件名安全（不允许路径分隔符或 `..`）。
+pub fn sanitize_asset_filename(name: &str) -> Result<String, String> {
+    let clean = name.trim();
+    if clean.is_empty()
+        || clean.len() > 160
+        || clean.contains('/')
+        || clean.contains('\\')
+        || clean.contains("..")
+        || clean.bytes().any(|b| b.is_ascii_control())
+    {
+        return Err("安装包文件名不安全".to_string());
+    }
+    Ok(clean.to_string())
+}
+
+/// 从 `digest: "sha256:abcdef..."` 提取纯小写 64 位 hex。
+pub fn parse_sha256_digest(raw: Option<&str>) -> Option<String> {
+    let text = raw?.trim();
+    let hex = text
+        .strip_prefix("sha256:")
+        .or_else(|| text.strip_prefix("SHA256:"))
+        .unwrap_or(text)
+        .trim();
+    if hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(hex.to_ascii_lowercase())
+    } else {
+        None
+    }
+}
+
+fn select_platform_asset<'a>(assets: &'a [GithubAsset], os: &str) -> Option<&'a GithubAsset> {
+    match os {
+        "windows" => assets
+            .iter()
+            .find(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"))
+            .or_else(|| {
+                assets
+                    .iter()
+                    .find(|a| a.name.to_ascii_lowercase().ends_with(".msi"))
+            }),
+        "linux" => assets
+            .iter()
+            .find(|a| a.name.to_ascii_lowercase().ends_with(".deb"))
+            .or_else(|| {
+                assets
+                    .iter()
+                    .find(|a| a.name.to_ascii_lowercase().ends_with(".appimage"))
+            }),
+        "android" => assets
+            .iter()
+            .find(|a| a.name.to_ascii_lowercase().ends_with(".apk")),
+        "macos" => assets
+            .iter()
+            .find(|a| a.name.to_ascii_lowercase().ends_with(".dmg")),
+        _ => None,
+    }
+}
+
+fn http_agent(connect_secs: u64, global_secs: u64) -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(connect_secs)))
+        .timeout_global(Some(Duration::from_secs(global_secs)))
+        .max_redirects(5)
+        .http_status_as_error(false)
+        .build();
+    ureq::Agent::new_with_config(config)
+}
+
+/// 查询 GitHub 最新正式 Release 并对比当前版本。
+pub fn check_latest_release(current_version: &str) -> Result<UpdateCheckResult, String> {
+    let agent = http_agent(6, 15);
+    let ua = format!("Smail/{current_version}");
+    let resp = agent
+        .get(GITHUB_LATEST_API)
+        .header("User-Agent", &ua)
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| format!("无法连接 GitHub 检查更新：{e}"))?;
+
+    let status = resp.status().as_u16();
+    if status == 403 || status == 429 {
+        return Err("GitHub 接口请求过于频繁，请稍后再试".to_string());
+    }
+    if status != 200 {
+        return Err(format!("检查更新失败：GitHub 返回 HTTP {status}"));
+    }
+
+    let text = resp
+        .into_body()
+        .read_to_string()
+        .map_err(|e| format!("读取 GitHub Release 响应失败：{e}"))?;
+    let release: GithubRelease =
+        serde_json::from_str(&text).map_err(|e| format!("解析 GitHub Release 响应失败：{e}"))?;
+
+    let latest_version = release
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_string();
+    let has_update = is_newer_version(current_version, &latest_version);
+    let asset = select_platform_asset(&release.assets, std::env::consts::OS);
+    let supports_silent_update =
+        cfg!(windows) && asset.is_some_and(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"));
+
+    Ok(UpdateCheckResult {
+        current_version: current_version.to_string(),
+        latest_version,
+        has_update,
+        release_url: release.html_url,
+        notes: release.body.unwrap_or_default().trim().to_string(),
+        published_at: release.published_at,
+        asset_name: asset.map(|a| a.name.clone()),
+        asset_url: asset.map(|a| a.browser_download_url.clone()),
+        asset_size: asset.map(|a| a.size),
+        asset_sha256: asset.and_then(|a| parse_sha256_digest(a.digest.as_deref())),
+        supports_silent_update,
+    })
+}
+
+/// 下载安装包到临时目录并做 SHA-256 校验，返回最终本地路径与摘要。
+pub fn download_and_verify(
+    asset_url: &str,
+    asset_name: &str,
+    expected_sha256: Option<&str>,
+    current_version: &str,
+) -> Result<(PathBuf, String, bool), String> {
+    if !is_allowed_download_url(asset_url) {
+        return Err("拒绝从非官方 GitHub Release 地址下载更新".to_string());
+    }
+    let safe_name = sanitize_asset_filename(asset_name)?;
+    let expected = match expected_sha256 {
+        Some(raw) if !raw.trim().is_empty() => Some(
+            parse_sha256_digest(Some(raw))
+                .ok_or_else(|| "更新包的 SHA-256 摘要格式无效".to_string())?,
+        ),
+        _ => None,
+    };
+
+    let dir = std::env::temp_dir().join("smail-update");
+    fs::create_dir_all(&dir).map_err(|e| format!("创建临时更新目录失败：{e}"))?;
+    let temp_path = dir.join(format!("{safe_name}.part"));
+    let final_path = dir.join(&safe_name);
+
+    let agent = http_agent(10, 180);
+    let ua = format!("Smail/{current_version}");
+    let resp = agent
+        .get(asset_url)
+        .header("User-Agent", &ua)
+        .call()
+        .map_err(|e| format!("下载更新包失败：{e}"))?;
+
+    let status = resp.status().as_u16();
+    if status != 200 {
+        return Err(format!("下载更新包失败：服务器返回 HTTP {status}"));
+    }
+
+    let mut file = File::create(&temp_path).map_err(|e| format!("创建更新临时文件失败：{e}"))?;
+    let mut reader = resp.into_body().into_reader();
+    let mut ctx = Context::new(&SHA256);
+    let mut buf = vec![0u8; DOWNLOAD_CHUNK_BYTES];
+    let mut total = 0u64;
+
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| {
+            let _ = fs::remove_file(&temp_path);
+            format!("读取更新包数据失败：{e}")
+        })?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        if total > MAX_DOWNLOAD_BYTES {
+            let _ = fs::remove_file(&temp_path);
+            return Err("更新包超出大小上限，已取消下载".to_string());
+        }
+        ctx.update(&buf[..n]);
+        if let Err(e) = file.write_all(&buf[..n]) {
+            let _ = fs::remove_file(&temp_path);
+            return Err(format!("写入更新包失败：{e}"));
+        }
+    }
+    let _ = file.flush();
+    drop(file);
+
+    let actual_sha256: String = ctx
+        .finish()
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+
+    let verified = if let Some(exp) = expected.as_deref() {
+        if !actual_sha256.eq_ignore_ascii_case(exp) {
+            let _ = fs::remove_file(&temp_path);
+            return Err("更新包 SHA-256 校验不通过，已删除文件".to_string());
+        }
+        true
+    } else {
+        false
+    };
+
+    if final_path.exists() {
+        let _ = fs::remove_file(&final_path);
+    }
+    fs::rename(&temp_path, &final_path).map_err(|e| {
+        let _ = fs::remove_file(&temp_path);
+        format!("保存更新包失败：{e}")
+    })?;
+
+    Ok((final_path, actual_sha256, verified))
+}
+
+/// 在 Windows 上拉起 NSIS 更新器（`/P /UPDATE /R` 显示极简自动进度条并自动重启，`/S /UPDATE /R` 完全静默）。
+#[cfg(windows)]
+pub fn launch_windows_updater(installer: &Path, silent: bool) -> Result<(), String> {
+    let mode_flag = if silent { "/S" } else { "/P" };
+    std::process::Command::new(installer)
+        .args([mode_flag, "/UPDATE", "/R"])
+        .spawn()
+        .map_err(|e| format!("启动静默更新安装器失败：{e}"))?;
+    Ok(())
+}
+
+/// 非 Windows 平台占位（由前端提示已下载路径供用户安装）。
+#[cfg(not(windows))]
+pub fn launch_windows_updater(_installer: &Path, _silent: bool) -> Result<(), String> {
+    Err("当前平台暂不支持自动静默覆盖安装".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_semver_versions_correctly() {
+        assert!(is_newer_version("0.4.0", "0.4.1"));
+        assert!(is_newer_version("0.4.0", "v0.5.0"));
+        assert!(is_newer_version("0.9.9", "1.0.0"));
+        assert!(!is_newer_version("0.4.0", "0.4.0"));
+        assert!(!is_newer_version("0.4.1", "0.4.0"));
+        assert!(!is_newer_version("0.4.0", "invalid"));
+    }
+
+    #[test]
+    fn validates_github_download_urls_and_filenames() {
+        assert!(is_allowed_download_url(
+            "https://github.com/xyyi0719/smail/releases/download/v0.4.1/Smail_0.4.1_x64-setup.exe"
+        ));
+        assert!(is_allowed_download_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/123/file"
+        ));
+        assert!(!is_allowed_download_url("https://evil.example/setup.exe"));
+        assert!(!is_allowed_download_url(
+            "https://github.com/other/repo/releases/download/v1/a.exe"
+        ));
+        assert!(sanitize_asset_filename("Smail_0.4.1_x64-setup.exe").is_ok());
+        assert!(sanitize_asset_filename("../evil.exe").is_err());
+        assert!(sanitize_asset_filename("sub/evil.exe").is_err());
+    }
+
+    #[test]
+    fn parses_sha256_digest_strictly() {
+        let hex = "2abb0f7ae6a396187bd7ec7cf0f6b3fb2e03fe62dd9d36db9574def53489f697";
+        assert_eq!(
+            parse_sha256_digest(Some(&format!("sha256:{hex}"))).as_deref(),
+            Some(hex)
+        );
+        assert_eq!(parse_sha256_digest(Some("sha256:short")), None);
+        assert_eq!(parse_sha256_digest(None), None);
+    }
+
+    #[test]
+    fn picks_best_asset_per_platform() {
+        let assets = vec![
+            GithubAsset {
+                name: "Smail_0.4.1_x64_zh-CN.msi".into(),
+                browser_download_url: "u1".into(),
+                size: 1,
+                digest: None,
+            },
+            GithubAsset {
+                name: "Smail_0.4.1_x64-setup.exe".into(),
+                browser_download_url: "u2".into(),
+                size: 2,
+                digest: None,
+            },
+            GithubAsset {
+                name: "Smail_0.4.1_amd64.deb".into(),
+                browser_download_url: "u3".into(),
+                size: 3,
+                digest: None,
+            },
+            GithubAsset {
+                name: "app-universal-release.apk".into(),
+                browser_download_url: "u4".into(),
+                size: 4,
+                digest: None,
+            },
+        ];
+        assert_eq!(
+            select_platform_asset(&assets, "windows").map(|a| a.name.as_str()),
+            Some("Smail_0.4.1_x64-setup.exe")
+        );
+        assert_eq!(
+            select_platform_asset(&assets, "linux").map(|a| a.name.as_str()),
+            Some("Smail_0.4.1_amd64.deb")
+        );
+        assert_eq!(
+            select_platform_asset(&assets, "android").map(|a| a.name.as_str()),
+            Some("app-universal-release.apk")
+        );
+    }
+}

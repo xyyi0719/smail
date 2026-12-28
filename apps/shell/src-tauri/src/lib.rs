@@ -158,6 +158,8 @@ pub fn run() {
             cmd::test_proxy_connection,
             cmd::get_domain_avatar,
             cmd::clear_avatar_cache,
+            cmd::check_for_update,
+            cmd::install_update,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Smail application")

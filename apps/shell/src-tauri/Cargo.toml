@@ -48,6 +48,7 @@ smail-dkim = { workspace = true }
 # 私钥在内存里用完即抹。
 zeroize = { workspace = true }
 base64 = { workspace = true }
+ring = { workspace = true }
 ureq = { workspace = true }
 sqlx = { workspace = true }
 # 异步运行时：服务层要 `tokio::time::sleep`（补「已发送」副本前等一拍）。
