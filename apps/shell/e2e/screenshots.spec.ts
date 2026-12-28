@@ -32,9 +32,9 @@ test("截图：邮件列表与正文", async ({ page, app }) => {
 test("截图：写信面板", async ({ page, app }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await app.openFolder();
-  await page.getByRole("button", { name: "写邮件" }).click();
+  await page.getByRole("button", { name: "写信" }).click();
   await page.waitForTimeout(400);
-  await page.getByText("写邮件", { exact: true }).last().evaluate((el) => {
+  await page.getByText("写信", { exact: true }).last().evaluate((el) => {
     el.scrollIntoView({ block: "start" });
     window.scrollBy(0, -120);
   });

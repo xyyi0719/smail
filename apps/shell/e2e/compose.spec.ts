@@ -10,7 +10,7 @@ import { expect, test } from "./harness";
 
 test("写信面板：没写收件人时拦在前端，不会调用发送", async ({ app, page }) => {
   await app.openFolder();
-  await page.getByRole("button", { name: "写邮件" }).click();
+  await page.getByRole("button", { name: "写信" }).click();
 
   const panel = page.locator('section[aria-label="写信面板"]');
   await expect(panel).toBeVisible();
@@ -37,7 +37,7 @@ test("写信面板：没写收件人时拦在前端，不会调用发送", async
 
 test("写信面板：改动后自动存草稿，草稿箱里出现这一封", async ({ app, page }) => {
   await app.openFolder();
-  await page.getByRole("button", { name: "写邮件" }).click();
+  await page.getByRole("button", { name: "写信" }).click();
 
   await page.getByPlaceholder("多个地址用逗号分开").first().fill("boss@example.com");
   // 主题输入框没有占位符，按它的标签找。
@@ -67,7 +67,7 @@ test("写信面板：改动后自动存草稿，草稿箱里出现这一封", as
 
 test("写信面板：收件人和主题填好后点发送，显示已发送", async ({ app, page }) => {
   await app.openFolder();
-  await page.getByRole("button", { name: "写邮件" }).click();
+  await page.getByRole("button", { name: "写信" }).click();
 
   await page.getByPlaceholder("多个地址用逗号分开").first().fill("boss@example.com");
   await page.getByLabel("主题", { exact: true }).fill("请确认评审时间");

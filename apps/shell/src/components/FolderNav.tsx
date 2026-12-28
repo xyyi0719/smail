@@ -1,12 +1,16 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   AlertCircle,
   Archive,
+  ChevronDown,
+  ChevronRight,
   FileText,
   Folder as FolderIcon,
   Inbox,
   Keyboard,
   PenLine,
   RefreshCw,
+  RotateCcw,
   Send,
   Settings,
   Star,
@@ -15,20 +19,45 @@ import {
 import type { Account, Folder, SyncState } from "../types";
 import { PROVIDER_SHORT_LABELS } from "../types";
 import { avatarHue } from "../avatar";
+import {
+  buildFolderLayout,
+  clearFolderOrder,
+  loadFolderOrder,
+  moveNavItem,
+  saveFolderOrder,
+  type FolderOrderState,
+  type NavFolderBucket,
+  type NavFolderItem,
+} from "../folderOrder";
+
+interface PointerDragState {
+  sourceId: string;
+  startX: number;
+  startY: number;
+  active: boolean;
+  targetBucket: NavFolderBucket | null;
+  targetId: string | undefined;
+}
 
 /**
- * 桌面左侧导航栏（240px）：当前账户头部、写邮件主按钮、文件夹列表、
- * 账户快速切换（含实时同步状态指示）与设置 / 快捷键入口。
+ * 桌面左侧导航栏（240px）：当前账户头部、写信/收信双按钮、
+ * 可自定义指针拖拽排序的文件夹列表（「其他 N 个文件夹」默认折叠，无原生残影）、
+ * 账户快速切换与设置 / 快捷键入口。
  */
 export default function FolderNav({
   title,
   subtitle,
   folders,
   selectedId,
+  starredActive = false,
   counts,
   onSelect,
+  onSelectStarred,
   onCompose,
   composeDisabled,
+  onSync,
+  syncing = false,
+  syncDisabled = false,
   accounts,
   accountId,
   syncStates,
@@ -42,10 +71,15 @@ export default function FolderNav({
   subtitle: string;
   folders: Folder[];
   selectedId: string | null;
+  starredActive?: boolean;
   counts?: Record<string, number>;
   onSelect: (folder: Folder) => void;
+  onSelectStarred?: () => void;
   onCompose: () => void;
   composeDisabled: boolean;
+  onSync?: () => void;
+  syncing?: boolean;
+  syncDisabled?: boolean;
   accounts: Account[];
   accountId: string | null;
   syncStates?: Record<string, SyncState>;
@@ -58,6 +92,194 @@ export default function FolderNav({
   const activeSyncState = accountId ? syncStates?.[accountId] : undefined;
   const activeAccount = accounts.find((one) => one.id === accountId) ?? null;
 
+  const [savedOrder, setSavedOrder] = useState<FolderOrderState | null>(() =>
+    loadFolderOrder(accountId),
+  );
+  const [otherOpen, setOtherOpen] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [dropOtherHeader, setDropOtherHeader] = useState(false);
+
+  const dragRef = useRef<PointerDragState | null>(null);
+  const suppressClickRef = useRef(false);
+
+  useEffect(() => {
+    setSavedOrder(loadFolderOrder(accountId));
+  }, [accountId]);
+
+  const layout = useMemo(
+    () => buildFolderLayout(folders, savedOrder),
+    [folders, savedOrder],
+  );
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+
+  const accountIdRef = useRef(accountId);
+  accountIdRef.current = accountId;
+
+  // 如果当前选中文件夹位于「其他」分组内，自动展开避免丢失高亮定位。
+  const activeInOther = useMemo(
+    () =>
+      !starredActive &&
+      layout.other.some((item) => item.kind === "folder" && item.folder.id === selectedId),
+    [layout.other, selectedId, starredActive],
+  );
+
+  useEffect(() => {
+    if (activeInOther) setOtherOpen(true);
+  }, [activeInOther]);
+
+  // 指针拖拽排序：替代原生 HTML5 draggable，彻底规避 Linux WebKitGTK 拖拽残影糊屏问题。
+  useEffect(() => {
+    const onPointerMove = (event: globalThis.PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      if (!drag.active) {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 6) {
+          return;
+        }
+        drag.active = true;
+        setDraggingId(drag.sourceId);
+      }
+
+      const el = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>("[data-folder-drop]");
+      if (!el) {
+        drag.targetBucket = null;
+        drag.targetId = undefined;
+        setDropTargetId(null);
+        setDropOtherHeader(false);
+        return;
+      }
+
+      const dropKind = el.dataset.folderDrop;
+      if (dropKind === "other-header") {
+        drag.targetBucket = "other";
+        drag.targetId = undefined;
+        setDropTargetId(null);
+        setDropOtherHeader(true);
+      } else if (dropKind === "item") {
+        const targetId = el.dataset.folderId;
+        const bucket = el.dataset.folderBucket as NavFolderBucket | undefined;
+        if (targetId && bucket && targetId !== drag.sourceId) {
+          drag.targetBucket = bucket;
+          drag.targetId = targetId;
+          setDropOtherHeader(false);
+          setDropTargetId(targetId);
+        } else {
+          drag.targetBucket = null;
+          drag.targetId = undefined;
+          setDropTargetId(null);
+          setDropOtherHeader(false);
+        }
+      }
+    };
+
+    const finishDrag = (commit: boolean) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      dragRef.current = null;
+      if (drag.active) {
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+        if (commit && drag.targetBucket) {
+          const next = moveNavItem(
+            layoutRef.current,
+            drag.sourceId,
+            drag.targetBucket,
+            drag.targetId,
+          );
+          setSavedOrder(next);
+          if (accountIdRef.current) saveFolderOrder(accountIdRef.current, next);
+          if (drag.targetBucket === "other") setOtherOpen(true);
+        }
+      }
+      setDraggingId(null);
+      setDropTargetId(null);
+      setDropOtherHeader(false);
+    };
+
+    const onPointerUp = () => finishDrag(true);
+    const onPointerCancel = () => finishDrag(false);
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
+    };
+  }, []);
+
+  const handleItemPointerDown = (
+    event: ReactPointerEvent<HTMLButtonElement>,
+    itemId: string,
+  ) => {
+    if (event.button !== 0) return;
+    dragRef.current = {
+      sourceId: itemId,
+      startX: event.clientX,
+      startY: event.clientY,
+      active: false,
+      targetBucket: null,
+      targetId: undefined,
+    };
+  };
+
+  const handleResetOrder = () => {
+    setSavedOrder(null);
+    if (accountId) clearFolderOrder(accountId);
+  };
+
+  const renderFolderItem = (item: NavFolderItem, bucket: NavFolderBucket) => {
+    const Icon = iconForLabel(item.label);
+    const active =
+      item.kind === "starred"
+        ? starredActive
+        : !starredActive && item.folder.id === selectedId;
+    const count = counts?.[item.id];
+    const cls = [
+      "folder-link",
+      active ? "folder-link-active" : "",
+      draggingId === item.id ? "folder-link-dragging" : "",
+      dropTargetId === item.id ? "folder-link-drop-before" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        className={cls}
+        data-folder-drop="item"
+        data-folder-id={item.id}
+        data-folder-bucket={bucket}
+        aria-current={active ? "page" : undefined}
+        title={`${item.label}（按住拖动可调整顺序）`}
+        onPointerDown={(event) => handleItemPointerDown(event, item.id)}
+        onClick={() => {
+          if (suppressClickRef.current) return;
+          if (item.kind === "starred") {
+            onSelectStarred?.();
+          } else {
+            onSelect(item.folder);
+          }
+        }}
+      >
+        <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+        <span className="folder-link-label">{item.label}</span>
+        {count !== undefined && count > 0 && (
+          <span className="folder-link-count">{count}</span>
+        )}
+      </button>
+    );
+  };
+
   return (
     <aside className="sidebar">
       <div className="sidebar-head">
@@ -65,38 +287,82 @@ export default function FolderNav({
         <p className="sidebar-sub">{subtitle}</p>
       </div>
 
-      <button
-        type="button"
-        className="compose-button"
-        onClick={onCompose}
-        disabled={composeDisabled}
-        title={composeDisabled ? "先添加一个账户" : "写邮件（c）"}
-      >
-        <PenLine size={16} strokeWidth={2} aria-hidden="true" />
-        <span>写邮件</span>
-      </button>
+      <div className="sidebar-primary-actions">
+        <button
+          type="button"
+          className="compose-button"
+          onClick={onCompose}
+          disabled={composeDisabled}
+          title={composeDisabled ? "先添加一个账户" : "写信（c）"}
+        >
+          <PenLine size={15} strokeWidth={2} aria-hidden="true" />
+          <span>写信</span>
+        </button>
+        <button
+          type="button"
+          className="receive-button"
+          onClick={onSync}
+          disabled={syncDisabled || syncing || !onSync}
+          title="收信（同步当前账户）"
+        >
+          <RefreshCw
+            size={15}
+            strokeWidth={2}
+            className={syncing ? "spin" : undefined}
+            aria-hidden="true"
+          />
+          <span>{syncing ? "收信中" : "收信"}</span>
+        </button>
+      </div>
 
-      <nav className="folder-nav" aria-label="文件夹">
-        {folders.map((folder) => {
-          const Icon = iconFor(folder);
-          const active = folder.id === selectedId;
-          const count = counts?.[folder.id];
-          return (
+      <nav
+        className={draggingId ? "folder-nav folder-nav-dragging" : "folder-nav"}
+        aria-label="文件夹"
+      >
+        {layout.primary.map((item) => renderFolderItem(item, "primary"))}
+
+        {layout.other.length > 0 && (
+          <div className="folder-group">
             <button
-              key={folder.id}
               type="button"
-              className={active ? "folder-link folder-link-active" : "folder-link"}
-              onClick={() => onSelect(folder)}
-              aria-current={active ? "page" : undefined}
+              data-folder-drop="other-header"
+              className={
+                dropOtherHeader
+                  ? "folder-link folder-group-toggle folder-link-drop-into"
+                  : "folder-link folder-group-toggle"
+              }
+              aria-expanded={otherOpen}
+              onClick={() => setOtherOpen((prev) => !prev)}
             >
-              <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
-              <span className="folder-link-label">{folder.name}</span>
-              {count !== undefined && count > 0 && (
-                <span className="folder-link-count">{count}</span>
+              {otherOpen ? (
+                <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
+              ) : (
+                <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
               )}
+              <span className="folder-link-label">
+                其他 {layout.other.length} 个文件夹
+              </span>
             </button>
-          );
-        })}
+
+            {otherOpen && (
+              <div className="folder-group-body">
+                {layout.other.map((item) => renderFolderItem(item, "other"))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {savedOrder && (
+          <button
+            type="button"
+            className="folder-reset-btn"
+            onClick={handleResetOrder}
+            title="恢复默认文件夹顺序"
+          >
+            <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
+            <span>恢复默认顺序</span>
+          </button>
+        )}
       </nav>
 
       <div className="sidebar-foot">
@@ -211,9 +477,9 @@ function formatAccountCompact(account: Account): string {
   return `${provider} · ${local}`;
 }
 
-/** 按文件夹名挑选语义图标；自建文件夹统一用 `FolderIcon`。 */
-function iconFor(folder: Folder) {
-  const name = folder.name.toLowerCase();
+/** 按文件夹显示名挑选语义图标；自建文件夹统一用 `FolderIcon`。 */
+function iconForLabel(label: string) {
+  const name = label.toLowerCase();
   if (name.includes("收件") || name === "inbox") return Inbox;
   if (name.includes("星")) return Star;
   if (name.includes("已发送") || name.includes("sent")) return Send;

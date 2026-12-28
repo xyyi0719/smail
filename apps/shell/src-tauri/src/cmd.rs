@@ -241,6 +241,19 @@ pub async fn list_folders(
         .map_err(|e| user_error(&e))
 }
 
+/// 列出某账户跨全部文件夹的星标邮件（含本地尚未推上服务器的星标意图）。
+#[tauri::command]
+pub async fn list_starred_messages(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<Vec<Message>, String> {
+    state
+        .messages
+        .list_starred_messages(&account_id)
+        .await
+        .map_err(|e| user_error(&e))
+}
+
 /// 列出某文件夹里的邮件。
 ///
 /// 返回前会把该文件夹**未完结**的标记意图叠到服务器快照上：
