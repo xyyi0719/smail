@@ -1,0 +1,85 @@
+/* ===========================================================================
+   离线彩色品牌 Logo 容器与布局样式（#61）
+   - 严禁硬编码 hex / rgb（品牌官方色仅存在于内联 SVG 矢量路径中）
+   - 兼容 Android WebView 83（禁止 color-mix()、flex gap、inset:、:has()）
+   =========================================================================== */
+
+.brand-logo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  overflow: hidden;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.brand-logo-circle {
+  border-radius: 50%;
+}
+
+.brand-logo-rounded {
+  border-radius: 26%;
+}
+
+.brand-logo-badge {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  color: var(--text-primary);
+}
+
+.brand-logo-mono {
+  color: var(--text-primary);
+}
+
+.brand-logo-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.brand-logo-svg-padded {
+  width: 78%;
+  height: 78%;
+}
+
+/* 发件人头像命中离线品牌时的容器样式（浅深色模式均通过 token 保证清晰对比） */
+.row-avatar.row-avatar-brand {
+  background: var(--surface-elevated);
+  border: 1px solid var(--line);
+  color: var(--text-primary);
+  padding: 0;
+}
+
+.row-avatar.row-avatar-brand-full {
+  border-color: var(--line);
+  padding: 0;
+}
+
+/* 桌面侧栏底部账户切换图标 */
+.sidebar-account-brand {
+  flex: none;
+  margin-right: 8px;
+}
+
+.sidebar-collapsed .sidebar-account-brand {
+  margin-right: 0;
+}
+
+/* 移动端邮箱切换弹层图标 */
+.mob-sheet-account-brand {
+  flex: none;
+  margin-right: 10px;
+}
+
+/* 添加账户弹窗画廊与标题徽章 */
+.provider-brand-icon {
+  border-radius: 12px;
+}
+
+.add-head-brand-badge {
+  flex: none;
+  margin-right: 9px;
+  border-radius: 8px;
+}

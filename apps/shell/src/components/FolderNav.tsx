@@ -24,6 +24,7 @@ import {
 import type { Account, Folder, SyncState } from "../types";
 import { PROVIDER_SHORT_LABELS } from "../types";
 import { avatarHue } from "../avatar";
+import { AccountBrandIcon } from "./BrandLogo";
 import {
   buildFolderLayout,
   clearFolderOrder,
@@ -635,10 +636,17 @@ export default function FolderNav({
               title={err ? `${account.email}：${err}` : account.email}
               onClick={() => onSelectAccount(account)}
             >
-              <span
-                className="sidebar-account-dot"
-                aria-hidden="true"
-                style={{ background: `var(--avatar-${avatarHue(account.email)}-ink)` }}
+              <AccountBrandIcon
+                account={account}
+                size={18}
+                className="sidebar-account-brand"
+                fallback={
+                  <span
+                    className="sidebar-account-dot"
+                    aria-hidden="true"
+                    style={{ background: `var(--avatar-${avatarHue(account.email)}-ink)` }}
+                  />
+                }
               />
               <span className="sidebar-account-label">
                 {formatAccountCompact(account)}

@@ -24,6 +24,7 @@ import {
   setAccountFollowDefaultInterval,
   SYNC_INTERVAL_OPTIONS,
 } from "../syncInterval";
+import { ProviderBrandIcon } from "./BrandLogo";
 
 /** 服务商画廊的顺序：国内常用的在前，各自使用柔和色相区分。 */
 const PROVIDERS: Array<{ id: ProviderKind; glyph: string; hue: number }> = [
@@ -216,16 +217,23 @@ export default function AddAccountModal({
           <header className="add-head">
             <div className="add-head-title-wrap">
               {step === "form" && activeProviderMeta && (
-                <span
-                  className="add-head-badge"
-                  aria-hidden="true"
-                  style={{
-                    background: `var(--avatar-${activeProviderMeta.hue}-bg)`,
-                    color: `var(--avatar-${activeProviderMeta.hue}-ink)`,
-                  }}
-                >
-                  {activeProviderMeta.glyph}
-                </span>
+                <ProviderBrandIcon
+                  provider={activeProviderMeta.id}
+                  size={26}
+                  className="add-head-brand-badge"
+                  fallback={
+                    <span
+                      className="add-head-badge"
+                      aria-hidden="true"
+                      style={{
+                        background: `var(--avatar-${activeProviderMeta.hue}-bg)`,
+                        color: `var(--avatar-${activeProviderMeta.hue}-ink)`,
+                      }}
+                    >
+                      {activeProviderMeta.glyph}
+                    </span>
+                  }
+                />
               )}
               <Dialog.Title className="add-title">
                 {step === "pick" ? "添加账户" : `添加 ${providerLabel}`}
@@ -255,16 +263,23 @@ export default function AddAccountModal({
                         aria-label={PROVIDER_LABELS[provider.id]}
                         onClick={() => pick(provider.id)}
                       >
-                        <span
-                          className="provider-icon"
-                          aria-hidden="true"
-                          style={{
-                            background: `var(--avatar-${provider.hue}-bg)`,
-                            color: `var(--avatar-${provider.hue}-ink)`,
-                          }}
-                        >
-                          {provider.glyph}
-                        </span>
+                        <ProviderBrandIcon
+                          provider={provider.id}
+                          size={40}
+                          className="provider-brand-icon"
+                          fallback={
+                            <span
+                              className="provider-icon"
+                              aria-hidden="true"
+                              style={{
+                                background: `var(--avatar-${provider.hue}-bg)`,
+                                color: `var(--avatar-${provider.hue}-ink)`,
+                              }}
+                            >
+                              {provider.glyph}
+                            </span>
+                          }
+                        />
                         <span className="provider-name">{PROVIDER_LABELS[provider.id]}</span>
                         <span className="provider-sub" aria-hidden="true">
                           {preset ? preset.imapHost : "手动配置"}
