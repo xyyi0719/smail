@@ -27,6 +27,7 @@ import { avatarHue } from "../avatar";
 import {
   buildFolderLayout,
   clearFolderOrder,
+  defaultFolderRank,
   loadFolderOrder,
   moveNavItem,
   saveFolderOrder,
@@ -34,6 +35,23 @@ import {
   type NavFolderBucket,
   type NavFolderItem,
 } from "../folderOrder";
+
+export type BadgeTone = "inbox" | "starred" | "alert" | "neutral";
+
+/** 根据文件夹语义返回气泡色调。 */
+export function badgeToneForItem(item: NavFolderItem): BadgeTone {
+  if (item.kind === "starred") return "starred";
+  const rank = defaultFolderRank(item.folder);
+  if (rank === 0) return "inbox";
+  if (rank === 1) return "starred";
+  if (rank === 3) return "alert";
+  return "neutral";
+}
+
+/** 格式化侧栏数量气泡显示文案，超过 99 收敛为 `99+`。 */
+export function formatBadgeCount(count: number): string {
+  return count > 99 ? "99+" : String(count);
+}
 
 interface PointerDragState {
   sourceId: string;
@@ -257,12 +275,14 @@ export default function FolderNav({
 
   const renderFolderItem = (item: NavFolderItem, bucket: NavFolderBucket) => {
     const Icon = iconForLabel(item.label);
+    const tone = badgeToneForItem(item);
     const active = unifiedInboxActive
       ? false
       : item.kind === "starred"
         ? starredActive
         : !starredActive && item.folder.id === selectedId;
     const count = counts?.[item.id];
+    const hasCount = count !== undefined && count > 0;
     const cls = [
       "folder-link",
       active ? "folder-link-active" : "",
@@ -280,8 +300,14 @@ export default function FolderNav({
         data-folder-drop="item"
         data-folder-id={item.id}
         data-folder-bucket={bucket}
+        data-badge-tone={tone}
+        data-has-count={hasCount ? "true" : undefined}
         aria-current={active ? "page" : undefined}
-        title={`${item.label}（按住拖动可调整顺序）`}
+        title={
+          hasCount
+            ? `${item.label}（${count}，按住拖动可调整顺序）`
+            : `${item.label}（按住拖动可调整顺序）`
+        }
         onPointerDown={(event) => handleItemPointerDown(event, item.id)}
         onClick={() => {
           if (suppressClickRef.current) return;
@@ -294,8 +320,22 @@ export default function FolderNav({
       >
         <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
         <span className="folder-link-label">{item.label}</span>
-        {count !== undefined && count > 0 && (
-          <span className="folder-link-count">{count}</span>
+        {hasCount && (
+          <>
+            <span
+              className={`folder-link-count folder-link-count-${tone}`}
+              data-badge-tone={tone}
+              aria-label={`${count} 封`}
+            >
+              {formatBadgeCount(count)}
+            </span>
+            {collapsed && (
+              <span
+                className={`folder-link-dot folder-link-dot-${tone}`}
+                aria-hidden="true"
+              />
+            )}
+          </>
         )}
       </button>
     );
@@ -443,12 +483,34 @@ export default function FolderNav({
                 type="button"
                 className="folder-link"
                 data-testid="todo-center-btn"
-                title="查看从邮件转入的待办事项"
+                data-badge-tone="neutral"
+                data-has-count={todoCount > 0 ? "true" : undefined}
+                title={
+                  todoCount > 0
+                    ? `查看从邮件转入的待办事项（${todoCount}）`
+                    : "查看从邮件转入的待办事项"
+                }
                 onClick={onOpenTodos}
               >
                 <CheckSquare size={16} strokeWidth={1.9} aria-hidden="true" />
                 <span className="folder-link-label">待办事项</span>
-                {todoCount > 0 && <span className="folder-link-count">{todoCount}</span>}
+                {todoCount > 0 && (
+                  <>
+                    <span
+                      className="folder-link-count folder-link-count-neutral"
+                      data-badge-tone="neutral"
+                      aria-label={`${todoCount} 项`}
+                    >
+                      {formatBadgeCount(todoCount)}
+                    </span>
+                    {collapsed && (
+                      <span
+                        className="folder-link-dot folder-link-dot-neutral"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </>
+                )}
               </button>
             )}
           </div>
@@ -568,7 +630,7 @@ function formatAccountCompact(account: Account): string {
 }
 
 /** 按文件夹显示名挑选语义图标；自建文件夹统一用 `FolderIcon`。 */
-function iconForLabel(label: string) {
+export function iconForLabel(label: string) {
   const name = label.toLowerCase();
   if (name.includes("收件") || name === "inbox") return Inbox;
   if (name.includes("星")) return Star;

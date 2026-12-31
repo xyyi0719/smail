@@ -40,6 +40,22 @@
   --badge-bg: #f4ebe6;
   --badge-ink: #8f472c;
 
+  /* ---- 侧栏与移动端数量气泡语义 Token ---- */
+  --badge-inbox-bg: rgb(37 99 235 / 12%);
+  --badge-inbox-ink: #1d4ed8;
+  --badge-inbox-active-bg: #2563eb;
+  --badge-inbox-active-ink: #ffffff;
+  --badge-star-bg: rgb(217 119 6 / 14%);
+  --badge-star-ink: #92400e;
+  --badge-alert-bg: rgb(220 38 38 / 11%);
+  --badge-alert-ink: #991b1b;
+  --badge-neutral-bg: rgb(15 23 42 / 7%);
+  --badge-neutral-ink: #4b505d;
+  --badge-dot-inbox: var(--brand);
+  --badge-dot-star: var(--star);
+  --badge-dot-alert: var(--danger);
+  --badge-dot-neutral: var(--text-tertiary);
+
   /* ---- 分隔线与轻底 ---- */
   --line: rgb(15 23 42 / 7%);
   --line-strong: rgb(15 23 42 / 12%);
@@ -148,6 +164,17 @@
   --badge-bg: #362824;
   --badge-ink: #e8a88f;
 
+  --badge-inbox-bg: rgb(79 141 249 / 20%);
+  --badge-inbox-ink: #93c5fd;
+  --badge-inbox-active-bg: #2563eb;
+  --badge-inbox-active-ink: #ffffff;
+  --badge-star-bg: rgb(245 184 61 / 18%);
+  --badge-star-ink: #fcd34d;
+  --badge-alert-bg: rgb(248 113 113 / 18%);
+  --badge-alert-ink: #fca5a5;
+  --badge-neutral-bg: rgb(255 255 255 / 10%);
+  --badge-neutral-ink: #b0b7c7;
+
   --line: rgb(255 255 255 / 7%);
   --line-strong: rgb(255 255 255 / 13%);
   --wash: rgb(255 255 255 / 5%);
@@ -198,6 +225,17 @@
     --highlight-bg: rgb(250 204 21 / 28%);
     --badge-bg: #362824;
     --badge-ink: #e8a88f;
+
+    --badge-inbox-bg: rgb(79 141 249 / 20%);
+    --badge-inbox-ink: #93c5fd;
+    --badge-inbox-active-bg: #2563eb;
+    --badge-inbox-active-ink: #ffffff;
+    --badge-star-bg: rgb(245 184 61 / 18%);
+    --badge-star-ink: #fcd34d;
+    --badge-alert-bg: rgb(248 113 113 / 18%);
+    --badge-alert-ink: #fca5a5;
+    --badge-neutral-bg: rgb(255 255 255 / 10%);
+    --badge-neutral-ink: #b0b7c7;
 
     --line: rgb(255 255 255 / 7%);
     --line-strong: rgb(255 255 255 / 13%);

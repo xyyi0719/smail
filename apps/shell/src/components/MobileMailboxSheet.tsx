@@ -1,6 +1,7 @@
 import { Check } from "lucide-react";
 import { buildFolderLayout } from "../folderOrder";
 import type { Account, Folder } from "../types";
+import { badgeToneForItem, formatBadgeCount, iconForLabel } from "./FolderNav";
 
 interface Props {
   accounts: Account[];
@@ -68,7 +69,9 @@ export default function MobileMailboxSheet({
                 onClick={() => onSelectAccount(account)}
               >
                 <span className="mob-sheet-item-text">{account.email}</span>
-                {account.id === accountId && <Check size={16} aria-hidden="true" />}
+                {account.id === accountId && (
+                  <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+                )}
               </button>
             ))}
           </section>
@@ -77,6 +80,8 @@ export default function MobileMailboxSheet({
         <section className="mob-sheet-section">
           <p className="mob-sheet-label">文件夹</p>
           {items.map((item) => {
+            const Icon = iconForLabel(item.label);
+            const tone = badgeToneForItem(item);
             const active = unifiedInboxActive
               ? false
               : item.kind === "starred"
@@ -87,6 +92,7 @@ export default function MobileMailboxSheet({
               <button
                 key={item.id}
                 type="button"
+                data-badge-tone={tone}
                 className={active ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"}
                 aria-current={active ? "page" : undefined}
                 onClick={() => {
@@ -97,12 +103,27 @@ export default function MobileMailboxSheet({
                   }
                 }}
               >
-                <span className="mob-sheet-item-text">{item.label}</span>
+                <span className="mob-sheet-item-main">
+                  <Icon
+                    size={16}
+                    strokeWidth={1.9}
+                    className="mob-sheet-item-icon"
+                    aria-hidden="true"
+                  />
+                  <span className="mob-sheet-item-text">{item.label}</span>
+                </span>
                 <span className="mob-sheet-item-meta">
                   {count !== undefined && count > 0 && (
-                    <span className="mob-sheet-item-count">{count}</span>
+                    <span
+                      className={`mob-sheet-item-count folder-link-count folder-link-count-${tone}`}
+                      data-badge-tone={tone}
+                    >
+                      {formatBadgeCount(count)}
+                    </span>
                   )}
-                  {active && <Check size={16} aria-hidden="true" />}
+                  {active && (
+                    <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+                  )}
                 </span>
               </button>
             );
