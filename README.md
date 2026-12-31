@@ -2,7 +2,7 @@
 
 **多端、多账号、隐私优先的本地邮箱客户端。** 核心全部以 Rust 实现，界面基于 Tauri 2 + React 19，数据与全文索引默认仅保存在本机。
 
-> 版本：`v0.4.1` · 维护者：xyyi0719
+> 版本：`v0.4.3+` · 维护者：xyyi0719 · 📖 **[中文使用手册（快速开始与各邮箱授权码教程）](https://xyyi0719.github.io/smail/)**（源文件：[docs/guide/index.html](docs/guide/index.html)）
 
 ---
 

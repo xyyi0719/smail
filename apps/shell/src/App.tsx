@@ -41,6 +41,7 @@ import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
 import AttachmentCenterModal from "./components/AttachmentCenterModal";
 import TodoModal from "./components/TodoModal";
 import SubscriptionsModal from "./components/SubscriptionsModal";
+import OnboardingGuide from "./components/OnboardingGuide";
 import AiSidebar from "./components/AiSidebar";
 import HomeBriefingModal from "./components/HomeBriefingModal";
 import { getSearchShortcutKeycap } from "./shortcutsPlatform";
@@ -164,6 +165,7 @@ function App() {
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [todosOpen, setTodosOpen] = useState(false);
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [aiSidebarOpen, setAiSidebarOpen] = useState(false);
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
@@ -2692,6 +2694,7 @@ function App() {
           setSettingsOpen(nextOpen);
           if (!nextOpen) setSettingsDetailAccountId(null);
         }}
+        onOpenOnboarding={() => setOnboardingOpen(true)}
         initialTab={settingsTab}
         initialDetailAccountId={settingsDetailAccountId}
         accounts={accounts ?? []}
@@ -2770,6 +2773,18 @@ function App() {
         open={subscriptionsOpen}
         onOpenChange={setSubscriptionsOpen}
         messages={messages}
+      />
+
+      <OnboardingGuide
+        open={onboardingOpen}
+        onOpenChange={setOnboardingOpen}
+        hasAccounts={(accounts?.length ?? 0) > 0}
+        onOpenAddAccount={() => {
+          setOnboardingOpen(false);
+          setAddAccountOpen(true);
+        }}
+        onTriggerSync={() => void handleSync()}
+        onOpenCompose={openCompose}
       />
 
       <HomeBriefingModal

@@ -28,6 +28,7 @@ import GeneralPanel from "./GeneralPanel";
 import NotificationsPanel from "./NotificationsPanel";
 import ProxyPanel from "./ProxyPanel";
 import StoragePanel from "./StoragePanel";
+import { MANUAL_URL } from "./OnboardingGuide";
 import UpdatePanel from "./UpdatePanel";
 import VaultSyncPanel, {
   loadVaultSyncStatus,
@@ -200,6 +201,7 @@ interface Props {
   onNotice: (notice: Notice) => void;
   onChanged: () => void;
   onAddAccount: () => void;
+  onOpenOnboarding?: () => void;
   /** 模态打开期间把全局通知/错误直接挂载在设置内容区顶部，避免被遮罩挡住或被 aria-hidden 隐藏。 */
   feedback?: ReactNode;
 }
@@ -226,6 +228,7 @@ export default function SettingsModal({
   onNotice,
   onChanged,
   onAddAccount,
+  onOpenOnboarding,
   feedback,
 }: Props) {
   const platform = detectPlatform();
@@ -554,6 +557,37 @@ export default function SettingsModal({
                     </section>
 
                     <div className="about-footer-links">
+                      <button
+                        type="button"
+                        className="about-text-link"
+                        data-testid="about-manual-link"
+                        onClick={() =>
+                          void openUrl(MANUAL_URL).catch(() => undefined)
+                        }
+                      >
+                        使用手册
+                      </button>
+                      <span className="about-link-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      {onOpenOnboarding && (
+                        <>
+                          <button
+                            type="button"
+                            className="about-text-link"
+                            data-testid="about-onboarding-link"
+                            onClick={() => {
+                              onOpenChange(false);
+                              onOpenOnboarding();
+                            }}
+                          >
+                            重看新手引导
+                          </button>
+                          <span className="about-link-sep" aria-hidden="true">
+                            ·
+                          </span>
+                        </>
+                      )}
                       <button
                         type="button"
                         className="about-text-link"
