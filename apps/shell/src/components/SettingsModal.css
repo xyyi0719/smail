@@ -114,6 +114,7 @@
 .settings-nav-list {
   display: flex;
   flex-direction: column;
+  overflow-anchor: none;
 }
 .settings-nav-list > * + * {
   margin-top: 2px;
@@ -326,6 +327,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-anchor: none;
   padding: 16px 26px 24px;
 }
 .settings-content-inner {

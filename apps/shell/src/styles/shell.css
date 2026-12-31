@@ -1766,6 +1766,11 @@
   padding: 6px 10px;
 }
 .message-body-html th {
+  font-weight: inherit;
+  text-align: inherit;
+}
+.message-body-html table[border="1"] th,
+.message-body-html thead th {
   font-weight: 600;
   text-align: left;
 }

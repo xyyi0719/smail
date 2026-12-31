@@ -29,7 +29,6 @@ import NotificationsPanel from "./NotificationsPanel";
 import ProxyPanel from "./ProxyPanel";
 import StoragePanel from "./StoragePanel";
 import { MANUAL_URL } from "./OnboardingGuide";
-import { isAiMasterEnabled, subscribeAiMaster } from "../aiMaster";
 import UpdatePanel from "./UpdatePanel";
 import VaultSyncPanel, {
   loadVaultSyncStatus,
@@ -233,27 +232,10 @@ export default function SettingsModal({
   feedback,
 }: Props) {
   const platform = detectPlatform();
-  const [aiMasterEnabled, setAiMasterEnabled] = useState<boolean>(() =>
-    isAiMasterEnabled(),
-  );
-  const [tab, setTab] = useState<SettingsTab>(() =>
-    initialTab === "ai" && !isAiMasterEnabled() ? "general" : initialTab,
-  );
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [navFilter, setNavFilter] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copiedDir, setCopiedDir] = useState(false);
-
-  useEffect(
-    () =>
-      subscribeAiMaster(() => {
-        const next = isAiMasterEnabled();
-        setAiMasterEnabled(next);
-        if (!next) {
-          setTab((curr) => (curr === "ai" ? "general" : curr));
-        }
-      }),
-    [],
-  );
   const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.3");
   const [aboutDrawer, setAboutDrawer] = useState<"privacy" | "diagnostics" | null>(null);
   const [vaultStatus, setVaultStatus] = useState<VaultSyncStatus | null>(() =>
@@ -293,12 +275,8 @@ export default function SettingsModal({
     };
   }, [open, tab]);
 
-  const availableTabs = aiMasterEnabled
-    ? TABS
-    : TABS.filter((item) => item.id !== "ai");
-
   const visibleTabs = navFilter.trim()
-    ? availableTabs.filter((item) => {
+    ? TABS.filter((item) => {
         const q = navFilter.trim().toLowerCase();
         return (
           item.label.toLowerCase().includes(q) ||
@@ -306,9 +284,9 @@ export default function SettingsModal({
           item.keywords.toLowerCase().includes(q)
         );
       })
-    : availableTabs;
+    : TABS;
 
-  const currentTab = availableTabs.find((item) => item.id === tab) ?? availableTabs[0]!;
+  const currentTab = TABS.find((item) => item.id === tab) ?? TABS[0]!;
 
   const copyDataDir = async () => {
     if (!info?.dataDir || !navigator.clipboard) return;
@@ -497,9 +475,7 @@ export default function SettingsModal({
                   <NotificationsPanel accounts={accounts} />
                 )}
 
-                {tab === "ai" && aiMasterEnabled && (
-                  <AiSettingsPanel accounts={accounts} />
-                )}
+                {tab === "ai" && <AiSettingsPanel accounts={accounts} />}
 
                 {tab === "contacts" && <ContactsPanel />}
 

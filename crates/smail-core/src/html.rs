@@ -364,8 +364,8 @@ fn allowed_tag(name: &str, display_mode: bool) -> Option<&'static str> {
 struct Sanitizer {
     /// 输出缓冲。
     out: String,
-    /// 当前打开的（白名单）元素栈，用于正确处理嵌套与错乱闭合。
-    stack: Vec<&'static str>,
+    /// 当前打开的（白名单）元素栈（含各自 `class` 列表），用于处理嵌套闭合与后代选择器内联。
+    stack: Vec<(&'static str, Vec<String>)>,
     /// 是否处于邮件阅读区富展示模式（保留安全样式、跳过隐藏块、统计/按需放行远程图片）。
     display_mode: bool,
     /// 展示模式下是否放行 `http(s)` 远程图片。
@@ -406,7 +406,7 @@ impl Sanitizer {
         }
 
         // 收尾：把还没闭合的元素补上结束标签，保证输出良构。
-        while let Some(tag) = self.stack.pop() {
+        while let Some((tag, _)) = self.stack.pop() {
             self.out.push_str("</");
             self.out.push_str(tag);
             self.out.push('>');
@@ -557,7 +557,21 @@ impl Sanitizer {
             self.out.push_str(tag);
             self.out.push('>');
         } else {
-            self.stack.push(tag);
+            let classes = if self.display_mode {
+                attrs
+                    .iter()
+                    .find(|(n, _)| n == "class")
+                    .map(|(_, raw)| {
+                        decode_entities(raw)
+                            .split_ascii_whitespace()
+                            .map(|s| s.to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            self.stack.push((tag, classes));
         }
     }
 
@@ -634,9 +648,11 @@ impl Sanitizer {
                 if let Some((_, raw_v)) = attrs.iter().find(|(n, _)| n == dim)
                     && let Some(clean_v) = sanitize_html_length(&decode_entities(raw_v))
                 {
-                    // #40：宽像素 `width` 属性（如 `width="780"`）不直接输出到表格/单元格属性上，
-                    // 改为在合并内联样式中柔和降级为 `max-width` + `width:100%`，防止撑破窄阅读区。
-                    if dim == "width" && parse_fixed_px_value(&clean_v).is_some_and(|px| px > 320.0)
+                    // #40：宽像素 `width` 属性（表格 >320px、单元格 >180px）不直接输出到 HTML 属性上，
+                    // 改为在合并内联样式中柔和降级为 `max-width`，防止多栏促销卡片撑破窄阅读区。
+                    let width_limit = if tag == "table" { 320.0 } else { 180.0 };
+                    if dim == "width"
+                        && parse_fixed_px_value(&clean_v).is_some_and(|px| px > width_limit)
                     {
                         continue;
                     }
@@ -710,7 +726,9 @@ impl Sanitizer {
                 }
             }
         }
-        if let Some(clean_style) = build_merged_display_style(tag, attrs, &self.style_rules) {
+        if let Some(clean_style) =
+            build_merged_display_style(tag, attrs, &self.style_rules, &self.stack)
+        {
             self.out.push_str(" style=\"");
             push_escaped_attr_value(&mut self.out, &clean_style);
             self.out.push('"');
@@ -719,19 +737,19 @@ impl Sanitizer {
 
     /// 结束标签：匹配栈里的元素，必要时先隐式闭合中间的元素。
     fn close_tag(&mut self, name: &str) {
-        let Some(index) = self.stack.iter().rposition(|t| *t == name) else {
+        let Some(index) = self.stack.iter().rposition(|(t, _)| *t == name) else {
             // 没有对应的开始标签 → 丢弃（stray end tag）。
             return;
         };
 
         while self.stack.len() > index + 1 {
-            let tag = self.stack.pop().expect("栈非空");
+            let (tag, _) = self.stack.pop().expect("栈非空");
             self.out.push_str("</");
             self.out.push_str(tag);
             self.out.push('>');
         }
 
-        let tag = self.stack.pop().expect("栈非空");
+        let (tag, _) = self.stack.pop().expect("栈非空");
         self.out.push_str("</");
         self.out.push_str(tag);
         self.out.push('>');
@@ -740,7 +758,7 @@ impl Sanitizer {
     /// 开始标签触发的隐式闭合。
     fn implicit_close(&mut self, tag: &str) {
         loop {
-            let Some(top) = self.stack.last().copied() else {
+            let Some(&(top, _)) = self.stack.last() else {
                 return;
             };
 
@@ -749,7 +767,7 @@ impl Sanitizer {
             let closes_p = top == "p" && closes_paragraph(tag);
 
             if implied || closes_p {
-                let tag = self.stack.pop().expect("栈非空");
+                let (tag, _) = self.stack.pop().expect("栈非空");
                 self.out.push_str("</");
                 self.out.push_str(tag);
                 self.out.push('>');
@@ -1347,7 +1365,9 @@ fn is_hidden_element(attrs: &[(String, String)]) -> bool {
     let mut height_zero = false;
     let mut overflow_hidden = false;
     let mut font_size_zero = false;
+    let mut line_height_zero = false;
     let mut opacity_zero = false;
+    let mut color_transparent = false;
 
     for decl in decoded.split(';') {
         let Some((prop, val)) = decl.split_once(':') else {
@@ -1367,13 +1387,26 @@ fn is_hidden_element(attrs: &[(String, String)]) -> bool {
             "height" if is_zero_css_length(&val) => height_zero = true,
             "overflow" if val == "hidden" => overflow_hidden = true,
             "font-size" if is_zero_css_length(&val) => font_size_zero = true,
+            "line-height" if is_zero_css_length(&val) => line_height_zero = true,
             "opacity" if val == "0" || val == "0.0" => opacity_zero = true,
+            "color"
+                if val == "transparent"
+                    || (val.starts_with("rgba(")
+                        && val
+                            .trim_end_matches(')')
+                            .rsplit(',')
+                            .next()
+                            .is_some_and(|a| matches!(a.trim(), "0" | "0.0"))) =>
+            {
+                color_transparent = true;
+            }
             _ => {}
         }
     }
 
     ((max_height_zero || height_zero) && overflow_hidden)
         || (opacity_zero && (max_height_zero || height_zero || overflow_hidden || font_size_zero))
+        || (color_transparent && (font_size_zero || line_height_zero))
 }
 
 fn is_zero_css_length(val: &str) -> bool {
@@ -1391,6 +1424,8 @@ struct ExtractedStyleRules {
     tag_class_styles: HashMap<(String, String), Vec<(String, String)>>,
     /// 安全正文标签样式：`p` / `a` / `td` … → 安全声明列表。
     tag_styles: HashMap<String, Vec<(String, String)>>,
+    /// 单层后代类+标签样式（如 `.l-white a`、`.btn-18 a`）→ 安全声明列表。
+    descendant_class_tag_styles: HashMap<(String, String), Vec<(String, String)>>,
 }
 
 /// 允许从 `<style>` 自动内联到元素的安全正文标签（排除 `body`/`html`/`*` 避免无关扩散）。
@@ -1618,6 +1653,16 @@ fn parse_style_block(
                     }
                 }
             } else if !safe_decls.is_empty()
+                && let Some((cls, tag)) = extract_descendant_class_tag_selector(raw_sel)
+            {
+                merge_style_decls(
+                    rules
+                        .descendant_class_tag_styles
+                        .entry((cls, tag))
+                        .or_default(),
+                    &safe_decls,
+                );
+            } else if !safe_decls.is_empty()
                 && let Some(tag) = extract_simple_tag_selector(raw_sel)
             {
                 merge_style_decls(rules.tag_styles.entry(tag).or_default(), &safe_decls);
@@ -1662,15 +1707,25 @@ fn build_merged_display_style(
     tag: &str,
     attrs: &[(String, String)],
     rules: &ExtractedStyleRules,
+    ancestor_stack: &[(&'static str, Vec<String>)],
 ) -> Option<String> {
     let mut merged: Vec<(String, String)> = Vec::new();
 
-    // 表格/单元格的宽固定像素 `width="780"` 属性转化为流式上限，兼顾宽屏居中与窄屏不溢出（#40）。
+    // 镜像传统 HTML `bgcolor` 属性到 `background-color`（最低优先级，确保深色卡片底色不被宿主样式覆盖）。
+    if matches!(tag, "table" | "tr" | "td" | "th")
+        && let Some((_, raw_bg)) = attrs.iter().find(|(n, _)| n == "bgcolor")
+        && let Some(clean_bg) = sanitize_color_value(&decode_entities(raw_bg))
+    {
+        merged.push(("background-color".to_string(), clean_bg));
+    }
+
+    // 表格/单元格的宽固定像素 `width` 属性转化为流式上限，兼顾宽屏居中与窄屏不溢出（#40）。
+    let attr_width_limit = if tag == "table" { 320.0 } else { 180.0 };
     if matches!(tag, "table" | "td" | "th")
         && let Some((_, raw_w)) = attrs.iter().find(|(n, _)| n == "width")
         && let Some(clean_w) = sanitize_html_length(&decode_entities(raw_w))
         && let Some(px) = parse_fixed_px_value(&clean_w)
-        && px > 320.0
+        && px > attr_width_limit
     {
         let px_css = if clean_w.to_ascii_lowercase().ends_with("px") {
             clean_w
@@ -1685,6 +1740,20 @@ fn build_merged_display_style(
 
     if let Some(tag_decls) = rules.tag_styles.get(tag) {
         merge_style_decls(&mut merged, tag_decls);
+    }
+
+    // 应用祖先元素命中的 `.class tag` 后代规则（如 `.l-white a`、`.btn-18 a`），避免全局 `a { color:#000001 }` 破坏深色按钮文字。
+    if !rules.descendant_class_tag_styles.is_empty() {
+        for (_, ancestor_classes) in ancestor_stack {
+            for cls in ancestor_classes {
+                if let Some(desc_decls) = rules
+                    .descendant_class_tag_styles
+                    .get(&(cls.clone(), tag.to_string()))
+                {
+                    merge_style_decls(&mut merged, desc_decls);
+                }
+            }
+        }
     }
 
     if let Some((_, raw_class)) = attrs.iter().find(|(n, _)| n == "class") {
@@ -1707,17 +1776,49 @@ fn build_merged_display_style(
         merge_style_decls(&mut merged, &inline_decls);
     }
 
-    // #40：防止邮件内联/样式表里的宽固定像素 `width` / `min-width`（如 `780px`）把窄阅读区撑出右边界。
+    // #40：防止邮件内联/样式表里的宽固定像素 `width` / `min-width`、超大水平留白与 `table-layout:fixed` 把窄阅读区撑出右边界。
     if matches!(
         tag,
         "table" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th" | "div" | "center"
     ) {
+        let style_width_limit = if matches!(tag, "td" | "th") {
+            180.0
+        } else {
+            320.0
+        };
+        let has_overflow_hidden = merged
+            .iter()
+            .any(|(p, v)| p == "overflow" && v.trim().eq_ignore_ascii_case("hidden"));
         let mut softened: Vec<(String, String)> = Vec::with_capacity(merged.len() + 1);
         for (prop, val) in merged {
             if prop == "min-width" && parse_fixed_px_value(&val).is_some_and(|px| px > 240.0) {
                 continue;
             }
-            if prop == "width" && parse_fixed_px_value(&val).is_some_and(|px| px > 320.0) {
+            if prop == "table-layout" && val.trim().eq_ignore_ascii_case("fixed") {
+                continue;
+            }
+            if prop == "white-space"
+                && matches!(tag, "td" | "th")
+                && has_overflow_hidden
+                && val.trim().eq_ignore_ascii_case("nowrap")
+            {
+                continue;
+            }
+            if matches!(prop.as_str(), "padding-left" | "padding-right")
+                && parse_fixed_px_value(&val).is_some_and(|px| px > 40.0)
+            {
+                merge_style_decls(&mut softened, &[(prop, "28px".to_string())]);
+                continue;
+            }
+            if prop == "padding"
+                && let Some(clamped) = clamp_excessive_shorthand_padding(&val)
+            {
+                merge_style_decls(&mut softened, &[(prop, clamped)]);
+                continue;
+            }
+            if prop == "width"
+                && parse_fixed_px_value(&val).is_some_and(|px| px > style_width_limit)
+            {
                 let clean_val = val
                     .trim()
                     .trim_end_matches("!important")
@@ -1746,6 +1847,57 @@ fn build_merged_display_style(
                 .join(";"),
         )
     }
+}
+
+/// 将过大的桌面端固定 `padding` 简写（如 Steam 的 `padding: 80px`）收敛为适配三栏阅读区的舒适留白。
+fn clamp_excessive_shorthand_padding(raw: &str) -> Option<String> {
+    let clean = raw
+        .trim()
+        .trim_end_matches("!important")
+        .trim_end_matches("!IMPORTANT")
+        .trim();
+    let parts: Vec<&str> = clean.split_ascii_whitespace().collect();
+    match parts.as_slice() {
+        [all] => {
+            let px = parse_fixed_px_value(all)?;
+            if px > 48.0 {
+                Some(format!("{}px 28px", (px.min(40.0)) as u32))
+            } else {
+                None
+            }
+        }
+        [vert, horiz] => {
+            let h_px = parse_fixed_px_value(horiz)?;
+            if h_px > 40.0 {
+                Some(format!("{vert} 28px"))
+            } else {
+                None
+            }
+        }
+        [top, right, bottom, left] => {
+            let r_over = parse_fixed_px_value(right).is_some_and(|p| p > 40.0);
+            let l_over = parse_fixed_px_value(left).is_some_and(|p| p > 40.0);
+            if r_over || l_over {
+                let r = if r_over { "28px" } else { *right };
+                let l = if l_over { "28px" } else { *left };
+                Some(format!("{top} {r} {bottom} {l}"))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// 匹配简单的单层后代选择器（如 `.l-white a`、`.btn-18 a`），返回 `(祖先类名, 后代小写标签名)`。
+fn extract_descendant_class_tag_selector(raw_sel: &str) -> Option<(String, String)> {
+    let parts: Vec<&str> = raw_sel.split_ascii_whitespace().collect();
+    if parts.len() != 2 {
+        return None;
+    }
+    let (_, class_name) = extract_simple_class_selector(parts[0])?;
+    let tag = extract_simple_tag_selector(parts[1])?;
+    Some((class_name, tag))
 }
 
 /// 仅接受安全正文标签名选择器（如 `p`、`a`、`td`）。
@@ -3057,5 +3209,59 @@ mod tests {
     #[test]
     fn text_of_a_plain_sentence_is_the_sentence() {
         assert_eq!(html_to_text("就一句话"), "就一句话");
+    }
+
+    #[test]
+    fn display_steam_style_descendant_rules_preheader_bgcolor_and_soft_layout() {
+        let input = r##"<html><head><style>
+a { color:#000001; text-decoration:none }
+.l-white a { color:#d8f2ff; }
+.btn-18 a { display:block; padding:13px 10px; }
+</style></head><body>
+<table width="780" bgcolor="#7290c1">
+  <tr><td style="font-size:0pt;line-height:0pt;color:transparent;">隐藏预读摘要</td></tr>
+  <tr><td style="padding-left:85px;padding-right:85px;" bgcolor="#212429">
+    <table style="table-layout:fixed;">
+      <tr><th width="300"><td width="300" style="overflow:hidden;white-space:nowrap;">Euro Truck Simulator 2</td></th></tr>
+    </table>
+    <div class="btn-18 l-white"><a href="https://store.steampowered.com/">查看冬季特卖</a></div>
+  </td></tr>
+</table></body></html>"##;
+        let out = sanitize_html_for_display(input, false);
+        assert!(
+            !out.html.contains("隐藏预读摘要"),
+            "transparent+0pt 预读摘要应隐藏: {}",
+            out.html
+        );
+        assert!(
+            out.html.contains("color:#d8f2ff"),
+            "后代选择器 .l-white a 应覆盖全局黑色链接: {}",
+            out.html
+        );
+        assert!(
+            out.html.contains("padding:13px 10px"),
+            "后代选择器 .btn-18 a 的按钮内边距应保留: {}",
+            out.html
+        );
+        assert!(
+            out.html.contains("background-color:#212429"),
+            "bgcolor 应同步镜像为 background-color: {}",
+            out.html
+        );
+        assert!(
+            !out.html.contains("padding-left:85px") && out.html.contains("padding-left:28px"),
+            "过宽水平 padding 应收敛以免挤坏多栏卡片: {}",
+            out.html
+        );
+        assert!(
+            !out.html.contains("table-layout:fixed") && !out.html.contains("white-space:nowrap"),
+            "table-layout:fixed 与裁切 nowrap 应柔化: {}",
+            out.html
+        );
+        assert!(
+            !out.html.contains("width=\"300\""),
+            "300px 单元格硬宽属性应转为 max-width: {}",
+            out.html
+        );
     }
 }
