@@ -142,6 +142,10 @@
   flex-direction: column;
   align-items: center;
 }
+.sidebar-collapsed .sidebar-tools-group {
+  width: 100%;
+  align-items: center;
+}
 .sidebar-collapsed .folder-group-body {
   padding-left: 0;
   align-items: center;
@@ -2729,9 +2733,15 @@
 
 /* ---- 侧栏扩展工具区 + 统一收件箱账号徽标 + 会话封数胶囊 ---- */
 .sidebar-tools-group {
+  flex: none;
+  display: flex;
+  flex-direction: column;
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
+}
+.sidebar-tools-group > * + * {
+  margin-top: 2px;
 }
 .list-action-btn-active {
   background: var(--brand-soft);

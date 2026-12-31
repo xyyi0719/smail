@@ -667,7 +667,7 @@ export default function FolderNav({
                 type="button"
                 className="folder-link"
                 data-testid="attachment-center-btn"
-                title="跨邮箱搜索全部附件"
+                title={collapsed ? "全部附件" : undefined}
                 onClick={onOpenAttachments}
               >
                 <Paperclip size={16} strokeWidth={1.9} aria-hidden="true" />
@@ -682,9 +682,11 @@ export default function FolderNav({
                 data-badge-tone="neutral"
                 data-has-count={todoCount > 0 ? "true" : undefined}
                 title={
-                  todoCount > 0
-                    ? `查看从邮件转入的待办事项（${todoCount}）`
-                    : "查看从邮件转入的待办事项"
+                  collapsed
+                    ? todoCount > 0
+                      ? `待办事项（${todoCount}）`
+                      : "待办事项"
+                    : undefined
                 }
                 onClick={onOpenTodos}
               >
