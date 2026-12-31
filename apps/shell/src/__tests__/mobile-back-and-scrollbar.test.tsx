@@ -115,4 +115,80 @@ describe("桌面滚动条稳定与 Android 返回键栈验收", () => {
     // 3. 退回列表后再次按返回才返回 false
     expect(handleBack()).toBe(false);
   });
+
+  it("移动端设置页支持正文左右滑动切换页面，并支持展开 3 列全部分类网格且返回键优先收起网格", async () => {
+    const origWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+    try {
+      const acc = makeAccount({ id: "acc-1", email: "mobile@example.com" });
+      const inbox = makeFolder({ id: "f-inbox", name: "收件箱", rawName: "INBOX" });
+      invokeMock.mockImplementation(async (cmd: string) => {
+        if (cmd === "list_accounts") return [acc];
+        if (cmd === "list_folders") return [inbox];
+        if (cmd === "list_messages") return [];
+        if (cmd === "list_starred_messages") return [];
+        if (cmd === "list_drafts") return [];
+        if (cmd === "get_proxy_settings") return { mode: "off" };
+        return null;
+      });
+
+      render(<App />);
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "账户与设置" })).toBeInTheDocument();
+      });
+
+      // 打开设置（默认落在第 1 项「账户」）
+      fireEvent.click(screen.getByRole("button", { name: "账户与设置" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-mob-pager")).toHaveTextContent("1/9");
+      });
+
+      const body = document.querySelector(".settings-body") as HTMLElement;
+      expect(body).toBeTruthy();
+
+      // 向左滑动（dx = -110）应切到第 2 项「通用」
+      fireEvent.touchStart(body, {
+        touches: [{ clientX: 280, clientY: 200 }],
+        changedTouches: [{ clientX: 280, clientY: 200 }],
+      });
+      fireEvent.touchMove(body, {
+        touches: [{ clientX: 170, clientY: 205 }],
+        changedTouches: [{ clientX: 170, clientY: 205 }],
+      });
+      fireEvent.touchEnd(body, { changedTouches: [{ clientX: 170, clientY: 205 }] });
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-mob-pager")).toHaveTextContent("2/9");
+      });
+
+      // 向右滑动（dx = +110）应滑回第 1 项「账户」
+      fireEvent.touchStart(body, {
+        touches: [{ clientX: 120, clientY: 200 }],
+        changedTouches: [{ clientX: 120, clientY: 200 }],
+      });
+      fireEvent.touchMove(body, {
+        touches: [{ clientX: 230, clientY: 205 }],
+        changedTouches: [{ clientX: 230, clientY: 205 }],
+      });
+      fireEvent.touchEnd(body, { changedTouches: [{ clientX: 230, clientY: 205 }] });
+      await waitFor(() => {
+        expect(screen.getByTestId("settings-mob-pager")).toHaveTextContent("1/9");
+      });
+
+      // 展开 3 列全部分类网格，按 Android 返回键应先收起网格而不是直接关闭设置
+      fireEvent.click(screen.getByTestId("settings-mob-grid-toggle"));
+      expect(screen.getByTestId("settings-mob-grid")).toBeInTheDocument();
+
+      let handled = false;
+      act(() => {
+        handled =
+          (window as Window & { __smailHandleBack?: () => boolean }).__smailHandleBack?.() ??
+          false;
+      });
+      expect(handled).toBe(true);
+      expect(screen.queryByTestId("settings-mob-grid")).toBeNull();
+      expect(screen.getByTestId("settings-mob-pager")).toBeInTheDocument();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true });
+    }
+  });
 });

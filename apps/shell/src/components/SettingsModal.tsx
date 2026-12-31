@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -12,6 +12,7 @@ import {
   Globe,
   HardDrive,
   Info,
+  LayoutGrid,
   Mail,
   Search,
   ShieldCheck,
@@ -261,11 +262,21 @@ export default function SettingsModal({
     loadVaultSyncStatus(),
   );
   const [proxyActive, setProxyActive] = useState(false);
+  const [mobileGridOpen, setMobileGridOpen] = useState(false);
+  const [swipeDragX, setSwipeDragX] = useState(0);
+  const [slideDir, setSlideDir] = useState<"left" | "right" | null>(null);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
   const activeTabBtnRef = useRef<HTMLButtonElement | null>(null);
   const escapeBackRef = useRef<(() => boolean) | null>(null);
+  const touchSwipeRef = useRef<{
+    x: number;
+    y: number;
+    t: number;
+    axis: "x" | "y" | null;
+    ignore: boolean;
+  } | null>(null);
 
-  // 移动端横向选项卡条自动把当前激活项滚入视野（例如从欢迎页直达「备份与迁移」时，等 Portal 挂载完再滚动）
+  // 移动端横向选项卡条自动把当前激活项滚入视野（例如从欢迎页直达「备份与迁移」或左右滑屏切页时）
   useEffect(() => {
     if (!open) return;
     let raf2 = 0;
@@ -273,7 +284,7 @@ export default function SettingsModal({
       raf2 = window.requestAnimationFrame(() => {
         const btn = activeTabBtnRef.current;
         if (btn && typeof btn.scrollIntoView === "function") {
-          btn.scrollIntoView({ inline: "center", block: "nearest" });
+          btn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
         }
       });
     });
@@ -284,24 +295,37 @@ export default function SettingsModal({
   }, [open, tab]);
 
   useEffect(() => {
+    if (!slideDir) return;
+    const timer = window.setTimeout(() => setSlideDir(null), 210);
+    return () => window.clearTimeout(timer);
+  }, [slideDir]);
+
+  useEffect(() => {
     if (!onRegisterBackHandler) return;
     if (!open) {
       onRegisterBackHandler(null);
       return;
     }
     onRegisterBackHandler(() => {
+      if (mobileGridOpen) {
+        setMobileGridOpen(false);
+        return true;
+      }
       if (tab === "accounts" && escapeBackRef.current?.()) {
         return true;
       }
       return false;
     });
     return () => onRegisterBackHandler(null);
-  }, [open, tab, onRegisterBackHandler]);
+  }, [open, tab, mobileGridOpen, onRegisterBackHandler]);
 
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
     setNavFilter("");
+    setMobileGridOpen(false);
+    setSwipeDragX(0);
+    setSlideDir(null);
     setCopiedDir(false);
     setVaultStatus(loadVaultSyncStatus());
     let disposed = false;
@@ -340,6 +364,86 @@ export default function SettingsModal({
     : TABS;
 
   const currentTab = TABS.find((item) => item.id === tab) ?? TABS[0]!;
+  const currentTabIdx = Math.max(
+    0,
+    visibleTabs.findIndex((item) => item.id === tab),
+  );
+
+  const switchTab = (nextId: SettingsTab, direction?: "left" | "right") => {
+    setMobileGridOpen(false);
+    if (nextId === tab) return;
+    if (direction) setSlideDir(direction);
+    setTab(nextId);
+    if (bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0;
+    }
+  };
+
+  const handleBodyTouchStart = (event: TouchEvent<HTMLDivElement>) => {
+    if (typeof window !== "undefined" && window.innerWidth > 760) return;
+    if (mobileGridOpen || visibleTabs.length <= 1 || event.touches.length !== 1) return;
+    const target = event.target as HTMLElement | null;
+    const activeEl = document.activeElement;
+    const touchingFocusedEditable =
+      Boolean(target && activeEl && target.closest("input, textarea") === activeEl);
+    const ignore = Boolean(
+      touchingFocusedEditable ||
+        target?.closest('input[type="range"], table, [data-no-swipe]') ||
+        bodyScrollRef.current?.querySelector(".acct-back-btn"),
+    );
+    const touch = event.touches[0]!;
+    touchSwipeRef.current = {
+      x: touch.clientX,
+      y: touch.clientY,
+      t: Date.now(),
+      axis: null,
+      ignore,
+    };
+  };
+
+  const handleBodyTouchMove = (event: TouchEvent<HTMLDivElement>) => {
+    const state = touchSwipeRef.current;
+    if (!state || state.ignore || event.touches.length !== 1) return;
+    const touch = event.touches[0]!;
+    const dx = touch.clientX - state.x;
+    const dy = touch.clientY - state.y;
+
+    if (state.axis === null) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      state.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? "x" : "y";
+    }
+    if (state.axis !== "x") return;
+
+    const atStart = currentTabIdx <= 0 && dx > 0;
+    const atEnd = currentTabIdx >= visibleTabs.length - 1 && dx < 0;
+    const factor = atStart || atEnd ? 0.24 : 0.65;
+    const clamped = Math.max(-68, Math.min(68, dx * factor));
+    setSwipeDragX(clamped);
+  };
+
+  const handleBodyTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
+    const state = touchSwipeRef.current;
+    touchSwipeRef.current = null;
+    setSwipeDragX(0);
+    if (!state || state.ignore || state.axis !== "x") return;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - state.x;
+    const dt = Date.now() - state.t;
+    const triggered = Math.abs(dx) >= 52 || (Math.abs(dx) >= 28 && dt < 220);
+    if (!triggered) return;
+
+    if (dx < 0 && currentTabIdx < visibleTabs.length - 1) {
+      switchTab(visibleTabs[currentTabIdx + 1]!.id, "left");
+    } else if (dx > 0 && currentTabIdx > 0) {
+      switchTab(visibleTabs[currentTabIdx - 1]!.id, "right");
+    }
+  };
+
+  const handleBodyTouchCancel = () => {
+    touchSwipeRef.current = null;
+    setSwipeDragX(0);
+  };
 
   const copyDataDir = async () => {
     if (!info?.dataDir || !navigator.clipboard) return;
@@ -460,67 +564,124 @@ export default function SettingsModal({
               )}
             </div>
 
-            <div className="settings-nav-list" onKeyDown={handleNavKeyDown}>
-              {visibleTabs.length === 0 ? (
-                <div className="settings-nav-empty" data-testid="settings-search-empty">
-                  <p>未找到匹配的设置项</p>
-                  <button
-                    type="button"
-                    className="vault-secondary-btn"
-                    onClick={() => setNavFilter("")}
-                  >
-                    清除搜索
-                  </button>
-                </div>
-              ) : (
-                visibleTabs.map((item) => {
+            <div className="settings-nav-row">
+              <div className="settings-nav-list" onKeyDown={handleNavKeyDown}>
+                {visibleTabs.length === 0 ? (
+                  <div className="settings-nav-empty" data-testid="settings-search-empty">
+                    <p>未找到匹配的设置项</p>
+                    <button
+                      type="button"
+                      className="vault-secondary-btn"
+                      onClick={() => setNavFilter("")}
+                    >
+                      清除搜索
+                    </button>
+                  </div>
+                ) : (
+                  visibleTabs.map((item) => {
+                    const Icon = item.icon;
+                    const active = item.id === tab;
+                    return (
+                      <button
+                        key={item.id}
+                        ref={active ? activeTabBtnRef : null}
+                        type="button"
+                        aria-label={item.label}
+                        className={
+                          active
+                            ? "settings-nav-item settings-nav-item-active"
+                            : "settings-nav-item"
+                        }
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => switchTab(item.id)}
+                      >
+                        <Icon
+                          size={16}
+                          active={active}
+                          activeWeight="duotone"
+                          aria-hidden="true"
+                        />
+                        <span className="settings-nav-label">{item.label}</span>
+                        {item.id === "accounts" && accounts.length > 0 && (
+                          <span className="settings-nav-badge tabular" aria-hidden="true">
+                            {accounts.length}
+                          </span>
+                        )}
+                        {item.id === "network" && proxyActive && (
+                          <span
+                            className="settings-nav-dot"
+                            title="已开启网络代理"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {item.id === "backup" && vaultStatus && (
+                          <span
+                            className="settings-nav-dot"
+                            title="已配置云端备份"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              {visibleTabs.length > 0 && (
+                <button
+                  type="button"
+                  className={
+                    mobileGridOpen
+                      ? "settings-mob-grid-btn settings-mob-grid-btn-open"
+                      : "settings-mob-grid-btn"
+                  }
+                  data-testid="settings-mob-grid-toggle"
+                  aria-label={mobileGridOpen ? "收起全部设置分类" : "展开全部设置分类"}
+                  aria-expanded={mobileGridOpen}
+                  onClick={() => setMobileGridOpen((prev) => !prev)}
+                >
+                  <LayoutGrid size={17} active={mobileGridOpen} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {mobileGridOpen && visibleTabs.length > 0 && (
+              <div
+                className="settings-mob-grid"
+                data-testid="settings-mob-grid"
+                role="region"
+                aria-label="全部设置分类"
+              >
+                {visibleTabs.map((item) => {
                   const Icon = item.icon;
                   const active = item.id === tab;
                   return (
                     <button
                       key={item.id}
-                      ref={active ? activeTabBtnRef : null}
                       type="button"
-                      aria-label={item.label}
                       className={
                         active
-                          ? "settings-nav-item settings-nav-item-active"
-                          : "settings-nav-item"
+                          ? "settings-mob-grid-card settings-mob-grid-card-active"
+                          : "settings-mob-grid-card"
                       }
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => setTab(item.id)}
+                      onClick={() => switchTab(item.id)}
                     >
-                      <Icon
-                        size={16}
-                        active={active}
-                        activeWeight="duotone"
-                        aria-hidden="true"
-                      />
-                      <span className="settings-nav-label">{item.label}</span>
+                      <span className="settings-mob-grid-icon" aria-hidden="true">
+                        <Icon size={18} active={active} activeWeight="duotone" />
+                      </span>
+                      <span className="settings-mob-grid-label">{item.label}</span>
                       {item.id === "accounts" && accounts.length > 0 && (
-                        <span className="settings-nav-badge tabular" aria-hidden="true">
-                          {accounts.length}
-                        </span>
+                        <span className="settings-mob-grid-meta tabular">{accounts.length}</span>
                       )}
-                      {item.id === "network" && proxyActive && (
-                        <span
-                          className="settings-nav-dot"
-                          title="已开启网络代理"
-                          aria-hidden="true"
-                        />
-                      )}
-                      {item.id === "backup" && vaultStatus && (
-                        <span
-                          className="settings-nav-dot"
-                          title="已配置云端备份"
-                          aria-hidden="true"
-                        />
+                      {((item.id === "network" && proxyActive) ||
+                        (item.id === "backup" && Boolean(vaultStatus))) && (
+                        <span className="settings-mob-grid-dot" aria-hidden="true" />
                       )}
                     </button>
                   );
-                })
-              )}
-            </div>
+                })}
+              </div>
+            )}
 
             <div className="settings-nav-foot">
               <ShieldCheck size={13} strokeWidth={2} aria-hidden="true" />
@@ -534,6 +695,15 @@ export default function SettingsModal({
                 设置
               </span>
               <Dialog.Title className="settings-title">{currentTab.label}</Dialog.Title>
+              {visibleTabs.length > 1 && (
+                <span
+                  className="settings-mob-pager tabular"
+                  data-testid="settings-mob-pager"
+                  aria-hidden="true"
+                >
+                  {currentTabIdx + 1}/{visibleTabs.length}
+                </span>
+              )}
             </div>
             {platform !== "macos" && (
               <Dialog.Close
@@ -549,8 +719,28 @@ export default function SettingsModal({
           <div className="settings-main">
             {feedback && <div className="settings-feedback">{feedback}</div>}
 
-            <div className="settings-body" ref={bodyScrollRef}>
-              <div className="settings-content-inner">
+            <div
+              className="settings-body"
+              ref={bodyScrollRef}
+              onTouchStart={handleBodyTouchStart}
+              onTouchMove={handleBodyTouchMove}
+              onTouchEnd={handleBodyTouchEnd}
+              onTouchCancel={handleBodyTouchCancel}
+            >
+              <div
+                className={
+                  slideDir === "left"
+                    ? "settings-content-inner settings-slide-from-right"
+                    : slideDir === "right"
+                      ? "settings-content-inner settings-slide-from-left"
+                      : "settings-content-inner"
+                }
+                style={
+                  swipeDragX !== 0
+                    ? { transform: `translateX(${swipeDragX}px)`, transition: "none" }
+                    : undefined
+                }
+              >
                 {tab === "accounts" && (
                   <AccountList
                     accounts={accounts}
