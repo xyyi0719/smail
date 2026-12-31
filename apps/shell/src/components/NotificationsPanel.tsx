@@ -81,7 +81,7 @@ export default function NotificationsPanel({
                 badge: "all_unread" as BadgeCountMode,
               };
               return (
-                <div key={acc.id} className="settings-action-row">
+                <div key={acc.id} className="settings-action-row settings-action-row-stack">
                   <div className="settings-row-copy">
                     <div className="settings-row-title">{acc.email}</div>
                     <div className="settings-row-desc">单独控制该账号的弹窗提醒与角标计数</div>
@@ -127,7 +127,7 @@ export default function NotificationsPanel({
       <div className="settings-block">
         <h4 className="settings-group-label">VIP 重要发件人</h4>
         <section className="settings-group">
-          <div className="settings-action-row">
+          <div className="settings-action-row settings-action-row-stack">
             <div className="settings-row-copy">
               <div className="settings-row-title">VIP 列表（独立于通讯录分组）</div>
               <div className="settings-row-desc">
@@ -216,7 +216,7 @@ export default function NotificationsPanel({
                 type="number"
                 min={0}
                 max={23}
-                className="settings-input"
+                className="settings-input settings-input-compact"
                 aria-label="勿扰开始小时"
                 value={cfg.dndStartHour}
                 onChange={(e) =>
@@ -228,7 +228,7 @@ export default function NotificationsPanel({
                 type="number"
                 min={0}
                 max={23}
-                className="settings-input"
+                className="settings-input settings-input-compact"
                 aria-label="勿扰结束小时"
                 value={cfg.dndEndHour}
                 onChange={(e) =>
@@ -285,7 +285,7 @@ export default function NotificationsPanel({
       <div className="settings-block">
         <h4 className="settings-group-label">样信提醒预览</h4>
         <section className="settings-group">
-          <div className="settings-action-row">
+          <div className="settings-action-row settings-action-row-stack">
             <div className="settings-row-copy">
               <div className="settings-row-title">
                 <Bell size={14} aria-hidden="true" /> 模拟验证为什么会响 / 不会响
@@ -316,7 +316,7 @@ export default function NotificationsPanel({
                   type="number"
                   min={0}
                   max={23}
-                  className="settings-input"
+                  className="settings-input settings-input-compact"
                   aria-label="样信小时"
                   value={simHour}
                   onChange={(e) => setSimHour(Number(e.target.value) % 24)}

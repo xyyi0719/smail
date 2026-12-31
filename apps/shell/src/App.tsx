@@ -61,6 +61,7 @@ import {
 } from "./shortcutsPlatform";
 import { buildReplySeed } from "./quote";
 import { getResolvedLocale, loadAppearance, subscribeAppearance } from "./appearance";
+import { isAiMasterEnabled, subscribeAiMaster } from "./aiMaster";
 import { getFlagTexts } from "./i18n";
 import { loadAttachmentLimits } from "./attachmentLimits";
 import {
@@ -166,8 +167,22 @@ function App() {
   const [todosOpen, setTodosOpen] = useState(false);
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [aiMasterEnabled, setAiMasterEnabled] = useState(() => isAiMasterEnabled());
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [aiSidebarOpen, setAiSidebarOpen] = useState(false);
+
+  useEffect(
+    () =>
+      subscribeAiMaster(() => {
+        const next = isAiMasterEnabled();
+        setAiMasterEnabled(next);
+        if (!next) {
+          setBriefingOpen(false);
+          setAiSidebarOpen(false);
+        }
+      }),
+    [],
+  );
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
   const [threadMode, setThreadMode] = useState<boolean>(() => {
     try {
@@ -3091,9 +3106,11 @@ function App() {
                 onOpenAttachments={() => setAttachmentsOpen(true)}
                 onOpenTodos={() => setTodosOpen(true)}
                 todoCount={pendingTodoCount}
-                onOpenBriefing={() => setBriefingOpen(true)}
-                onToggleAiSidebar={() => setAiSidebarOpen((v) => !v)}
-                aiSidebarOpen={aiSidebarOpen}
+                onOpenBriefing={aiMasterEnabled ? () => setBriefingOpen(true) : undefined}
+                onToggleAiSidebar={
+                  aiMasterEnabled ? () => setAiSidebarOpen((v) => !v) : undefined
+                }
+                aiSidebarOpen={aiMasterEnabled && aiSidebarOpen}
                 onCompose={openCompose}
                 composeDisabled={!accountId}
                 onSync={() => void handleSync()}

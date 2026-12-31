@@ -83,6 +83,7 @@ describe("VaultSyncPanel 云端备份状态", () => {
       "user@example.com · smail/smail-vault.bin",
     );
     expect(screen.getByTestId("vault-quick-upload")).toHaveTextContent("上传现有设置");
+    expect(screen.queryByTestId("vault-config-form")).toBeNull();
 
     // 确认 localStorage 绝不存应用密码或主密码
     const raw = window.localStorage.getItem("smail.vault.status") ?? "";
@@ -119,22 +120,23 @@ describe("VaultSyncPanel 云端备份状态", () => {
 
     render(<VaultSyncPanel />);
     expect(screen.getByTestId("vault-status-pill")).toHaveTextContent("已备份到云端");
-    expect(screen.getByLabelText("坚果云账号（邮箱）")).toHaveValue("user@example.com");
-    expect(screen.getByLabelText("应用密码")).toHaveValue("");
-    expect(screen.getByLabelText("主密码（端到端加密密钥）")).toHaveValue("");
 
-    // 直接点击「上传现有设置」免密上传
+    // 直接点击「上传现有设置」免密上传（已连接状态下自动隐藏底部 WebDAV 配置表单）
     const quickBtn = await screen.findByTestId("vault-quick-upload");
+    expect(screen.queryByTestId("vault-config-form")).toBeNull();
     await user.click(quickBtn);
     await waitFor(() => {
       expect(screen.getByTestId("vault-status-meta")).toHaveTextContent("已上传 3 个账户（3.0 KB）");
     });
     expect(invokeMock).toHaveBeenCalledWith("vault_quick_upload");
 
-    // 点击清除记录后回到未备份并清除后端凭据
-    await user.click(screen.getByRole("button", { name: "清除记录" }));
+    // 点击「退出登录」后回到未备份、清除后端凭据并重新显示 WebDAV 配置表单
+    await user.click(screen.getByRole("button", { name: "退出登录" }));
     expect(screen.getByTestId("vault-status-pill")).toHaveTextContent("未备份");
     expect(screen.queryByTestId("vault-quick-upload")).toBeNull();
+    expect(screen.getByTestId("vault-config-form")).toBeInTheDocument();
+    expect(screen.getByLabelText("应用密码")).toHaveValue("");
+    expect(screen.getByLabelText("主密码（端到端加密密钥）")).toHaveValue("");
     expect(window.localStorage.getItem("smail.vault.status")).toBeNull();
     expect(invokeMock).toHaveBeenCalledWith("vault_clear_connection");
   });
