@@ -120,7 +120,7 @@ export default function AttachmentCenterModal({
           aria-describedby={undefined}
           data-testid="attachment-center-modal"
         >
-          <div className="settings-main" style={{ width: "100%" }}>
+          <div className="settings-main">
             <header className="settings-head">
               <div className="settings-head-copy">
                 <Dialog.Title className="settings-title">全部附件</Dialog.Title>
