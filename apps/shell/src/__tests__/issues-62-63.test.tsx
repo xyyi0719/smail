@@ -117,11 +117,25 @@ describe("Issue #62：点击收件箱增量刷新与移除收信大按钮", () =
     const acc1 = makeAccount({ id: "acc-1", email: "alice@163.com" });
     const acc2 = makeAccount({ id: "acc-2", email: "bob@qq.com" });
     const inbox1 = makeFolder({ id: "f-inbox-1", name: "INBOX", rawName: "INBOX" });
-    const msg1 = makeMessage({ id: "m-1", accountId: "acc-1", folderId: "f-inbox-1", uid: 1 });
+    const inbox2 = makeFolder({ id: "f-inbox-2", name: "INBOX", rawName: "INBOX" });
+    const msg1 = makeMessage({
+      id: "m-1",
+      accountId: "acc-1",
+      folderId: "f-inbox-1",
+      uid: 1,
+      subject: "账号一邮件",
+    });
+    const msg2 = makeMessage({
+      id: "m-2",
+      accountId: "acc-2",
+      folderId: "f-inbox-2",
+      uid: 2,
+      subject: "账号二邮件",
+    });
     const backend = createBackend({
       accounts: [acc1, acc2],
-      folders: [inbox1],
-      messages: [msg1],
+      folders: [inbox1, inbox2],
+      messages: [msg1, msg2],
     });
 
     const syncedAccounts: string[] = [];
@@ -154,6 +168,9 @@ describe("Issue #62：点击收件箱增量刷新与移除收信大按钮", () =
     await waitFor(() => {
       expect(within(unifiedBtn).queryByLabelText("同步中")).toBeNull();
     });
+    // 防止切到「所有收件箱」同时触发同步时被旧闭包刷回单账号列表
+    expect(screen.getByText("账号一邮件")).toBeTruthy();
+    expect(screen.getByText("账号二邮件")).toBeTruthy();
   });
 
   it("右键普通文件夹弹出「刷新此文件夹」菜单，点击可触发同步", async () => {

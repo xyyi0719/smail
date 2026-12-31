@@ -67,23 +67,24 @@ impl ManualSyncStore {
     }
 
     /// 设置某账户的手动收信标记并落盘（仅在配置了路径时写文件）。
+    ///
+    /// 持锁完成落盘后再替换内存集合，避免并发写入乱序、临时文件冲突，
+    /// 以及磁盘写入失败时造成内存与落盘状态不一致。
     pub fn set_manual(&self, account_id: &str, manual: bool) -> AppResult<()> {
-        let snapshot = {
-            let mut guard = self
-                .ids
-                .lock()
-                .map_err(|_| AppError::Other("手动收信配置锁已损坏".to_string()))?;
-            if manual {
-                guard.insert(account_id.to_string());
-            } else {
-                guard.remove(account_id);
-            }
-            guard.clone()
-        };
-
-        if let Some(path) = &self.path {
-            write_manual_ids(path, &snapshot)?;
+        let mut guard = self
+            .ids
+            .lock()
+            .map_err(|_| AppError::Other("手动收信配置锁已损坏".to_string()))?;
+        let mut next = guard.clone();
+        if manual {
+            next.insert(account_id.to_string());
+        } else {
+            next.remove(account_id);
         }
+        if let Some(path) = &self.path {
+            write_manual_ids(path, &next)?;
+        }
+        *guard = next;
         Ok(())
     }
 }

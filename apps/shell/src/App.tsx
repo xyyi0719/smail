@@ -1026,18 +1026,26 @@ function App() {
 
   const handleSynced = useCallback(
     async (result: SyncResult) => {
-      if (accountId) {
+      const {
+        accountId: currentAccountId,
+        folderId: currentFolderId,
+        starredView: isStarredView,
+        unifiedInboxView: isUnifiedView,
+      } = activeScopeRef.current;
+      if (currentAccountId) {
         const epoch = accountEpochRef.current;
-        const nextFolders = await invoke<Folder[]>("list_folders", { accountId });
+        const nextFolders = await invoke<Folder[]>("list_folders", {
+          accountId: currentAccountId,
+        });
         if (
           accountEpochRef.current === epoch &&
-          activeScopeRef.current.accountId === accountId
+          activeScopeRef.current.accountId === currentAccountId
         ) {
           setFolders(nextFolders);
-          setFoldersByAccount((prev) => ({ ...prev, [accountId]: nextFolders }));
+          setFoldersByAccount((prev) => ({ ...prev, [currentAccountId]: nextFolders }));
         }
         const inbox = nextFolders.find((f) => defaultFolderRank(f) === 0);
-        if (unifiedInboxView) {
+        if (isUnifiedView) {
           const seq = ++unifiedCountSeqRef.current;
           const items = await invoke<Message[]>("list_unified_inbox");
           if (
@@ -1049,20 +1057,22 @@ function App() {
           if (activeScopeRef.current.unifiedInboxView) {
             setMessages(items);
           }
-          void refreshStarredCount(accountId);
+          void refreshStarredCount(currentAccountId);
           if (inbox) {
-            void refreshFolderCount(accountId, inbox.id);
+            void refreshFolderCount(currentAccountId, inbox.id);
           }
         } else {
           if ((accountsRef.current?.length ?? 0) >= 2) {
             void refreshUnifiedInboxCount();
           }
-          if (starredView) {
+          if (isStarredView) {
             const countSeq = starredCountSeqRef.current;
-            const items = await invoke<Message[]>("list_starred_messages", { accountId });
+            const items = await invoke<Message[]>("list_starred_messages", {
+              accountId: currentAccountId,
+            });
             if (
               accountEpochRef.current === epoch &&
-              activeScopeRef.current.accountId === accountId &&
+              activeScopeRef.current.accountId === currentAccountId &&
               activeScopeRef.current.starredView
             ) {
               setMessages(items);
@@ -1071,32 +1081,35 @@ function App() {
               }
             }
             if (inbox) {
-              void refreshFolderCount(accountId, inbox.id);
+              void refreshFolderCount(currentAccountId, inbox.id);
             }
-            if (folderId && folderId !== inbox?.id) {
-              void refreshFolderCount(accountId, folderId);
+            if (currentFolderId && currentFolderId !== inbox?.id) {
+              void refreshFolderCount(currentAccountId, currentFolderId);
             }
-          } else if (folderId) {
-            const seq = nextFolderCountSeq(accountId, folderId);
-            const items = await invoke<Message[]>("list_messages", { accountId, folderId });
+          } else if (currentFolderId) {
+            const seq = nextFolderCountSeq(currentAccountId, currentFolderId);
+            const items = await invoke<Message[]>("list_messages", {
+              accountId: currentAccountId,
+              folderId: currentFolderId,
+            });
             if (
               accountEpochRef.current === epoch &&
-              activeScopeRef.current.accountId === accountId &&
-              activeScopeRef.current.folderId === folderId &&
+              activeScopeRef.current.accountId === currentAccountId &&
+              activeScopeRef.current.folderId === currentFolderId &&
               !activeScopeRef.current.starredView &&
               !activeScopeRef.current.unifiedInboxView
             ) {
               setMessages(items);
-              recordFolderCount(accountId, folderId, items.length, seq);
+              recordFolderCount(currentAccountId, currentFolderId, items.length, seq);
             }
-            void refreshStarredCount(accountId);
-            if (inbox && inbox.id !== folderId) {
-              void refreshFolderCount(accountId, inbox.id);
+            void refreshStarredCount(currentAccountId);
+            if (inbox && inbox.id !== currentFolderId) {
+              void refreshFolderCount(currentAccountId, inbox.id);
             }
           } else {
-            void refreshStarredCount(accountId);
+            void refreshStarredCount(currentAccountId);
             if (inbox) {
-              void refreshFolderCount(accountId, inbox.id);
+              void refreshFolderCount(currentAccountId, inbox.id);
             }
           }
         }
@@ -1107,10 +1120,6 @@ function App() {
       });
     },
     [
-      accountId,
-      folderId,
-      starredView,
-      unifiedInboxView,
       showNotice,
       refreshStarredCount,
       refreshUnifiedInboxCount,
@@ -2218,6 +2227,12 @@ function App() {
                 setMailboxSheetOpen(false);
               }}
               onSelectFolder={(folder) => {
+                activeScopeRef.current = {
+                  accountId,
+                  folderId: folder.id,
+                  starredView: false,
+                  unifiedInboxView: false,
+                };
                 setUnifiedInboxView(false);
                 setStarredView(false);
                 setFolderId(folder.id);
@@ -2234,6 +2249,12 @@ function App() {
                 setMailboxSheetOpen(false);
               }}
               onSelectUnifiedInbox={() => {
+                activeScopeRef.current = {
+                  accountId,
+                  folderId,
+                  starredView: false,
+                  unifiedInboxView: true,
+                };
                 setStarredView(false);
                 setUnifiedInboxView(true);
                 setFilter("all");
@@ -2270,6 +2291,12 @@ function App() {
                 unifiedInboxSyncing={syncing}
                 counts={folderCounts}
                 onSelect={(folder) => {
+                  activeScopeRef.current = {
+                    accountId,
+                    folderId: folder.id,
+                    starredView: false,
+                    unifiedInboxView: false,
+                  };
                   setUnifiedInboxView(false);
                   setStarredView(false);
                   setFolderId(folder.id);
@@ -2284,6 +2311,12 @@ function App() {
                   setFilter("all");
                 }}
                 onSelectUnifiedInbox={() => {
+                  activeScopeRef.current = {
+                    accountId,
+                    folderId,
+                    starredView: false,
+                    unifiedInboxView: true,
+                  };
                   setStarredView(false);
                   setUnifiedInboxView(true);
                   setFilter("all");

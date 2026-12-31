@@ -392,7 +392,12 @@ fn to_vault_account(account: &Account, credential: String) -> VaultAccount {
         smtp_auth: smtp_auth_to_str(account.server.smtp_auth).to_string(),
         username: account.username.clone(),
         sync_mode: sync_mode_to_str(account.sync_mode).to_string(),
-        poll_interval_secs: account.poll_interval_secs,
+        // manual_sync.json 暂未并入备份载荷；手动模式投影的 0 导出时兜底为 300 秒，避免恢复触发 SQLite > 0 约束失败。
+        poll_interval_secs: if account.poll_interval_secs > 0 {
+            account.poll_interval_secs
+        } else {
+            300
+        },
         signature_html: account.signature_html.clone(),
         credential,
     }
@@ -415,7 +420,11 @@ fn vault_to_new_account_request(
         smtp_auth: smtp_auth_from_str(&self_v.smtp_auth),
         username: self_v.username.clone(),
         sync_mode: sync_mode_from_str(&self_v.sync_mode),
-        poll_interval_secs: self_v.poll_interval_secs,
+        poll_interval_secs: if self_v.poll_interval_secs > 0 {
+            self_v.poll_interval_secs
+        } else {
+            300
+        },
     })
 }
 
@@ -557,5 +566,56 @@ mod tests {
 
         assert!(clear_vault_session().await.unwrap());
         assert!(load_vault_session().await.unwrap().is_none());
+    }
+
+    #[test]
+    fn vault_poll_interval_falls_back_from_manual_zero_to_300() {
+        let manual = VaultAccount {
+            email: "manual@example.com".into(),
+            provider: "generic".into(),
+            display_name: None,
+            imap_host: "imap.example.com".into(),
+            imap_port: 993,
+            imap_tls: "implicit".into(),
+            smtp_host: "smtp.example.com".into(),
+            smtp_port: 465,
+            smtp_tls: "implicit".into(),
+            smtp_auth: "login".into(),
+            username: "manual@example.com".into(),
+            sync_mode: "poll".into(),
+            poll_interval_secs: 0,
+            signature_html: None,
+            credential: "secret".into(),
+        };
+        let req = vault_to_new_account_request(&manual).expect("手动模式 0 应回退为合法间隔");
+        assert_eq!(req.poll_interval_secs, 300);
+
+        let account = Account {
+            id: "acc-1".into(),
+            email: "manual@example.com".into(),
+            provider: ProviderKind::Generic,
+            display_name: None,
+            color: None,
+            auth_kind: smail_core::model::AuthKind::Password,
+            server: smail_core::model::ServerConfig {
+                imap_host: "imap.example.com".into(),
+                imap_port: 993,
+                imap_tls: TlsMode::Implicit,
+                smtp_host: "smtp.example.com".into(),
+                smtp_port: 465,
+                smtp_tls: TlsMode::Implicit,
+                smtp_auth: SmtpAuth::Login,
+            },
+            username: "manual@example.com".into(),
+            secret_ref: None,
+            oauth_client_id: None,
+            sync_mode: SyncMode::Poll,
+            poll_interval_secs: 0,
+            signature_html: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let exported = to_vault_account(&account, "secret".into());
+        assert_eq!(exported.poll_interval_secs, 300);
     }
 }
