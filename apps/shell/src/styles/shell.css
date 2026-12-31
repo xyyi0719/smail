@@ -2853,11 +2853,17 @@
 }
 .ai-inline-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   margin-top: 8px;
 }
-.ai-inline-row > * + * {
-  margin-left: 8px;
+.ai-inline-row > * {
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+.ai-inline-row > input:not(.settings-input-compact) {
+  flex: 1 1 190px;
+  min-width: 140px;
 }
 .ai-form-grid {
   display: flex;
@@ -2866,6 +2872,9 @@
 }
 .ai-form-grid > * + * {
   margin-top: 8px;
+}
+.ai-form-grid > input {
+  width: 100%;
 }
 .ai-grant-box {
   margin-top: 10px;

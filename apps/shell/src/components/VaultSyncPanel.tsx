@@ -349,9 +349,10 @@ export default function VaultSyncPanel({ onImported, onStatusChange }: Props = {
             <button
               type="button"
               className="settings-row-action"
+              data-testid="vault-clear-connection-btn"
               onClick={handleClearStatus}
             >
-              清除记录
+              {conn?.connected ? "退出登录" : "清除记录"}
             </button>
           )}
         </div>
@@ -411,7 +412,12 @@ export default function VaultSyncPanel({ onImported, onStatusChange }: Props = {
         )}
       </section>
 
-      <form className="settings-stack" onSubmit={(e) => e.preventDefault()}>
+      {!conn?.connected && (
+      <form
+        className="settings-stack"
+        data-testid="vault-config-form"
+        onSubmit={(e) => e.preventDefault()}
+      >
         {/* 分组一：WebDAV 服务凭据 */}
         <div className="settings-block">
           <h4 className="settings-group-label">WebDAV 服务</h4>
@@ -514,6 +520,7 @@ export default function VaultSyncPanel({ onImported, onStatusChange }: Props = {
           </button>
         </div>
       </form>
+      )}
 
       {message && (
         <p

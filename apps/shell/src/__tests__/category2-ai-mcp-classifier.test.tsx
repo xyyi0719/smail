@@ -86,11 +86,13 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
       mcpClients: [],
       hasApiKey: false,
       mcpRunning: false,
-      mcpEndpoint: null,
+      mcpEndpoint: null as string | null,
     };
 
+    let currentView = { ...baseView };
+
     invokeMock.mockImplementation(async (cmd: string) => {
-      if (cmd === "get_ai_settings") return baseView;
+      if (cmd === "get_ai_settings") return currentView;
       if (cmd === "detect_local_ai_clis") {
         return [
           {
@@ -102,7 +104,14 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
           },
         ];
       }
-      if (cmd === "start_mcp_server") return "http://127.0.0.1:41234/mcp";
+      if (cmd === "start_mcp_server") {
+        currentView = {
+          ...currentView,
+          mcpRunning: true,
+          mcpEndpoint: "http://127.0.0.1:41234/mcp",
+        };
+        return "http://127.0.0.1:41234/mcp";
+      }
       if (cmd === "create_mcp_client") {
         return {
           client: {
@@ -119,11 +128,23 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
           testCommand: "curl ...",
         };
       }
-      if (cmd === "save_ai_settings") return { ...baseView, enabled: true };
+      if (cmd === "save_ai_settings") {
+        currentView = { ...currentView, enabled: true };
+        return currentView;
+      }
       return null;
     });
 
     render(<AiSettingsPanel accounts={[acc]} />);
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-enabled-switch")).toBeInTheDocument();
+    });
+    // 关闭状态下隐藏所有 AI 子配置
+    expect(screen.queryByTestId("mcp-toggle-switch")).toBeNull();
+    expect(screen.queryByTestId("ai-provider-select")).toBeNull();
+
+    // 开启总开关后展示全部 AI 来源与 MCP 子配置
+    fireEvent.click(screen.getByTestId("ai-enabled-switch"));
     await waitFor(() => {
       expect(screen.getByText(/Codex CLI · 可用/)).toBeInTheDocument();
     });
