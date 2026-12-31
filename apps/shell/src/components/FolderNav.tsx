@@ -2,14 +2,17 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import {
   AlertCircle,
   Archive,
+  CheckSquare,
   ChevronDown,
   ChevronRight,
   FileText,
   Folder as FolderIcon,
   Inbox,
   Keyboard,
+  Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  Paperclip,
   PenLine,
   RefreshCw,
   RotateCcw,
@@ -52,9 +55,14 @@ export default function FolderNav({
   folders,
   selectedId,
   starredActive = false,
+  unifiedInboxActive = false,
   counts,
   onSelect,
   onSelectStarred,
+  onSelectUnifiedInbox,
+  onOpenAttachments,
+  onOpenTodos,
+  todoCount = 0,
   onCompose,
   composeDisabled,
   onSync,
@@ -76,9 +84,14 @@ export default function FolderNav({
   folders: Folder[];
   selectedId: string | null;
   starredActive?: boolean;
+  unifiedInboxActive?: boolean;
   counts?: Record<string, number>;
   onSelect: (folder: Folder) => void;
   onSelectStarred?: () => void;
+  onSelectUnifiedInbox?: () => void;
+  onOpenAttachments?: () => void;
+  onOpenTodos?: () => void;
+  todoCount?: number;
   onCompose: () => void;
   composeDisabled: boolean;
   onSync?: () => void;
@@ -127,8 +140,9 @@ export default function FolderNav({
   const activeInOther = useMemo(
     () =>
       !starredActive &&
+      !unifiedInboxActive &&
       layout.other.some((item) => item.kind === "folder" && item.folder.id === selectedId),
-    [layout.other, selectedId, starredActive],
+    [layout.other, selectedId, starredActive, unifiedInboxActive],
   );
 
   useEffect(() => {
@@ -243,8 +257,9 @@ export default function FolderNav({
 
   const renderFolderItem = (item: NavFolderItem, bucket: NavFolderBucket) => {
     const Icon = iconForLabel(item.label);
-    const active =
-      item.kind === "starred"
+    const active = unifiedInboxActive
+      ? false
+      : item.kind === "starred"
         ? starredActive
         : !starredActive && item.folder.id === selectedId;
     const count = counts?.[item.id];
@@ -349,6 +364,22 @@ export default function FolderNav({
         className={draggingId ? "folder-nav folder-nav-dragging" : "folder-nav"}
         aria-label="文件夹"
       >
+        {accounts.length >= 2 && onSelectUnifiedInbox && (
+          <button
+            type="button"
+            className={
+              unifiedInboxActive ? "folder-link folder-link-active" : "folder-link"
+            }
+            data-testid="unified-inbox-btn"
+            aria-current={unifiedInboxActive ? "page" : undefined}
+            title="所有账号的收件箱汇总"
+            onClick={onSelectUnifiedInbox}
+          >
+            <Layers size={16} strokeWidth={1.9} aria-hidden="true" />
+            <span className="folder-link-label">所有收件箱</span>
+          </button>
+        )}
+
         {layout.primary.map((item) => renderFolderItem(item, "primary"))}
 
         {layout.other.length > 0 && (
@@ -392,6 +423,35 @@ export default function FolderNav({
             <RotateCcw size={12} strokeWidth={2} aria-hidden="true" />
             <span>恢复默认顺序</span>
           </button>
+        )}
+        {(onOpenAttachments || onOpenTodos) && (
+          <div className="sidebar-tools-group">
+            {onOpenAttachments && (
+              <button
+                type="button"
+                className="folder-link"
+                data-testid="attachment-center-btn"
+                title="跨邮箱搜索全部附件"
+                onClick={onOpenAttachments}
+              >
+                <Paperclip size={16} strokeWidth={1.9} aria-hidden="true" />
+                <span className="folder-link-label">全部附件</span>
+              </button>
+            )}
+            {onOpenTodos && (
+              <button
+                type="button"
+                className="folder-link"
+                data-testid="todo-center-btn"
+                title="查看从邮件转入的待办事项"
+                onClick={onOpenTodos}
+              >
+                <CheckSquare size={16} strokeWidth={1.9} aria-hidden="true" />
+                <span className="folder-link-label">待办事项</span>
+                {todoCount > 0 && <span className="folder-link-count">{todoCount}</span>}
+              </button>
+            )}
+          </div>
         )}
       </nav>
 

@@ -161,6 +161,10 @@ pub fn run() {
             cmd::clear_avatar_cache,
             cmd::check_for_update,
             cmd::install_update,
+            cmd::list_unified_inbox,
+            cmd::list_all_attachments,
+            cmd::storage_usage,
+            cmd::export_message_eml,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Smail application")

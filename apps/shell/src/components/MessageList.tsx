@@ -37,6 +37,10 @@ interface Props {
   onClearFilter?: () => void;
   /** 当前账户的邮箱（移动端每行右侧小字）。 */
   accountEmail?: string | null;
+  /** 多账号统一视图下按 accountId 查源账号邮箱，用于在每行显示来源标签。 */
+  accountEmailsById?: Record<string, string> | null;
+  /** 会话折叠模式下，按会话头消息 id 映射该会话总封数（>1 时展示胶囊）。 */
+  threadCounts?: Record<string, number> | null;
 }
 
 /** 移动端列表行高：三行文字 + 内边距，与 `styles/shell.css` 的 86px 严格一致。 */
@@ -74,6 +78,8 @@ function MessageList({
   filter = "all",
   onClearFilter,
   accountEmail = null,
+  accountEmailsById = null,
+  threadCounts = null,
 }: Props) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -132,6 +138,8 @@ function MessageList({
         ? "（无收件人）"
         : "（未知发件人）";
     const rowTime = formatRowTime(pickTime(message.dateSent, message.internalDate));
+    const sourceEmail = accountEmailsById?.[message.accountId] ?? null;
+    const threadSize = threadCounts?.[message.id] ?? 1;
 
     const contextActive = contextMenu?.message.id === message.id;
 
@@ -170,12 +178,26 @@ function MessageList({
             email={sender?.email ?? ""}
             name={sender?.name ?? sender?.email ?? "?"}
           />
-          <span className="row-from">{senderName}</span>
+          <span className="row-from">
+            {senderName}
+            {sourceEmail && (
+              <span className="row-unified-account" title={sourceEmail}>
+                {sourceEmail.split("@")[0]}
+              </span>
+            )}
+          </span>
           <span className={unread ? "row-subject row-unread" : "row-subject"}>
             {message.subject || "（无主题）"}
+            {threadSize > 1 && (
+              <span className="row-thread-count tabular" data-testid="thread-count">
+                {threadSize}
+              </span>
+            )}
           </span>
           <span className="row-snippet">{message.snippet ?? ""}</span>
-          {accountEmail && <span className="row-account">{accountEmail}</span>}
+          {(sourceEmail || accountEmail) && (
+            <span className="row-account">{sourceEmail || accountEmail}</span>
+          )}
         </button>
 
         {!narrow && onToggleCheck && (

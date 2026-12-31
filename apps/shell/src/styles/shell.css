@@ -2475,3 +2475,42 @@
     display: none;
   }
 }
+
+/* ---- 侧栏扩展工具区 + 统一收件箱账号徽标 + 会话封数胶囊 ---- */
+.sidebar-tools-group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.list-action-btn-active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.row-unified-account {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--badge-ink);
+  font-size: 10.5px;
+  font-weight: 500;
+  vertical-align: middle;
+}
+.row-thread-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 0 5px;
+  min-width: 18px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: middle;
+}

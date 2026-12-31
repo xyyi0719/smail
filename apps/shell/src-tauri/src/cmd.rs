@@ -1765,3 +1765,176 @@ pub async fn install_update(
         verified,
     })
 }
+
+// ===========================================================================
+// 聚合收件箱（#17）、跨邮箱附件中心（#26）、EML 导出（#36）与本机存储用量（#39）
+// ===========================================================================
+
+/// 列出全部账号收件箱的聚合邮件列表。
+#[tauri::command]
+pub async fn list_unified_inbox(state: State<'_, AppState>) -> Result<Vec<Message>, String> {
+    state
+        .messages
+        .list_unified_inbox()
+        .await
+        .map_err(|e| user_error(&e))
+}
+
+/// 跨邮箱列出所有普通附件（自动过滤内联签名图）。
+#[tauri::command]
+pub async fn list_all_attachments(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    account_id: Option<String>,
+) -> Result<Vec<crate::service::message::GlobalAttachmentDto>, String> {
+    state
+        .messages
+        .list_all_attachments(query.as_deref(), account_id.as_deref())
+        .await
+        .map_err(|e| user_error(&e))
+}
+
+/// 统计本机数据库、附件与头像缓存占用的磁盘空间（#39）。
+#[tauri::command]
+pub async fn storage_usage(
+    state: State<'_, AppState>,
+) -> Result<crate::service::message::StorageUsageDto, String> {
+    let data_dir = state.data_dir.clone();
+    let accounts = state.accounts.list().await.map_err(|e| user_error(&e))?;
+    let account_count = accounts.len();
+
+    tokio::task::spawn_blocking(move || {
+        fn file_len(path: &std::path::Path) -> u64 {
+            std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+        }
+        fn dir_stats(dir: &std::path::Path) -> (u64, usize) {
+            let mut bytes = 0u64;
+            let mut count = 0usize;
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return (0, 0);
+            };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    let (b, c) = dir_stats(&p);
+                    bytes = bytes.saturating_add(b);
+                    count += c;
+                } else if p.is_file() {
+                    bytes = bytes.saturating_add(file_len(&p));
+                    count += 1;
+                }
+            }
+            (bytes, count)
+        }
+
+        let db_path = data_dir.join(crate::DB_FILE_NAME);
+        let database_bytes = file_len(&db_path)
+            + file_len(&data_dir.join(format!("{}-wal", crate::DB_FILE_NAME)))
+            + file_len(&data_dir.join(format!("{}-shm", crate::DB_FILE_NAME)));
+        let (attachments_bytes, attachment_file_count) = dir_stats(&data_dir.join("attachments"));
+        let (avatars_bytes, avatar_file_count) = dir_stats(&data_dir.join("avatars"));
+        Ok(crate::service::message::StorageUsageDto {
+            database_bytes,
+            attachments_bytes,
+            avatars_bytes,
+            total_bytes: database_bytes
+                .saturating_add(attachments_bytes)
+                .saturating_add(avatars_bytes),
+            account_count,
+            attachment_file_count,
+            avatar_file_count,
+        })
+    })
+    .await
+    .map_err(|e| format!("统计存储空间失败：{e}"))?
+}
+
+/// 将本机已缓存的单封邮件导出为标准 `.eml` 文件（#36）。
+#[tauri::command]
+pub async fn export_message_eml(
+    state: State<'_, AppState>,
+    account_id: String,
+    folder_id: String,
+    uid: i64,
+    target_path: String,
+) -> Result<String, String> {
+    let message = state
+        .messages
+        .get_message(&account_id, &folder_id, uid)
+        .await
+        .map_err(|e| user_error(&e))?
+        .ok_or_else(|| "找不到该邮件".to_string())?;
+    let body = state
+        .messages
+        .get_body(&account_id, &folder_id, uid)
+        .await
+        .map_err(|e| user_error(&e))?;
+
+    let format_addrs = |addrs: &[smail_core::model::Address]| -> String {
+        addrs
+            .iter()
+            .map(
+                |a| match a.name.as_deref().filter(|n| !n.trim().is_empty()) {
+                    Some(name) => format!("{name} <{}>", a.email),
+                    None => a.email.clone(),
+                },
+            )
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+
+    let mut eml = String::new();
+    eml.push_str(&format!("From: {}\r\n", format_addrs(&message.from)));
+    if !message.to.is_empty() {
+        eml.push_str(&format!("To: {}\r\n", format_addrs(&message.to)));
+    }
+    if !message.cc.is_empty() {
+        eml.push_str(&format!("Cc: {}\r\n", format_addrs(&message.cc)));
+    }
+    eml.push_str(&format!(
+        "Subject: {}\r\n",
+        message.subject.as_deref().unwrap_or("")
+    ));
+    if let Some(mid) = message.message_id.as_deref() {
+        eml.push_str(&format!(
+            "Message-ID: <{}>\r\n",
+            mid.trim_matches(['<', '>'])
+        ));
+    }
+    eml.push_str("MIME-Version: 1.0\r\n");
+
+    let plain = body.as_ref().and_then(|b| b.text_plain.as_deref());
+    let html = body.as_ref().and_then(|b| b.html_raw.as_deref());
+    match (plain, html) {
+        (Some(p), Some(h)) => {
+            let boundary = "----=_SmailExportBoundary_9f3a2c";
+            eml.push_str(&format!(
+                "Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n"
+            ));
+            eml.push_str(&format!(
+                "--{boundary}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{p}\r\n"
+            ));
+            eml.push_str(&format!(
+                "--{boundary}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{h}\r\n--{boundary}--\r\n"
+            ));
+        }
+        (None, Some(h)) => {
+            eml.push_str("Content-Type: text/html; charset=utf-8\r\n\r\n");
+            eml.push_str(h);
+        }
+        (Some(p), None) => {
+            eml.push_str("Content-Type: text/plain; charset=utf-8\r\n\r\n");
+            eml.push_str(p);
+        }
+        (None, None) => {
+            eml.push_str("Content-Type: text/plain; charset=utf-8\r\n\r\n");
+            if let Some(snippet) = message.snippet.as_deref() {
+                eml.push_str(snippet);
+            }
+        }
+    }
+
+    let out = std::path::PathBuf::from(target_path.trim());
+    std::fs::write(&out, eml.as_bytes()).map_err(|e| format!("写入 .eml 文件失败：{e}"))?;
+    Ok(out.to_string_lossy().to_string())
+}

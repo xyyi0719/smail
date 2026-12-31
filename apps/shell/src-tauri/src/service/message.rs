@@ -20,6 +20,8 @@ use smail_core::model::{
     FlagIntentPayload, Folder, MailOperation, Message, MessageBody, MessageFlags, OperationKind,
     OperationState,
 };
+use smail_store::dao::account as account_dao;
+use smail_store::dao::attachment as attachment_dao;
 use smail_store::dao::folder as folder_dao;
 use smail_store::dao::message as message_dao;
 use smail_store::dao::operation as operation_dao;
@@ -261,6 +263,39 @@ pub fn sanitize_with_inline_images_opts(
     }
 }
 
+/// 跨邮箱附件中心条目（#26：不返回附件字节，只给元数据与原信定位信息）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalAttachmentDto {
+    pub attachment_id: String,
+    pub message_id: String,
+    pub account_id: String,
+    pub account_email: String,
+    pub folder_id: String,
+    pub uid: i64,
+    pub filename: String,
+    pub content_type: String,
+    pub size: i64,
+    pub downloaded: bool,
+    pub local_path: Option<String>,
+    pub subject: String,
+    pub sender: String,
+    pub date_ms: Option<i64>,
+}
+
+/// 本机存储用量统计（#39）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageUsageDto {
+    pub database_bytes: u64,
+    pub attachments_bytes: u64,
+    pub avatars_bytes: u64,
+    pub total_bytes: u64,
+    pub account_count: usize,
+    pub attachment_file_count: usize,
+    pub avatar_file_count: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct MessageService {
     pool: SqlitePool,
@@ -318,6 +353,110 @@ impl MessageService {
         overlay_pending_intents(&mut messages, &pending, epoch)?;
 
         Ok(messages)
+    }
+
+    /// 多账号聚合收件箱（#17）：收集全部账号的收件箱邮件并按时间倒序混排，
+    /// 每条消息保留真实的 `account_id` 与 `folder_id`（确保回复与批量操作沿用原邮箱）。
+    pub async fn list_unified_inbox(&self) -> AppResult<Vec<Message>> {
+        let accounts = account_dao::list_accounts(&self.pool).await?;
+        let mut combined = Vec::new();
+        for account in &accounts {
+            let folders = folder_dao::list_folders(&self.pool, &account.id).await?;
+            let Some(inbox) = folders.iter().find(|f| {
+                f.remote_name.eq_ignore_ascii_case("INBOX")
+                    || f.local_name
+                        .as_deref()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("INBOX") || n.trim() == "收件箱")
+            }) else {
+                continue;
+            };
+            let msgs = self.list_messages(&account.id, &inbox.id).await?;
+            combined.extend(msgs);
+        }
+        combined.sort_by(|a, b| {
+            let ta = a.date_sent.or(a.internal_date).unwrap_or(0);
+            let tb = b.date_sent.or(b.internal_date).unwrap_or(0);
+            tb.cmp(&ta).then_with(|| b.uid.cmp(&a.uid))
+        });
+        Ok(combined)
+    }
+
+    /// 跨邮箱列出所有普通附件（#26：自动过滤内联签名图，支持按账号与关键字筛选）。
+    pub async fn list_all_attachments(
+        &self,
+        query: Option<&str>,
+        account_filter: Option<&str>,
+    ) -> AppResult<Vec<GlobalAttachmentDto>> {
+        let q = query.unwrap_or("").trim().to_ascii_lowercase();
+        let accounts = account_dao::list_accounts(&self.pool).await?;
+        let mut out = Vec::new();
+        for account in &accounts {
+            if let Some(target_acc) = account_filter
+                && !target_acc.is_empty()
+                && account.id != target_acc
+            {
+                continue;
+            }
+            let folders = folder_dao::list_folders(&self.pool, &account.id).await?;
+            for folder in &folders {
+                let messages =
+                    message_dao::list_messages(&self.pool, &account.id, &folder.id).await?;
+                for msg in messages {
+                    if !msg.has_attachment {
+                        continue;
+                    }
+                    let atts = attachment_dao::list_attachments(&self.pool, &msg.id).await?;
+                    let sender = msg
+                        .from
+                        .first()
+                        .map(|a| a.name.clone().unwrap_or_else(|| a.email.clone()))
+                        .unwrap_or_else(|| "未知发件人".to_string());
+                    let subject = msg
+                        .subject
+                        .clone()
+                        .unwrap_or_else(|| "（无主题）".to_string());
+                    let date_ms = msg.date_sent.or(msg.internal_date);
+                    for att in atts {
+                        if att.inline {
+                            continue;
+                        }
+                        let filename = att
+                            .filename
+                            .clone()
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| "未命名附件".to_string());
+                        if !q.is_empty() {
+                            let hit = filename.to_ascii_lowercase().contains(&q)
+                                || subject.to_ascii_lowercase().contains(&q)
+                                || sender.to_ascii_lowercase().contains(&q);
+                            if !hit {
+                                continue;
+                            }
+                        }
+                        out.push(GlobalAttachmentDto {
+                            attachment_id: att.id,
+                            message_id: msg.id.clone(),
+                            account_id: account.id.clone(),
+                            account_email: account.email.clone(),
+                            folder_id: folder.id.clone(),
+                            uid: msg.uid,
+                            filename,
+                            content_type: att
+                                .mime
+                                .unwrap_or_else(|| "application/octet-stream".to_string()),
+                            size: att.size.unwrap_or(0),
+                            downloaded: att.fetched,
+                            local_path: att.local_path,
+                            subject: subject.clone(),
+                            sender: sender.clone(),
+                            date_ms,
+                        });
+                    }
+                }
+            }
+        }
+        out.sort_by_key(|a| std::cmp::Reverse(a.date_ms.unwrap_or(0)));
+        Ok(out)
     }
 
     /// 跨文件夹列出某账户全部已加星标的邮件（含本地尚未同步到服务器的星标意图），按时间倒序排列。
