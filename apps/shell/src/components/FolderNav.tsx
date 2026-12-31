@@ -20,6 +20,7 @@ import {
   Send,
   Settings,
   ShieldAlert,
+  Sparkle,
   Star,
   Trash2,
 } from "./icons";
@@ -104,6 +105,9 @@ export default function FolderNav({
   onOpenAttachments,
   onOpenTodos,
   todoCount = 0,
+  onOpenBriefing,
+  onToggleAiSidebar,
+  aiSidebarOpen = false,
   onCompose,
   composeDisabled,
   onSync,
@@ -138,6 +142,9 @@ export default function FolderNav({
   onOpenAttachments?: () => void;
   onOpenTodos?: () => void;
   todoCount?: number;
+  onOpenBriefing?: () => void;
+  onToggleAiSidebar?: () => void;
+  aiSidebarOpen?: boolean;
   onCompose: () => void;
   composeDisabled: boolean;
   onSync?: () => void;
@@ -680,8 +687,40 @@ export default function FolderNav({
             <span>恢复默认顺序</span>
           </button>
         )}
-        {(onOpenAttachments || onOpenTodos) && (
+        {(onOpenAttachments || onOpenTodos || onOpenBriefing || onToggleAiSidebar) && (
           <div className="sidebar-tools-group">
+            {onOpenBriefing && (
+              <button
+                type="button"
+                className="folder-link"
+                data-testid="home-briefing-btn"
+                title={collapsed ? "今日简报" : undefined}
+                onClick={onOpenBriefing}
+              >
+                <Sparkle size={16} aria-hidden="true" />
+                <span className="folder-link-label">今日简报</span>
+              </button>
+            )}
+            {onToggleAiSidebar && (
+              <button
+                type="button"
+                className={
+                  aiSidebarOpen ? "folder-link folder-link-active" : "folder-link"
+                }
+                data-testid="ai-sidebar-toggle-btn"
+                aria-pressed={aiSidebarOpen}
+                title={collapsed ? "AI 助手" : undefined}
+                onClick={onToggleAiSidebar}
+              >
+                <Sparkle
+                  size={16}
+                  active={aiSidebarOpen}
+                  activeWeight={collapsed ? "fill" : "duotone"}
+                  aria-hidden="true"
+                />
+                <span className="folder-link-label">AI 助手</span>
+              </button>
+            )}
             {onOpenAttachments && (
               <button
                 type="button"

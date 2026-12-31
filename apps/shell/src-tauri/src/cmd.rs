@@ -2126,3 +2126,92 @@ pub fn set_app_locale(app: tauri::AppHandle, locale: String) -> Result<String, S
         Ok(locale)
     }
 }
+
+/// 读取当前 AI 配置与本地 MCP 运行状态（#10 / #14）。
+#[tauri::command]
+pub async fn get_ai_settings(
+    state: State<'_, AppState>,
+) -> Result<crate::service::ai::AiSettingsView, String> {
+    Ok(state.ai.view().await)
+}
+
+/// 保存 AI 配置（密钥只存系统钥匙串，切换 Base URL 不复用旧密钥 #14）。
+#[tauri::command]
+pub async fn save_ai_settings(
+    state: State<'_, AppState>,
+    settings: crate::service::ai::AiSettings,
+    new_api_key: Option<String>,
+    clear_api_key: Option<bool>,
+) -> Result<crate::service::ai::AiSettingsView, String> {
+    state
+        .ai
+        .save_settings(settings, new_api_key, clear_api_key.unwrap_or(false))
+        .await
+}
+
+/// 检测本机已安装的 AI CLI（#11 / #14）。
+#[tauri::command]
+pub fn detect_local_ai_clis() -> Vec<crate::service::ai::DetectedAiCli> {
+    crate::service::ai::AiManager::detect_local_clis()
+}
+
+/// 拉取自定义 OpenAI 兼容接口可用模型列表（#14）。
+#[tauri::command]
+pub async fn fetch_ai_models(
+    state: State<'_, AppState>,
+    base_url: String,
+    api_key: Option<String>,
+) -> Result<Vec<String>, String> {
+    state.ai.fetch_api_models(base_url, api_key).await
+}
+
+/// 使用示例文本测试当前 AI 来源连通性（#14）。
+#[tauri::command]
+pub async fn test_ai_connection(
+    state: State<'_, AppState>,
+) -> Result<crate::service::ai::AiTaskResult, String> {
+    state.ai.test_connection().await
+}
+
+/// 运行 AI 侧栏 / 简报 / 分类辅助任务（#11 / #15 / #16）。
+#[tauri::command]
+pub async fn run_ai_task(
+    state: State<'_, AppState>,
+    request: crate::service::ai::AiTaskRequest,
+) -> Result<crate::service::ai::AiTaskResult, String> {
+    state.ai.run_task(request).await
+}
+
+/// 启动本地 MCP 服务（仅绑定 127.0.0.1 #10）。
+#[tauri::command]
+pub async fn start_mcp_server(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .ai
+        .start_mcp(state.messages.clone(), state.compose.clone())
+        .await
+}
+
+/// 停止本地 MCP 服务（#10）。
+#[tauri::command]
+pub fn stop_mcp_server(state: State<'_, AppState>) -> Result<(), String> {
+    state.ai.stop_mcp()
+}
+
+/// 创建新的 MCP 客户端授权与一次性明文 Token（#10）。
+#[tauri::command]
+pub fn create_mcp_client(
+    state: State<'_, AppState>,
+    name: String,
+    readonly: bool,
+    allowed_account_ids: Vec<String>,
+) -> Result<crate::service::ai::McpClientGrantResult, String> {
+    state
+        .ai
+        .create_mcp_client(name, readonly, allowed_account_ids)
+}
+
+/// 撤销指定 MCP 客户端授权（#10）。
+#[tauri::command]
+pub fn revoke_mcp_client(state: State<'_, AppState>, client_id: String) -> Result<bool, String> {
+    state.ai.revoke_mcp_client(&client_id)
+}

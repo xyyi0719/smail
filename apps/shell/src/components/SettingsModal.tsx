@@ -15,12 +15,14 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkle,
   Users,
   X,
 } from "./icons";
 import type { Account, Notice, ProxySettings, SyncResult, SyncState } from "../types";
 import AccountList from "./AccountList";
 import ContactsPanel from "./ContactsPanel";
+import AiSettingsPanel from "./AiSettingsPanel";
 import GeneralPanel from "./GeneralPanel";
 import ProxyPanel from "./ProxyPanel";
 import StoragePanel from "./StoragePanel";
@@ -33,6 +35,7 @@ import VaultSyncPanel, {
 export type SettingsTab =
   | "accounts"
   | "general"
+  | "ai"
   | "contacts"
   | "network"
   | "backup"
@@ -59,6 +62,13 @@ const TABS: Array<{
     subtitle: "外观主题、字体、密度、延迟发送与发件人图标",
     keywords: "通用 外观 主题 深色 浅色 字体 密度 延迟发送 撤回 头像 logo",
     icon: SlidersHorizontal,
+  },
+  {
+    id: "ai",
+    label: "AI",
+    subtitle: "本机 Agent CLI、自定义 API、本地 MCP 服务与安全授权",
+    keywords: "ai agent mcp cli codex claude api 模型 简报 分类 工具接入",
+    icon: Sparkle,
   },
   {
     id: "contacts",
@@ -447,6 +457,8 @@ export default function SettingsModal({
                 {tab === "general" && (
                   <GeneralPanel accounts={accounts} onChanged={onChanged} />
                 )}
+
+                {tab === "ai" && <AiSettingsPanel accounts={accounts} />}
 
                 {tab === "contacts" && <ContactsPanel />}
 
