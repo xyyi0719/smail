@@ -104,13 +104,77 @@
   --error: var(--danger);
   --row-active: var(--surface-elevated);
 
-  /* ---- 布局尺寸 ---- */
+  /* ---- 布局尺寸与阅读字号 ---- */
   --sidebar-w: 240px;
   --row-h: 72px; /* 桌面行高：与 VirtualList.ROW_HEIGHT 严格同步 */
+  --reader-font-size: 14.5px;
+}
+
+:root[data-reader-font="sm"] {
+  --reader-font-size: 13px;
+}
+:root[data-reader-font="lg"] {
+  --reader-font-size: 16px;
+}
+:root[data-density="compact"] {
+  --row-h: 62px;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-frame: #111318;
+  --surface-canvas: #15171e;
+  --surface-paper: #1b1e27;
+  --surface-elevated: #232734;
+
+  --text-primary: #eef0f6;
+  --text-secondary: #9ca2b2;
+  --text-tertiary: #676d7d;
+
+  --brand: #4f8df9;
+  --brand-hover: #639bfa;
+  --brand-soft: rgb(79 141 249 / 16%);
+
+  --star: #f5b83d;
+  --danger: #f87171;
+  --danger-soft: rgb(248 113 113 / 14%);
+  --success: #34d399;
+  --success-soft: rgb(52 211 153 / 14%);
+  --warning: #fbbf24;
+  --warning-soft: rgb(251 191 36 / 14%);
+  --highlight-bg: rgb(250 204 21 / 28%);
+  --badge-bg: #362824;
+  --badge-ink: #e8a88f;
+
+  --line: rgb(255 255 255 / 7%);
+  --line-strong: rgb(255 255 255 / 13%);
+  --wash: rgb(255 255 255 / 5%);
+  --wash-strong: rgb(255 255 255 / 10%);
+
+  --shadow-card: inset 0 1px 0 rgb(255 255 255 / 6%), 0 1px 3px rgb(0 0 0 / 34%);
+  --shadow-float: 0 14px 36px rgb(0 0 0 / 48%), inset 0 0 0 0.5px rgb(255 255 255 / 9%);
+
+  --ring: rgb(79 141 249 / 40%);
+  --primary-foreground: #ffffff;
+
+  --avatar-1-bg: #3b2430; --avatar-1-ink: #e58aae;
+  --avatar-2-bg: #3b2e1e; --avatar-2-ink: #dcae5e;
+  --avatar-3-bg: #24361f; --avatar-3-ink: #8cc57e;
+  --avatar-4-bg: #1d3735; --avatar-4-ink: #6fc7bb;
+  --avatar-5-bg: #1f2f46; --avatar-5-ink: #7aa6e8;
+  --avatar-6-bg: #2d2745; --avatar-6-ink: #a893e8;
+  --avatar-7-bg: #3a2a22; --avatar-7-ink: #d99a7d;
+  --avatar-8-bg: #3a2531; --avatar-8-ink: #dd8bb5;
+  --avatar-9-bg: #3a3320; --avatar-9-ink: #d8c06a;
+  --avatar-10-bg: #1d353a; --avatar-10-ink: #6fc3d4;
+  --avatar-11-bg: #252a45; --avatar-11-ink: #9aa3e8;
+  --avatar-12-bg: #33263a; --avatar-12-ink: #d59be0;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --surface-frame: #111318;
     --surface-canvas: #15171e;
     --surface-paper: #1b1e27;
