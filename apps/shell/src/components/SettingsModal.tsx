@@ -99,6 +99,17 @@ const TABS: Array<{
 
 const CHANGELOG_ENTRIES: Array<{ version: string; items: string[] }> = [
   {
+    version: "0.4.2",
+    items: [
+      "接入官方 Tauri 签名在线更新与实时下载进度条，支持应用内静默升级",
+      "新增多账号「所有收件箱」汇总（回复自动沿用原收件账号）、会话折叠视图与跨邮箱「全部附件」中心",
+      "新增邮件转待办、本地通讯录与写信补全、导出 .eml 原文及「用量与存储」面板",
+      "支持深浅色主题、阅读字号与列表密度调节、侧栏收起与语义气泡美化、富文本「格式 Aa」与延迟发送保护",
+      "接入 macOS Keychain 凭据存储与居中可拖动写信浮窗；移动端补齐聚合收件箱、星标实时计数、附件与待办入口",
+      "修复 Steam 等固定宽度 HTML 表格溢出、发信自动关窗、跨文件夹多选与跨账号切换竞态等问题",
+    ],
+  },
+  {
     version: "0.4.1",
     items: [
       "更换微笑折痕蓝点版新 Logo，全端图标统一更新",
@@ -164,7 +175,7 @@ export default function SettingsModal({
   const [navFilter, setNavFilter] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copiedDir, setCopiedDir] = useState(false);
-  const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.1");
+  const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.2");
   const [aboutDrawer, setAboutDrawer] = useState<"privacy" | "diagnostics" | null>(null);
   const [vaultStatus, setVaultStatus] = useState<VaultSyncStatus | null>(() =>
     loadVaultSyncStatus(),
