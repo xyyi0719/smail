@@ -1,9 +1,10 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
 import { Download, ExternalLink, File as FileIcon, Paperclip, Search, X } from "lucide-react";
 import { formatAttachmentSize } from "./AttachmentPanel";
+import { detectPlatform } from "./SettingsModal";
 import { formatRowTime } from "../time";
 import type { Account, AttachmentDownload } from "../types";
 
@@ -50,6 +51,20 @@ export default function AttachmentCenterModal({
   const [downloadedOnly, setDownloadedOnly] = useState(false);
   const [sortBy, setSortBy] = useState<"date" | "size">("date");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const skipReturnFocusRef = useRef(false);
+
+  if (open && !wasOpenRef.current) {
+    skipReturnFocusRef.current = false;
+    openerRef.current =
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+  }
+  wasOpenRef.current = open;
 
   useEffect(() => {
     if (!open) return;
@@ -111,6 +126,11 @@ export default function AttachmentCenterModal({
     }
   };
 
+  const isMac = detectPlatform() === "macos";
+  const selectedAccountEmail = accountFilter
+    ? accounts.find((a) => a.id === accountFilter)?.email || "全部账号"
+    : "全部账号";
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -119,18 +139,45 @@ export default function AttachmentCenterModal({
           className="settings-modal att-center-modal"
           aria-describedby={undefined}
           data-testid="attachment-center-modal"
+          onCloseAutoFocus={(event) => {
+            const skip = skipReturnFocusRef.current;
+            skipReturnFocusRef.current = false;
+            const opener = openerRef.current;
+            openerRef.current = null;
+            if (!skip && opener && opener.isConnected) {
+              event.preventDefault();
+              opener.focus();
+            }
+          }}
         >
           <div className="settings-main">
-            <header className="settings-head">
+            <header
+              className={isMac ? "settings-head settings-head-mac-close" : "settings-head"}
+            >
+              {isMac && (
+                <Dialog.Close
+                  className="settings-mac-close"
+                  data-testid="attachment-center-mac-close"
+                  aria-label="关闭附件中心"
+                >
+                  <X size={8} strokeWidth={3} aria-hidden="true" />
+                </Dialog.Close>
+              )}
               <div className="settings-head-copy">
                 <Dialog.Title className="settings-title">全部附件</Dialog.Title>
                 <p className="settings-subtitle">
                   跨邮箱搜索已同步邮件中的普通附件（已过滤正文内联签名图）
                 </p>
               </div>
-              <Dialog.Close className="settings-close" aria-label="关闭附件中心">
-                <X size={16} strokeWidth={2} aria-hidden="true" />
-              </Dialog.Close>
+              {!isMac && (
+                <Dialog.Close
+                  className="settings-close"
+                  data-testid="attachment-center-close"
+                  aria-label="关闭附件中心"
+                >
+                  <X size={16} strokeWidth={2} aria-hidden="true" />
+                </Dialog.Close>
+              )}
             </header>
 
             <div className="att-center-toolbar">
@@ -146,8 +193,9 @@ export default function AttachmentCenterModal({
               </div>
               {accounts.length > 1 && (
                 <select
+                  className="settings-select att-center-select-account"
                   aria-label="按账号筛选附件"
-                  style={{ width: 150, flex: "none" }}
+                  title={selectedAccountEmail}
                   value={accountFilter}
                   onChange={(e) => setAccountFilter(e.target.value)}
                 >
@@ -160,15 +208,15 @@ export default function AttachmentCenterModal({
                 </select>
               )}
               <select
+                className="settings-select att-center-select-sort"
                 aria-label="附件排序方式"
-                style={{ width: 108, flex: "none" }}
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as "date" | "size")}
               >
                 <option value="date">按最新</option>
                 <option value="size">按大小</option>
               </select>
-              <label className="about-auto-check" style={{ whiteSpace: "nowrap" }}>
+              <label className="about-auto-check">
                 <input
                   type="checkbox"
                   checked={downloadedOnly}
@@ -221,6 +269,7 @@ export default function AttachmentCenterModal({
                           type="button"
                           className="vault-secondary-btn"
                           onClick={() => {
+                            skipReturnFocusRef.current = true;
                             onOpenChange(false);
                             onJumpToMessage({
                               accountId: item.accountId,
