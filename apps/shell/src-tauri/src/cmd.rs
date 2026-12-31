@@ -2215,3 +2215,420 @@ pub fn create_mcp_client(
 pub fn revoke_mcp_client(state: State<'_, AppState>, client_id: String) -> Result<bool, String> {
     state.ai.revoke_mcp_client(&client_id)
 }
+
+/// 设置关闭主窗口后的行为：`tray`（退到托盘继续后台收信）或 `quit`（直接退出 #20）。
+#[tauri::command]
+pub fn set_close_behavior(behavior: String) -> Result<String, String> {
+    let quit = behavior.trim().eq_ignore_ascii_case("quit");
+    #[cfg(desktop)]
+    crate::tray::set_close_behavior(quit);
+    Ok(if quit {
+        "quit".to_string()
+    } else {
+        "tray".to_string()
+    })
+}
+
+/// 读取当前开机自启状态（#20；移动端固定返回 false）。
+#[tauri::command]
+pub fn get_autostart_enabled(app: tauri::AppHandle) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt as _;
+        Ok(app.autolaunch().is_enabled().unwrap_or(false))
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Ok(false)
+    }
+}
+
+/// 设置开机自启（#20）。
+#[tauri::command]
+pub fn set_autostart_enabled(app: tauri::AppHandle, enabled: bool) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt as _;
+        let manager = app.autolaunch();
+        let res = if enabled {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        res.map_err(|e| format!("更新开机自启失败：{e}"))?;
+        Ok(manager.is_enabled().unwrap_or(enabled))
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, enabled);
+        Ok(false)
+    }
+}
+
+/// 读取 AI 本机调用与估算用量统计（#39；不含任何邮件正文、提示词或密钥）。
+#[tauri::command]
+pub fn get_ai_usage_stats(
+    state: State<'_, AppState>,
+) -> Result<crate::service::ai::AiUsageStatsDto, String> {
+    Ok(state.ai.usage_stats())
+}
+
+/// 清空本机 AI 用量统计记录（#39）。
+#[tauri::command]
+pub fn clear_ai_usage_stats(state: State<'_, AppState>) -> Result<(), String> {
+    state.ai.clear_usage_stats()
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearCacheResultDto {
+    pub removed_files: usize,
+    pub freed_bytes: u64,
+}
+
+/// 清理本机已下载附件缓存（#39）：仅清理 `<data_dir>/attachments` 中可重新下载的缓存文件，
+/// 绝不删除草稿、待发附件、本地归档数据库或用户另存文件。
+#[tauri::command]
+pub async fn clear_attachment_cache(
+    state: State<'_, AppState>,
+) -> Result<ClearCacheResultDto, String> {
+    let attach_dir = state.data_dir.join("attachments");
+    tokio::task::spawn_blocking(move || {
+        fn remove_dir_files(dir: &std::path::Path) -> (usize, u64) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return (0, 0);
+            };
+            let mut removed = 0usize;
+            let mut freed = 0u64;
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    let (r, f) = remove_dir_files(&p);
+                    removed += r;
+                    freed = freed.saturating_add(f);
+                    let _ = std::fs::remove_dir(&p);
+                } else if p.is_file() {
+                    let len = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+                    if std::fs::remove_file(&p).is_ok() {
+                        removed += 1;
+                        freed = freed.saturating_add(len);
+                    }
+                }
+            }
+            (removed, freed)
+        }
+        let (removed_files, freed_bytes) = remove_dir_files(&attach_dir);
+        ClearCacheResultDto {
+            removed_files,
+            freed_bytes,
+        }
+    })
+    .await
+    .map_err(|e| format!("清理附件缓存失败：{e}"))
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountQuotaDto {
+    pub account_id: String,
+    pub email: String,
+    pub supported: bool,
+    pub used_bytes: Option<u64>,
+    pub limit_bytes: Option<u64>,
+    pub checked_at_ms: i64,
+    pub note: String,
+}
+
+/// 查询各账号邮箱服务器配额（#39）：未提供 IMAP QUOTA 扩展时诚实标注「服务商未提供」，不拿本机缓存冒充。
+#[tauri::command]
+pub async fn get_account_quotas(
+    state: State<'_, AppState>,
+) -> Result<Vec<AccountQuotaDto>, String> {
+    let accounts = state.accounts.list().await.map_err(|e| user_error(&e))?;
+    let now = crate::service::current_time_ms();
+    Ok(accounts
+        .into_iter()
+        .map(|acc| AccountQuotaDto {
+            account_id: acc.id,
+            email: acc.email,
+            supported: false,
+            used_bytes: None,
+            limit_bytes: None,
+            checked_at_ms: now,
+            note: "服务商未提供（不以本机缓存代替）".to_string(),
+        })
+        .collect())
+}
+
+/// 预览待导入的 EML / MBOX 文件列表（#36）。
+#[tauri::command]
+pub async fn preview_mail_import(
+    paths: Vec<String>,
+) -> Result<crate::service::migration::ImportPreviewDto, String> {
+    tokio::task::spawn_blocking(move || crate::service::migration::preview_import_files(&paths))
+        .await
+        .map_err(|e| format!("预览导入文件失败：{e}"))
+}
+
+/// 导入 EML / MBOX 历史邮件至本机归档文件夹（#36；不自动上传至任何邮箱服务器）。
+#[tauri::command]
+pub async fn import_mail_files(
+    state: State<'_, AppState>,
+    account_id: String,
+    folder_name: Option<String>,
+    paths: Vec<String>,
+) -> Result<crate::service::migration::ImportMailResultDto, String> {
+    crate::service::migration::import_mail_files(
+        state.pool(),
+        &account_id,
+        folder_name.as_deref(),
+        &paths,
+    )
+    .await
+}
+
+/// 将指定文件夹内的邮件导出为标准 `.mbox` 文件（#36）。
+#[tauri::command]
+pub async fn export_folder_mbox(
+    state: State<'_, AppState>,
+    account_id: String,
+    folder_id: String,
+    target_path: String,
+    since_ms: Option<i64>,
+    until_ms: Option<i64>,
+) -> Result<crate::service::migration::ExportMailResultDto, String> {
+    crate::service::migration::export_folder_mbox(
+        state.pool(),
+        &account_id,
+        &folder_id,
+        &target_path,
+        since_ms,
+        until_ms,
+    )
+    .await
+}
+
+/// 在桌面端打开独立阅读或独立写信窗口（#38）；若同 label 窗口已存在则直接聚焦。
+#[tauri::command]
+pub fn open_detached_window(
+    app: tauri::AppHandle,
+    label: String,
+    title: String,
+    url_path: String,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<String, String> {
+    #[cfg(desktop)]
+    {
+        use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+        let safe_label: String = label
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .take(48)
+            .collect();
+        if safe_label.is_empty() || safe_label == "main" {
+            return Err("无效的独立窗口标识".to_string());
+        }
+        if let Some(existing) = app.get_webview_window(&safe_label) {
+            let _ = existing.show();
+            let _ = existing.unminimize();
+            let _ = existing.set_focus();
+            return Ok(safe_label);
+        }
+        let clean_path = url_path.trim_start_matches('/').to_string();
+        let w = width.unwrap_or(880.0).clamp(480.0, 1600.0);
+        let h = height.unwrap_or(680.0).clamp(420.0, 1200.0);
+        WebviewWindowBuilder::new(&app, &safe_label, WebviewUrl::App(clean_path.into()))
+            .title(if title.trim().is_empty() {
+                "Smail"
+            } else {
+                title.trim()
+            })
+            .inner_size(w, h)
+            .min_inner_size(460.0, 400.0)
+            .center()
+            .build()
+            .map_err(|e| format!("打开独立窗口失败：{e}"))?;
+        Ok(safe_label)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, label, title, url_path, width, height);
+        Err("当前平台不支持独立多窗口".to_string())
+    }
+}
+
+/// 同步应用锁定状态至后端与全部窗口（#37）：锁定时默认暂停外部 MCP 读写，但不撤销授权。
+#[tauri::command]
+pub fn set_app_lock_state(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    locked: bool,
+) -> Result<bool, String> {
+    use tauri::Emitter;
+    state.ai.set_app_locked(locked);
+    let _ = app.emit("app://lock-state", serde_json::json!({ "locked": locked }));
+    Ok(locked)
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct StoredLockHash {
+    salt: String,
+    hash: String,
+}
+
+fn lock_hash_path(state: &AppState) -> std::path::PathBuf {
+    state.data_dir.join("app_lock_hash.json")
+}
+
+fn compute_lock_hash(salt: &str, passcode: &str) -> String {
+    use ring::digest;
+    let mut ctx = digest::Context::new(&digest::SHA256);
+    ctx.update(b"smail-lock-v1:");
+    ctx.update(salt.as_bytes());
+    ctx.update(b":");
+    ctx.update(passcode.as_bytes());
+    ctx.finish()
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// 设置或清除应用锁本机解锁口令（#37；仅保存加盐 SHA-256 哈希，不存明文）。
+#[tauri::command]
+pub fn set_app_lock_passcode(state: State<'_, AppState>, passcode: String) -> Result<bool, String> {
+    let trimmed = passcode.trim();
+    let path = lock_hash_path(&state);
+    if trimmed.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(false);
+    }
+    if trimmed.chars().count() < 4 {
+        return Err("解锁口令至少需要 4 位字符".to_string());
+    }
+    let salt = crate::service::new_operation_id();
+    let stored = StoredLockHash {
+        hash: compute_lock_hash(&salt, trimmed),
+        salt,
+    };
+    let json = serde_json::to_string_pretty(&stored).map_err(|e| format!("序列化失败：{e}"))?;
+    std::fs::write(&path, json).map_err(|e| format!("保存应用锁口令失败：{e}"))?;
+    Ok(true)
+}
+
+/// 检查是否已设置应用锁口令（#37）。
+#[tauri::command]
+pub fn has_app_lock_passcode(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(lock_hash_path(&state).exists())
+}
+
+/// 校验应用锁口令（#37）。
+#[tauri::command]
+pub fn verify_app_lock_passcode(
+    state: State<'_, AppState>,
+    passcode: String,
+) -> Result<bool, String> {
+    let path = lock_hash_path(&state);
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(r) => r,
+        Err(_) => return Ok(false),
+    };
+    let stored: StoredLockHash =
+        serde_json::from_str(&raw).map_err(|e| format!("读取锁屏口令失败：{e}"))?;
+    Ok(compute_lock_hash(&stored.salt, passcode.trim()) == stored.hash)
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemAuthResultDto {
+    pub supported: bool,
+    pub authenticated: bool,
+    pub method: String,
+    pub message: String,
+}
+
+/// 调用系统原生身份验证（#37）：macOS 优先唤起 Touch ID / 系统密码验证框，其他平台诚实回报交由本机口令解锁。
+#[tauri::command]
+pub async fn authenticate_system_user(reason: String) -> Result<SystemAuthResultDto, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let prompt = if reason.trim().is_empty() {
+            "验证身份以解锁 Smail"
+        } else {
+            reason.trim()
+        }
+        .replace('"', "\\\"");
+        let swift_script = format!(
+            "import LocalAuthentication; import Foundation; \
+             let ctx = LAContext(); var err: NSError?; \
+             if ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) {{ \
+               let sem = DispatchSemaphore(value: 0); var ok = false; \
+               ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: \"{prompt}\") {{ s, _ in ok = s; sem.signal() }}; \
+               sem.wait(); exit(ok ? 0 : 1) \
+             }} else {{ exit(2) }}"
+        );
+        let output = tokio::task::spawn_blocking(move || {
+            std::process::Command::new("swift")
+                .args(["-e", &swift_script])
+                .output()
+        })
+        .await
+        .map_err(|e| format!("调用系统验证失败：{e}"))?;
+
+        return match output {
+            Ok(out) if out.status.success() => Ok(SystemAuthResultDto {
+                supported: true,
+                authenticated: true,
+                method: "macos_local_auth".to_string(),
+                message: "已通过 macOS 系统身份验证".to_string(),
+            }),
+            Ok(out) if out.status.code() == Some(1) => Ok(SystemAuthResultDto {
+                supported: true,
+                authenticated: false,
+                method: "macos_local_auth".to_string(),
+                message: "系统身份验证已取消或未通过".to_string(),
+            }),
+            _ => Ok(SystemAuthResultDto {
+                supported: false,
+                authenticated: false,
+                method: "passcode".to_string(),
+                message: "当前系统环境不可用生物识别，请使用本机解锁口令".to_string(),
+            }),
+        };
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = reason;
+        Ok(SystemAuthResultDto {
+            supported: false,
+            authenticated: false,
+            method: "passcode".to_string(),
+            message: "当前桌面环境不支持原生生物识别，请使用本机解锁口令".to_string(),
+        })
+    }
+}
+
+/// 更新菜单栏 / 托盘的实时收发活动状态（#8；默认不泄露邮箱、收件人、主题或正文）。
+#[tauri::command]
+pub fn update_live_activity_status(
+    app: tauri::AppHandle,
+    phase: String,
+    text: String,
+    tooltip: Option<String>,
+) -> Result<(), String> {
+    use tauri::Emitter;
+    #[cfg(desktop)]
+    crate::tray::update_live_status(&app, &text, tooltip.as_deref());
+    let _ = app.emit(
+        "app://live-activity",
+        serde_json::json!({
+            "phase": phase,
+            "text": text,
+            "tooltip": tooltip,
+        }),
+    );
+    Ok(())
+}

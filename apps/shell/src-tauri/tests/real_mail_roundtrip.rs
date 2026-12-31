@@ -224,6 +224,7 @@ async fn send_one(sender: &Mailbox, receiver: &Mailbox) -> Result<String, String
         ),
         body_html: None,
         attachments: Vec::new(),
+        from_alias: None,
     };
 
     let credential = SecretValue::from_str_lossless(&sender.password);

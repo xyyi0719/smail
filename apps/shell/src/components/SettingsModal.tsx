@@ -56,29 +56,30 @@ const TABS: Array<{
   {
     id: "accounts",
     label: "账户",
-    subtitle: "管理邮箱连接、系统钥匙串授权码与发信签名",
-    keywords: "账户 邮箱 授权码 签名 同步 imap smtp dkim",
+    subtitle: "管理邮箱连接、系统钥匙串授权码、发信签名与替身别名",
+    keywords: "账户 邮箱 授权码 签名 同步 imap smtp dkim 别名 替身 alias 发件身份",
     icon: Mail,
   },
   {
     id: "general",
     label: "通用",
-    subtitle: "外观主题、字体、密度、延迟发送与发件人图标",
-    keywords: "通用 外观 主题 深色 浅色 字体 密度 延迟发送 撤回 头像 logo",
+    subtitle: "外观主题、启动页、窗口行为、应用锁、实时状态与阅读偏好",
+    keywords:
+      "通用 外观 主题 深色 浅色 字体 密度 延迟发送 撤回 头像 logo 启动页 托盘 退出 开机自启 时间格式 隐私 应用锁 锁定 touch id 灵动岛 菜单栏",
     icon: SlidersHorizontal,
   },
   {
     id: "notifications",
     label: "通知",
     subtitle: "按账号提醒、VIP 重要联系人、跨夜勿扰与锁屏隐私",
-    keywords: "通知 提醒 vip 勿扰 dnd 角标 锁屏 摘要",
+    keywords: "通知 提醒 vip 勿扰 免打扰 静音 dnd 角标 锁屏 摘要",
     icon: Bell,
   },
   {
     id: "ai",
     label: "AI",
     subtitle: "本机 Agent CLI、自定义 API、本地 MCP 服务与安全授权",
-    keywords: "ai agent mcp cli codex claude api 模型 简报 分类 工具接入",
+    keywords: "ai agent mcp cli codex claude api 模型 简报 分类 工具接入 总开关",
     icon: Sparkle,
   },
   {
@@ -98,15 +99,15 @@ const TABS: Array<{
   {
     id: "backup",
     label: "备份与迁移",
-    subtitle: "通过 WebDAV 端到端加密同步多设备账户配置",
-    keywords: "备份 迁移 webdav 坚果云 同步 加密",
+    subtitle: "通过 WebDAV 端到端加密同步账户，并支持 EML / MBOX 历史邮件导入导出",
+    keywords: "备份 迁移 webdav 坚果云 同步 加密 eml mbox 导入 导出 归档 历史邮件",
     icon: CloudUpload,
   },
   {
     id: "storage",
     label: "用量与存储",
-    subtitle: "查看本机数据库、附件与图标缓存占用及服务器容量说明",
-    keywords: "用量 存储 空间 缓存 附件 清理 容量 配额",
+    subtitle: "分开查看邮箱服务器容量、本机缓存占用与 AI 用量统计",
+    keywords: "用量 存储 空间 缓存 附件 清理 容量 配额 ai用量 token",
     icon: HardDrive,
   },
   {
@@ -202,6 +203,8 @@ interface Props {
   onChanged: () => void;
   onAddAccount: () => void;
   onOpenOnboarding?: () => void;
+  onOpenAttachments?: () => void;
+  onLockNow?: () => void;
   /** 模态打开期间把全局通知/错误直接挂载在设置内容区顶部，避免被遮罩挡住或被 aria-hidden 隐藏。 */
   feedback?: ReactNode;
 }
@@ -229,6 +232,8 @@ export default function SettingsModal({
   onChanged,
   onAddAccount,
   onOpenOnboarding,
+  onOpenAttachments,
+  onLockNow,
   feedback,
 }: Props) {
   const platform = detectPlatform();
@@ -361,58 +366,106 @@ export default function SettingsModal({
               <input
                 type="text"
                 aria-label="搜索设置项"
-                placeholder="搜索设置…"
+                data-testid="settings-search-input"
+                placeholder="搜索设置（如 静音、启动页、EML）…"
                 value={navFilter}
-                onChange={(e) => setNavFilter(e.target.value)}
+                onChange={(e) => {
+                  const q = e.target.value;
+                  setNavFilter(q);
+                  const trimmed = q.trim().toLowerCase();
+                  if (trimmed) {
+                    const matched = TABS.filter(
+                      (item) =>
+                        item.label.toLowerCase().includes(trimmed) ||
+                        item.subtitle.toLowerCase().includes(trimmed) ||
+                        item.keywords.toLowerCase().includes(trimmed),
+                    );
+                    if (matched.length > 0 && !matched.some((m) => m.id === tab)) {
+                      setTab(matched[0]!.id);
+                    }
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && visibleTabs[0]) {
+                    setTab(visibleTabs[0].id);
+                  } else if (e.key === "Escape" && navFilter) {
+                    e.stopPropagation();
+                    setNavFilter("");
+                  }
+                }}
               />
+              {navFilter && (
+                <button
+                  type="button"
+                  className="settings-inline-icon-btn"
+                  data-testid="settings-search-clear"
+                  aria-label="清除搜索"
+                  onClick={() => setNavFilter("")}
+                >
+                  <X size={12} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
             <div className="settings-nav-list" onKeyDown={handleNavKeyDown}>
-              {visibleTabs.map((item) => {
-                const Icon = item.icon;
-                const active = item.id === tab;
-                return (
+              {visibleTabs.length === 0 ? (
+                <div className="settings-nav-empty" data-testid="settings-search-empty">
+                  <p>未找到匹配的设置项</p>
                   <button
-                    key={item.id}
                     type="button"
-                    aria-label={item.label}
-                    className={
-                      active
-                        ? "settings-nav-item settings-nav-item-active"
-                        : "settings-nav-item"
-                    }
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => setTab(item.id)}
+                    className="vault-secondary-btn"
+                    onClick={() => setNavFilter("")}
                   >
-                    <Icon
-                      size={16}
-                      active={active}
-                      activeWeight="duotone"
-                      aria-hidden="true"
-                    />
-                    <span className="settings-nav-label">{item.label}</span>
-                    {item.id === "accounts" && accounts.length > 0 && (
-                      <span className="settings-nav-badge tabular" aria-hidden="true">
-                        {accounts.length}
-                      </span>
-                    )}
-                    {item.id === "network" && proxyActive && (
-                      <span
-                        className="settings-nav-dot"
-                        title="已开启网络代理"
-                        aria-hidden="true"
-                      />
-                    )}
-                    {item.id === "backup" && vaultStatus && (
-                      <span
-                        className="settings-nav-dot"
-                        title="已配置云端备份"
-                        aria-hidden="true"
-                      />
-                    )}
+                    清除搜索
                   </button>
-                );
-              })}
+                </div>
+              ) : (
+                visibleTabs.map((item) => {
+                  const Icon = item.icon;
+                  const active = item.id === tab;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-label={item.label}
+                      className={
+                        active
+                          ? "settings-nav-item settings-nav-item-active"
+                          : "settings-nav-item"
+                      }
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => setTab(item.id)}
+                    >
+                      <Icon
+                        size={16}
+                        active={active}
+                        activeWeight="duotone"
+                        aria-hidden="true"
+                      />
+                      <span className="settings-nav-label">{item.label}</span>
+                      {item.id === "accounts" && accounts.length > 0 && (
+                        <span className="settings-nav-badge tabular" aria-hidden="true">
+                          {accounts.length}
+                        </span>
+                      )}
+                      {item.id === "network" && proxyActive && (
+                        <span
+                          className="settings-nav-dot"
+                          title="已开启网络代理"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {item.id === "backup" && vaultStatus && (
+                        <span
+                          className="settings-nav-dot"
+                          title="已配置云端备份"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })
+              )}
             </div>
 
             <div className="settings-nav-foot">
@@ -468,7 +521,18 @@ export default function SettingsModal({
                 )}
 
                 {tab === "general" && (
-                  <GeneralPanel accounts={accounts} onChanged={onChanged} />
+                  <GeneralPanel
+                    accounts={accounts}
+                    onChanged={onChanged}
+                    onLockNow={
+                      onLockNow
+                        ? () => {
+                            onOpenChange(false);
+                            onLockNow();
+                          }
+                        : undefined
+                    }
+                  />
                 )}
 
                 {tab === "notifications" && (
@@ -485,12 +549,25 @@ export default function SettingsModal({
 
                 {tab === "backup" && (
                   <VaultSyncPanel
+                    accounts={accounts}
                     onImported={onChanged}
                     onStatusChange={setVaultStatus}
                   />
                 )}
 
-                {tab === "storage" && <StoragePanel accounts={accounts} />}
+                {tab === "storage" && (
+                  <StoragePanel
+                    accounts={accounts}
+                    onOpenAttachments={
+                      onOpenAttachments
+                        ? () => {
+                            onOpenChange(false);
+                            onOpenAttachments();
+                          }
+                        : undefined
+                    }
+                  />
+                )}
 
                 {tab === "about" && (
                   <div className="about-clean" data-testid="about-panel">

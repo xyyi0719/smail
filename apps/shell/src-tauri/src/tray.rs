@@ -43,11 +43,24 @@
 //! 「登录后后台同步已经在跑」，这个在当前实现下已经满足（窗口开着，
 //! 同样是后台同步在跑）。
 
-use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, Runtime};
 
 use crate::state::AppState;
+
+/// 关闭主窗口时是否直接退出应用（`false` = 最小化到托盘继续后台同步，`true` = 直接退出 #20）。
+static CLOSE_BEHAVIOR_QUIT: AtomicBool = AtomicBool::new(false);
+
+pub fn set_close_behavior(quit_on_close: bool) {
+    CLOSE_BEHAVIOR_QUIT.store(quit_on_close, Ordering::SeqCst);
+}
+
+pub fn is_quit_on_close() -> bool {
+    CLOSE_BEHAVIOR_QUIT.load(Ordering::SeqCst)
+}
 
 /// 托盘图标的 id。
 pub const TRAY_ID: &str = "main";
@@ -74,6 +87,7 @@ pub enum TrayAction {
 }
 
 /// 菜单 id 常量。菜单项与回调各引用一次，不写字面量。
+pub const MENU_STATUS: &str = "tray-status";
 pub const MENU_SHOW: &str = "tray-show";
 pub const MENU_SYNC_NOW: &str = "tray-sync-now";
 pub const MENU_QUIT: &str = "tray-quit";
@@ -160,10 +174,15 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     };
     // 勾选项单独建：`MenuBuilder` 没有能带初始勾选状态的 `check()`，
     // 而我们要的正是「一打开菜单，勾就是对的那个」。
+    let status_item = MenuItemBuilder::with_id(MENU_STATUS, "状态：就绪")
+        .enabled(false)
+        .build(app)?;
     let autostart = CheckMenuItemBuilder::with_id(MENU_AUTOSTART, "开机自启")
         .checked(autostart_enabled)
         .build(app)?;
     let menu = MenuBuilder::new(app)
+        .item(&status_item)
+        .separator()
         .text(MENU_SHOW, "显示主窗口")
         .text(MENU_SYNC_NOW, "立即同步")
         .separator()
@@ -237,9 +256,43 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
 pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let tauri::WindowEvent::CloseRequested { .. } = event
         && window.label() == "main"
-        && let Err(error) = window.hide()
     {
-        tracing::warn!(%error, "托盘：隐藏主窗口失败（窗口可能已被销毁）");
+        if is_quit_on_close() {
+            window.app_handle().exit(0);
+        } else if let Err(error) = window.hide() {
+            tracing::warn!(%error, "托盘：隐藏主窗口失败（窗口可能已被销毁）");
+        }
+    }
+}
+
+/// 更新菜单栏 / 托盘的实时收发状态文案与悬停提示（#8）：
+/// 仅展示状态与计数（如「正在发送…」「收到 3 封新邮件」），绝不暴露邮箱、收件人、主题或正文。
+pub fn update_live_status<R: Runtime>(
+    app: &AppHandle<R>,
+    status_text: &str,
+    tooltip: Option<&str>,
+) {
+    if let Some(state) = app.try_state::<TrayMenuState<R>>()
+        && let Some(item) = state
+            .menu
+            .get(MENU_STATUS)
+            .and_then(|i| i.as_menuitem().cloned())
+    {
+        let _ = item.set_text(status_text);
+    }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let tip = tooltip.unwrap_or(status_text);
+        let _ = tray.set_tooltip(Some(tip));
+        #[cfg(target_os = "macos")]
+        {
+            // macOS 26.6 等旧版本在菜单栏图标旁显示简洁状态标签（空闲时清空保持清爽）。
+            let title = if status_text.contains("就绪") || status_text.trim().is_empty() {
+                ""
+            } else {
+                status_text
+            };
+            let _ = tray.set_title(Some(title));
+        }
     }
 }
 

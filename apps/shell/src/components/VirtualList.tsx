@@ -102,7 +102,7 @@ export default function VirtualList<T>({
       data-testid={testId}
       // `passive` 让浏览器不必等回调返回就能滚——这条在长列表上很关键。
       onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
-      style={{ overflowY: "auto", position: "relative" }}
+      style={{ overflowY: "auto", position: "relative", overflowAnchor: "none" }}
     >
       <div style={{ height: total * rowHeight }}>
         {items.slice(start, end).map((item, offset) => {

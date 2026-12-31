@@ -44,6 +44,13 @@ import SubscriptionsModal from "./components/SubscriptionsModal";
 import OnboardingGuide from "./components/OnboardingGuide";
 import AiSidebar from "./components/AiSidebar";
 import HomeBriefingModal from "./components/HomeBriefingModal";
+import AppLockOverlay from "./components/AppLockOverlay";
+import {
+  loadDesktopPrefs,
+  resolveReplyIdentity,
+  resolveStartupTarget,
+  subscribeDesktopPrefs,
+} from "./preferences";
 import { getSearchShortcutKeycap } from "./shortcutsPlatform";
 import {
   isAutoCheckUpdateEnabled,
@@ -184,6 +191,90 @@ function App() {
     [],
   );
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
+  const [composeInitialDraftId, setComposeInitialDraftId] = useState<string | null>(null);
+  const [appLocked, setAppLocked] = useState(false);
+  const [desktopPrefs, setDesktopPrefs] = useState(() => loadDesktopPrefs());
+  const startupAppliedRef = useRef(false);
+
+  useEffect(() => {
+    const syncClose = (b: string) => {
+      void invoke("set_close_behavior", { behavior: b }).catch(() => undefined);
+    };
+    syncClose(desktopPrefs.closeBehavior);
+    return subscribeDesktopPrefs(() => {
+      const next = loadDesktopPrefs();
+      setDesktopPrefs(next);
+      syncClose(next.closeBehavior);
+    });
+  }, []);
+
+  const triggerAppLock = useCallback((nextLocked: boolean) => {
+    setAppLocked(nextLocked);
+    void invoke("set_app_lock_state", { locked: nextLocked }).catch(() => undefined);
+  }, []);
+
+  // #37 跨窗口应用锁同步 + 闲置自动锁定 + 离开切后台自动锁定
+  useEffect(() => {
+    let unlistenLock: UnlistenFn | null = null;
+    let unlistenRedock: UnlistenFn | null = null;
+    void listen<{ locked: boolean }>("app://lock-state", (ev) => {
+      setAppLocked(Boolean(ev.payload?.locked));
+    }).then((fn) => {
+      unlistenLock = fn;
+    });
+    void listen<{ accountId: string; draftId?: string | null }>("app://redock-compose", (ev) => {
+      if (ev.payload?.accountId) {
+        setComposeSeed(null);
+        setComposeInitialDraftId(ev.payload.draftId ?? null);
+        setComposeAccountId(ev.payload.accountId);
+      }
+    }).then((fn) => {
+      unlistenRedock = fn;
+    });
+    return () => {
+      unlistenLock?.();
+      unlistenRedock?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!desktopPrefs.appLockEnabled || desktopPrefs.appLockIdleMinutes <= 0 || appLocked) {
+      return;
+    }
+    const ms = desktopPrefs.appLockIdleMinutes * 60 * 1000;
+    let timer = window.setTimeout(() => triggerAppLock(true), ms);
+    const reset = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => triggerAppLock(true), ms);
+    };
+    window.addEventListener("mousemove", reset, { passive: true });
+    window.addEventListener("keydown", reset, { passive: true });
+    window.addEventListener("mousedown", reset, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("mousemove", reset);
+      window.removeEventListener("keydown", reset);
+      window.removeEventListener("mousedown", reset);
+    };
+  }, [desktopPrefs.appLockEnabled, desktopPrefs.appLockIdleMinutes, appLocked, triggerAppLock]);
+
+  const handleOpenMessageInNewWindow = useCallback(async (target: Message) => {
+    const accId = target.accountId || activeScopeRef.current.accountId;
+    if (!accId) return;
+    const qs = new URLSearchParams({
+      window: "reader",
+      accountId: accId,
+      folderId: target.folderId,
+      uid: String(target.uid),
+    }).toString();
+    await invoke("open_detached_window", {
+      label: `reader-${target.uid}-${target.folderId.slice(0, 8)}`,
+      title: target.subject?.trim() || "阅读邮件 · Smail",
+      urlPath: `index.html?${qs}`,
+      width: 860,
+      height: 680,
+    }).catch((e) => setError(String(e)));
+  }, []);
   const [threadMode, setThreadMode] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem("smail.threadMode") === "true";
@@ -1355,13 +1446,43 @@ function App() {
 
   const handleSync = useCallback(async () => {
     if (!accountId) return;
+    const liveOn = loadDesktopPrefs().liveActivityEnabled;
+    if (liveOn) {
+      void invoke("update_live_activity_status", {
+        phase: "syncing",
+        text: "正在收信…",
+        tooltip: "Smail · 正在收信",
+      }).catch(() => undefined);
+    }
     await handleSyncAccount(accountId);
+    if (liveOn) {
+      void invoke("update_live_activity_status", {
+        phase: "idle",
+        text: "状态：就绪",
+        tooltip: "Smail",
+      }).catch(() => undefined);
+    }
   }, [accountId, handleSyncAccount]);
 
   const handleSyncAllAccounts = useCallback(async () => {
     const list = accountsRef.current ?? [];
     if (list.length === 0) return;
+    const liveOn = loadDesktopPrefs().liveActivityEnabled;
+    if (liveOn) {
+      void invoke("update_live_activity_status", {
+        phase: "syncing",
+        text: "正在收信…",
+        tooltip: "Smail · 正在同步全部邮箱",
+      }).catch(() => undefined);
+    }
     await Promise.all(list.map((acc) => handleSyncAccount(acc.id)));
+    if (liveOn) {
+      void invoke("update_live_activity_status", {
+        phase: "idle",
+        text: "状态：就绪",
+        tooltip: "Smail",
+      }).catch(() => undefined);
+    }
   }, [handleSyncAccount]);
 
   const ordered = useMemo(
@@ -2245,7 +2366,22 @@ function App() {
       const targetAccountId = message.accountId || accountId;
       if (!targetAccountId) return;
       const replyEmail = accountEmailsById[targetAccountId] ?? accountEmail;
-      setComposeSeed(buildReplySeed(kind, message, body, replyEmail));
+      const baseSeed = buildReplySeed(kind, message, body, replyEmail);
+      const idRes =
+        kind !== "forward" && replyEmail
+          ? resolveReplyIdentity(
+              targetAccountId,
+              replyEmail,
+              [...message.to, ...message.cc].map((a) => a.email),
+            )
+          : null;
+      setComposeInitialDraftId(null);
+      setComposeSeed({
+        ...baseSeed,
+        ...(idRes?.alias && idRes.canSend ? { fromAlias: idRes.alias.email } : {}),
+        ...(idRes?.warning ? { identityWarning: idRes.warning } : {}),
+        ...(idRes && !idRes.canSend ? { identityBlocked: true } : {}),
+      });
       setComposeAccountId(targetAccountId);
     },
     [message, accountId, accountEmail, accountEmailsById],
@@ -2271,11 +2407,47 @@ function App() {
         }).catch(() => null);
       }
       const replyEmail = accountEmailsById[target.accountId] ?? accountEmail;
-      setComposeSeed(buildReplySeed(kind, target, body, replyEmail));
+      const baseSeed = buildReplySeed(kind, target, body, replyEmail);
+      const idRes =
+        kind !== "forward" && replyEmail
+          ? resolveReplyIdentity(
+              target.accountId,
+              replyEmail,
+              [...target.to, ...target.cc].map((a) => a.email),
+            )
+          : null;
+      setComposeInitialDraftId(null);
+      setComposeSeed({
+        ...baseSeed,
+        ...(idRes?.alias && idRes.canSend ? { fromAlias: idRes.alias.email } : {}),
+        ...(idRes?.warning ? { identityWarning: idRes.warning } : {}),
+        ...(idRes && !idRes.canSend ? { identityBlocked: true } : {}),
+      });
       setComposeAccountId(target.accountId);
     },
     [message, accountEmail, accountEmailsById],
   );
+
+  // #20 首次加载账号后按用户自定义启动页定位（目标账号被删或 AI 停用时自动回退）
+  useEffect(() => {
+    if (startupAppliedRef.current || !accounts || accounts.length === 0) return;
+    startupAppliedRef.current = true;
+    const target = resolveStartupTarget(loadDesktopPrefs(), {
+      accountIds: accounts.map((a) => a.id),
+      aiEnabled: isAiMasterEnabled(),
+    });
+    if (target.kind === "unified" && accounts.length >= 2) {
+      setUnifiedInboxView(true);
+      setStarredView(false);
+    } else if (target.kind === "account_inbox" && target.accountId) {
+      setAccountId(target.accountId);
+      setUnifiedInboxView(false);
+    } else if (target.kind === "todo") {
+      setTodosOpen(true);
+    } else if (target.kind === "briefing") {
+      setBriefingOpen(true);
+    }
+  }, [accounts]);
 
   const openCompose = useCallback(() => {
     if (!accountId) return;
@@ -2710,6 +2882,8 @@ function App() {
           if (!nextOpen) setSettingsDetailAccountId(null);
         }}
         onOpenOnboarding={() => setOnboardingOpen(true)}
+        onOpenAttachments={() => setAttachmentsOpen(true)}
+        onLockNow={() => triggerAppLock(true)}
         initialTab={settingsTab}
         initialDetailAccountId={settingsDetailAccountId}
         accounts={accounts ?? []}
@@ -3405,6 +3579,7 @@ function App() {
                   isJunkView={inJunkView}
                   onMove={(item, dest) => handleMoveMessages([item], dest)}
                   onReply={handleQuickReply}
+                  onOpenInNewWindow={handleOpenMessageInNewWindow}
                   onBatchFlag={handleBatchFlag}
                   onBatchArchive={() => handleArchiveMessages(batchTargetMessages)}
                   onBatchMarkJunk={() => handleMarkJunk(batchTargetMessages)}
@@ -3475,6 +3650,7 @@ function App() {
                   onDelete={(item) => handleDeleteMessages([item])}
                   onReply={handleReply}
                   onAddTodo={handleAddTodo}
+                  onOpenInNewWindow={handleOpenMessageInNewWindow}
                   onNotice={(text) => showNotice({ kind: "ok", text })}
                   onBodyChange={handleBodyChange}
                 />
@@ -3504,17 +3680,24 @@ function App() {
               accountId={composeAccount.id}
               accountEmail={composeAccount.email}
               seed={composeSeed}
-              onClose={() => setComposeAccountId(null)}
+              initialDraftId={composeInitialDraftId}
+              onClose={() => {
+                setComposeAccountId(null);
+                setComposeInitialDraftId(null);
+              }}
               onSent={(text, options) => {
                 showNotice({ kind: "ok", text });
                 if (!options?.keepOpen) {
                   setComposeAccountId(null);
+                  setComposeInitialDraftId(null);
                 }
               }}
             />
           )}
         </>
       )}
+
+      <AppLockOverlay locked={appLocked} onUnlocked={() => triggerAppLock(false)} />
     </main>
   );
 }

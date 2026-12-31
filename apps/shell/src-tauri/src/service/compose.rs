@@ -80,6 +80,9 @@ pub struct DraftInput {
     /// 附件。
     #[serde(default)]
     pub attachments: Vec<DraftAttachment>,
+    /// 可选发件替身地址（#29）：仅在用户显式选择已授权别名时使用，不静默回退主邮箱。
+    #[serde(default)]
+    pub from_alias: Option<String>,
 }
 
 /// 一个附件（前端传**路径**，字节由后端读）。
@@ -381,7 +384,7 @@ impl ComposeService {
         // 2) 构建字节（含头部注入防护——在 `build_message` 里）。
         let now = current_time_ms();
         let outgoing = OutgoingMessage {
-            from: account.email.clone(),
+            from: entry.from.clone(),
             to: entry.to.clone(),
             cc: entry.cc.clone(),
             bcc: entry.bcc.clone(),
@@ -639,10 +642,18 @@ impl ComposeService {
         let now = current_time_ms();
         let id = draft_id(input);
 
+        let effective_from = input
+            .from_alias
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| account.email.clone());
+
         SendQueueEntry {
             id: id.clone(),
             account_id: account.id.clone(),
-            from: account.email.clone(),
+            from: effective_from,
             to: clean_addresses(&input.to),
             cc: clean_addresses(&input.cc),
             bcc: clean_addresses(&input.bcc),

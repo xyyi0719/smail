@@ -37,6 +37,7 @@ import {
 import ConfirmDialog from "./ConfirmDialog";
 import SyncPanel from "./SyncPanel";
 import DkimPanel from "./DkimPanel";
+import AccountAliasesSection from "./AccountAliasesSection";
 
 interface Props {
   accounts: Account[];
@@ -580,6 +581,12 @@ function AccountList({
             </div>
           )}
         </section>
+
+        {/* 替身地址与发件别名（#29） */}
+        <AccountAliasesSection
+          accountId={detailAccount.id}
+          primaryEmail={detailAccount.email}
+        />
 
         {/* 底部危险操作区 */}
         <div className="settings-block acct-danger-zone" data-testid="account-danger-zone">

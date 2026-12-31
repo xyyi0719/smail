@@ -163,6 +163,7 @@ fn draft(account_id: &str) -> DraftInput {
         body_text: "AUTOTEST-BODY-MARKER 这封信是自动测试发出来的。".to_string(),
         body_html: None,
         attachments: vec![],
+        from_alias: None,
     }
 }
 

@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  ExternalLink,
   Flag,
   Folder as FolderIcon,
   FolderInput,
@@ -43,6 +44,7 @@ interface Props {
   onToggleStar: (message: Message) => void | Promise<void>;
   onToggleCheck?: (id: string) => void;
   onReply?: (message: Message, kind: "reply" | "reply_all" | "forward") => void | Promise<void>;
+  onOpenInNewWindow?: (message: Message) => void | Promise<void>;
   onArchive?: (message: Message) => void | Promise<void>;
   onMarkJunk?: (message: Message) => void | Promise<void>;
   onNotJunk?: (message: Message) => void | Promise<void>;
@@ -77,6 +79,7 @@ export default function MessageContextMenu({
   onToggleStar,
   onToggleCheck,
   onReply,
+  onOpenInNewWindow,
   onArchive,
   onMarkJunk,
   onNotJunk,
@@ -224,6 +227,18 @@ export default function MessageContextMenu({
         </>
       ) : (
         <>
+          {onOpenInNewWindow && (
+            <button
+              type="button"
+              className="ctx-menu-item"
+              role="menuitem"
+              data-testid="ctx-open-new-window"
+              onClick={() => runAndClose(() => onOpenInNewWindow(state.message))}
+            >
+              <ExternalLink size={14} strokeWidth={1.9} aria-hidden="true" />
+              <span className="ctx-menu-label">在新窗口打开</span>
+            </button>
+          )}
           {onToggleSeen && (
             <button
               type="button"

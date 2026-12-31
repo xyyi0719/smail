@@ -1,7 +1,16 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertCircle, CheckCircle2, Trash2 } from "./icons";
+import { AlertCircle, CheckCircle2, Lock, Trash2 } from "./icons";
 import type { Account } from "../types";
+import {
+  loadDesktopPrefs,
+  saveDesktopPrefs,
+  type CloseBehavior,
+  type DesktopPrefs,
+  type StartupPage,
+  type TimeFormat,
+} from "../preferences";
+import { isAiMasterEnabled, subscribeAiMaster } from "../aiMaster";
 import {
   formatSyncInterval,
   getDefaultSyncIntervalSecs,
@@ -49,9 +58,11 @@ import {
 export default function GeneralPanel({
   accounts = [],
   onChanged,
+  onLockNow,
 }: {
   accounts?: Account[];
   onChanged?: () => void;
+  onLockNow?: () => void;
 } = {}) {
   const [domainAvatar, setDomainAvatar] = useState<boolean>(() => isDomainAvatarEnabled());
   const [sendDelay, setSendDelay] = useState<SendDelaySeconds>(() => getSendDelaySeconds());
@@ -60,10 +71,83 @@ export default function GeneralPanel({
   );
   const [updatingInterval, setUpdatingInterval] = useState(false);
   const [appearance, setAppearance] = useState<AppearancePrefs>(() => loadAppearance());
+  const [desktopPrefs, setDesktopPrefs] = useState<DesktopPrefs>(() => loadDesktopPrefs());
+  const [aiAvailable, setAiAvailable] = useState<boolean>(() => isAiMasterEnabled());
+  const [autostart, setAutostart] = useState<boolean>(false);
+  const [hasPasscode, setHasPasscode] = useState<boolean>(false);
+  const [passcodeInput, setPasscodeInput] = useState<string>("");
   const [autoCloseOnSwitch, setAutoCloseOnSwitch] = useState<boolean>(() =>
     isAutoCloseOnAccountSwitchEnabled(),
   );
   const [clearing, setClearing] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+      return;
+    }
+    let disposed = false;
+    void Promise.resolve(invoke<boolean>("get_autostart_enabled"))
+      .then((v) => {
+        if (!disposed && typeof v === "boolean") {
+          setAutostart((prev) => (prev === v ? prev : v));
+        }
+      })
+      .catch(() => undefined);
+    void Promise.resolve(invoke<boolean>("has_app_lock_passcode"))
+      .then((v) => {
+        if (!disposed && typeof v === "boolean") {
+          setHasPasscode((prev) => (prev === v ? prev : v));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useEffect(() => subscribeAiMaster(() => setAiAvailable(isAiMasterEnabled())), []);
+
+  const updateDesktopPref = <K extends keyof DesktopPrefs>(
+    key: K,
+    value: DesktopPrefs[K],
+  ) => {
+    const next = { ...desktopPrefs, [key]: value };
+    setDesktopPrefs(next);
+    saveDesktopPrefs(next);
+    if (key === "closeBehavior") {
+      void invoke("set_close_behavior", { behavior: value }).catch(() => undefined);
+    }
+  };
+
+  const handleToggleAutostart = async () => {
+    const next = !autostart;
+    try {
+      const saved = await invoke<boolean>("set_autostart_enabled", { enabled: next });
+      setAutostart(Boolean(saved));
+      setFeedback({
+        kind: "ok",
+        text: saved ? "已开启登录系统时自动启动 Smail。" : "已关闭开机自启。",
+      });
+    } catch (e) {
+      setFeedback({ kind: "err", text: String(e) });
+    }
+  };
+
+  const handleSavePasscode = async () => {
+    try {
+      const saved = await invoke<boolean>("set_app_lock_passcode", {
+        passcode: passcodeInput,
+      });
+      setHasPasscode(Boolean(saved));
+      setPasscodeInput("");
+      setFeedback({
+        kind: "ok",
+        text: saved ? "本机解锁口令已更新（仅保存加盐哈希，不存明文）。" : "已清除本机解锁口令。",
+      });
+    } catch (e) {
+      setFeedback({ kind: "err", text: String(e) });
+    }
+  };
 
   useEffect(
     () =>
@@ -423,6 +507,244 @@ export default function GeneralPanel({
             >
               <span className="settings-switch-thumb" aria-hidden="true" />
             </button>
+          </div>
+        </section>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-group-label">启动与窗口</h4>
+        <section className="settings-group">
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">启动页</div>
+              <div className="settings-row-desc">
+                打开 Smail 时默认进入的视图；目标账号被删除或 AI 停用时会自动回到可用收件箱。
+              </div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="启动页"
+              data-testid="startup-page-select"
+              value={desktopPrefs.startupPage}
+              onChange={(e) =>
+                updateDesktopPref("startupPage", e.target.value as StartupPage)
+              }
+            >
+              <option value="last">上次位置</option>
+              <option value="unified">所有收件箱</option>
+              <option value="account_inbox">指定账号收件箱</option>
+              <option value="todo">今日待办</option>
+              {aiAvailable && <option value="briefing">今日简报（AI）</option>}
+            </select>
+          </div>
+
+          {desktopPrefs.startupPage === "account_inbox" && accounts.length > 0 && (
+            <div className="settings-action-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">默认打开账号</div>
+                <div className="settings-row-desc">启动后直接定位该账号的收件箱。</div>
+              </div>
+              <select
+                className="settings-select"
+                aria-label="默认打开账号"
+                data-testid="startup-account-select"
+                value={desktopPrefs.startupAccountId ?? accounts[0]?.id ?? ""}
+                onChange={(e) =>
+                  updateDesktopPref("startupAccountId", e.target.value || null)
+                }
+              >
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.email}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">关闭主窗口后行为</div>
+              <div className="settings-row-desc">
+                可选择隐藏到系统托盘继续后台收信，或直接完全退出应用。
+              </div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="关闭主窗口后行为"
+              data-testid="close-behavior-select"
+              value={desktopPrefs.closeBehavior}
+              onChange={(e) =>
+                updateDesktopPref("closeBehavior", e.target.value as CloseBehavior)
+              }
+            >
+              <option value="tray">最小化到托盘（保持收信）</option>
+              <option value="quit">直接退出应用</option>
+            </select>
+          </div>
+
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">开机自动启动</div>
+              <div className="settings-row-desc">
+                登录桌面系统后自动启动 Smail 并恢复后台同步。
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autostart}
+              aria-label="开机自动启动"
+              data-testid="autostart-switch"
+              className={autostart ? "settings-switch settings-switch-on" : "settings-switch"}
+              onClick={() => void handleToggleAutostart()}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">时间格式</div>
+              <div className="settings-row-desc">控制邮件列表与详情页的时间显示格式。</div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="时间格式"
+              data-testid="time-format-select"
+              value={desktopPrefs.timeFormat}
+              onChange={(e) =>
+                updateDesktopPref("timeFormat", e.target.value as TimeFormat)
+              }
+            >
+              <option value="24h">24 小时制（14:30）</option>
+              <option value="12h">12 小时制（下午 2:30）</option>
+            </select>
+          </div>
+
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">菜单栏 / 灵动岛实时收发状态</div>
+              <div className="settings-row-desc">
+                发送大邮件或手动收信时在菜单栏/托盘展示进度与汇总数量；锁屏与共享屏幕时不暴露主题、发件人或正文。
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={desktopPrefs.liveActivityEnabled}
+              aria-label="菜单栏与灵动岛实时收发状态"
+              data-testid="live-activity-switch"
+              className={
+                desktopPrefs.liveActivityEnabled
+                  ? "settings-switch settings-switch-on"
+                  : "settings-switch"
+              }
+              onClick={() =>
+                updateDesktopPref("liveActivityEnabled", !desktopPrefs.liveActivityEnabled)
+              }
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-group-label">隐私与安全（应用锁）</h4>
+        <section className="settings-group">
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">启用离开自动锁定</div>
+              <div className="settings-row-desc">
+                遮挡全部主窗口、独立读信/写信窗口与侧栏，并暂停外部 MCP 新读写（不撤销授权）。注：应用锁仅保护界面视图，不代表本机数据库已全盘加密。
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={desktopPrefs.appLockEnabled}
+              aria-label="启用离开自动锁定"
+              data-testid="app-lock-switch"
+              className={
+                desktopPrefs.appLockEnabled
+                  ? "settings-switch settings-switch-on"
+                  : "settings-switch"
+              }
+              onClick={() =>
+                updateDesktopPref("appLockEnabled", !desktopPrefs.appLockEnabled)
+              }
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">闲置自动锁定时长</div>
+              <div className="settings-row-desc">
+                无操作达到设定时长后自动遮挡界面，回来后通过 Touch ID / 系统验证或本机口令解锁。
+              </div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="闲置自动锁定时长"
+              data-testid="app-lock-idle-select"
+              value={String(desktopPrefs.appLockIdleMinutes)}
+              onChange={(e) =>
+                updateDesktopPref(
+                  "appLockIdleMinutes",
+                  Number(e.target.value) as 0 | 1 | 5 | 15 | 30,
+                )
+              }
+            >
+              <option value="1">1 分钟</option>
+              <option value="5">5 分钟</option>
+              <option value="15">15 分钟</option>
+              <option value="30">30 分钟</option>
+              <option value="0">仅手动锁定</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row settings-action-row-stack">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">
+                本机解锁口令（{hasPasscode ? "已设置" : "未设置"}）
+              </div>
+              <div className="settings-row-desc">
+                macOS 支持 Touch ID / 系统身份验证；无指纹设备或 Linux / Windows 使用此处口令解锁（至少 4 位，留空保存可清除）。
+              </div>
+              <div className="ai-inline-row">
+                <input
+                  type="password"
+                  className="settings-input"
+                  aria-label="本机解锁口令"
+                  data-testid="app-lock-passcode-input"
+                  placeholder={hasPasscode ? "输入新口令（留空保存可清除）" : "设置至少 4 位解锁口令"}
+                  value={passcodeInput}
+                  onChange={(e) => setPasscodeInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="vault-secondary-btn"
+                  data-testid="app-lock-passcode-save"
+                  onClick={() => void handleSavePasscode()}
+                >
+                  保存口令
+                </button>
+                {onLockNow && (
+                  <button
+                    type="button"
+                    className="vault-primary-btn"
+                    data-testid="app-lock-now-btn"
+                    onClick={onLockNow}
+                  >
+                    <Lock size={13} aria-hidden="true" />
+                    立即锁定
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         </section>
       </div>

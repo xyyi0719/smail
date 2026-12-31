@@ -17,11 +17,25 @@
   box-sizing: border-box;
 }
 
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
   background: var(--surface-frame);
   color: var(--text-primary);
+}
+
+/* 防止 Radix Dialog 的 react-remove-scroll 改动 body 定位/边距导致 WebKitGTK 重建滚动层并把邮件列表/侧栏滚动条复位到顶部 */
+body[data-scroll-locked] {
+  position: static !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
 }
 
 button,
