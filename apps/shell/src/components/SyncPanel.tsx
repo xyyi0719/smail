@@ -1,15 +1,29 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { KeyRound, RefreshCw } from "lucide-react";
 import type { Account, Notice, SyncResult } from "../types";
 
 interface Props {
   account: Account;
-  onSynced: (result: SyncResult) => void;
+  onSynced: (result: SyncResult, accountId?: string) => void;
   onError: (message: string) => void;
   onNotice: (notice: Notice) => void;
   /** 账户信息变了（凭据存进 / 删掉）之后重新拉一遍账户列表。 */
   onChanged: () => void;
+  /** 由详情页统一展示「立即同步」主按钮时，隐藏行内重复的同步按钮。 */
+  hideSyncButton?: boolean;
+  /** 受控授权码输入值（与详情页「立即同步」共享一次性的内存态凭据）。 */
+  credentialValue?: string;
+  onCredentialChange?: (value: string) => void;
+  /** 受控「刚用于本次同步的授权码」状态。 */
+  lastCredentialValue?: string;
+  onLastCredentialChange?: (value: string) => void;
+  /** 保存成功后的可选回调（如收起更换授权码输入框）。 */
+  onSaved?: () => void;
+  /** 点击取消时的可选回调（仅在已有凭据并主动点击更换时出现）。 */
+  onCancel?: () => void;
+  /** 外部输入框 ref（如点击「重新登录 / 填写授权码」时聚焦）。 */
+  inputRef?: RefObject<HTMLInputElement | null>;
 }
 
 /**
@@ -26,15 +40,36 @@ function SyncPanel({
   onError,
   onNotice,
   onChanged,
+  hideSyncButton = false,
+  credentialValue,
+  onCredentialChange,
+  lastCredentialValue,
+  onLastCredentialChange,
+  onSaved,
+  onCancel,
+  inputRef,
 }: Props) {
-  const [credential, setCredential] = useState("");
+  const [innerCredential, setInnerCredential] = useState("");
   /**
    * 刚用过的那次授权码。
    * 同步成功后输入框会清空，另留一份在内存里方便用户随后一键存入系统钥匙串。
    */
-  const [lastCredential, setLastCredential] = useState("");
+  const [innerLastCredential, setInnerLastCredential] = useState("");
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const credential = credentialValue ?? innerCredential;
+  const lastCredential = lastCredentialValue ?? innerLastCredential;
+
+  const setCredential = (value: string) => {
+    if (onCredentialChange) onCredentialChange(value);
+    else setInnerCredential(value);
+  };
+
+  const setLastCredential = (value: string) => {
+    if (onLastCredentialChange) onLastCredentialChange(value);
+    else setInnerLastCredential(value);
+  };
 
   const run = async () => {
     setBusy(true);
@@ -46,7 +81,7 @@ function SyncPanel({
       });
       setLastCredential(credential);
       setCredential("");
-      onSynced(result);
+      onSynced(result, account.id);
     } catch (e) {
       onError(String(e));
     } finally {
@@ -73,6 +108,7 @@ function SyncPanel({
         text: "授权码已保存到系统凭据库，以后不用再输",
       });
       onChanged();
+      onSaved?.();
     } catch (e) {
       const msg = String(e);
       onNotice({
@@ -94,34 +130,37 @@ function SyncPanel({
         <label className="sync-label" htmlFor={`cred-${account.id}`}>
           IMAP 授权码
         </label>
-        <span className="sync-label-note">默认仅本次同步有效，不写入数据库</span>
+        <span className="sync-label-note">默认仅本次同步有效，保存后写入系统钥匙串</span>
       </div>
 
       <div className="sync-control-row">
         <input
+          ref={inputRef}
           id={`cred-${account.id}`}
           type="password"
           className="sync-input"
           value={credential}
           autoComplete="off"
           onChange={(e) => setCredential(e.target.value)}
-          placeholder={hasSaved ? "输入新授权码以替换（留空则使用钥匙串）" : "输入 16 位客户端授权码"}
+          placeholder={hasSaved ? "输入新的客户端授权码" : "输入客户端授权码（如 16 位授权码）"}
         />
         <div className="sync-actions">
-          <button
-            type="button"
-            className="account-sync"
-            disabled={!canSync}
-            onClick={() => void run()}
-          >
-            <RefreshCw
-              size={13}
-              strokeWidth={2.1}
-              aria-hidden="true"
-              className={busy ? "spin" : undefined}
-            />
-            {busy ? "同步中…" : "同步"}
-          </button>
+          {!hideSyncButton && (
+            <button
+              type="button"
+              className="account-sync"
+              disabled={!canSync}
+              onClick={() => void run()}
+            >
+              <RefreshCw
+                size={13}
+                strokeWidth={2.1}
+                aria-hidden="true"
+                className={busy ? "spin" : undefined}
+              />
+              {busy ? "同步中…" : "同步"}
+            </button>
+          )}
           <button
             type="button"
             className="account-save-credential"
@@ -133,6 +172,20 @@ function SyncPanel({
             <KeyRound size={13} strokeWidth={2} aria-hidden="true" />
             {saving ? "保存中…" : "保存授权码"}
           </button>
+          {onCancel && (
+            <button
+              type="button"
+              className="settings-row-action acct-inline-cancel"
+              disabled={saving}
+              onClick={() => {
+                setCredential("");
+                setLastCredential("");
+                onCancel();
+              }}
+            >
+              取消
+            </button>
+          )}
         </div>
       </div>
 

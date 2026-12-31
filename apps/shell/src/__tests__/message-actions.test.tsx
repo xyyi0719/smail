@@ -294,6 +294,8 @@ describe("0 账户欢迎页、删除确认与搜索键盘导航", () => {
     const backend = richBackend();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await user.click(screen.getByRole("button", { name: ACCOUNT_EMAIL }));
+    await settle();
 
     await user.click(screen.getByRole("button", { name: "删除账户" }));
     await settle();

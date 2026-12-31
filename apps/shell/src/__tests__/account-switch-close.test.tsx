@@ -241,6 +241,9 @@ describe("切换账号自动关闭已打开邮件（#43）", () => {
     await settle();
     await user.click(screen.getByRole("button", { name: ACCOUNT_B }));
     await settle();
+    // 第一次 Escape 从账户详情返回列表，第二次 Escape 关闭设置模态
+    await user.keyboard("{Escape}");
+    await settle();
     await user.keyboard("{Escape}");
     await settle();
 

@@ -31,6 +31,12 @@ function backendWithAccount() {
   });
 }
 
+async function enterFirstAccountDetail(user: Awaited<ReturnType<typeof renderApp>>["user"]) {
+  const item = await screen.findByTestId("account-item");
+  await user.click(within(item).getByRole("button"));
+  await settle();
+}
+
 describe("账户列表", () => {
   it("账户条目里没有嵌套的 button", async () => {
     const backend = backendWithAccount();
@@ -47,12 +53,16 @@ describe("账户列表", () => {
     expect(item.querySelector("button button")).toBeNull();
   });
 
-  it("「忘记凭据」会调用 forget_credential", async () => {
+  it("「忘记凭据」会经二次确认后调用 forget_credential", async () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
 
     await user.click(await screen.findByRole("button", { name: "忘记凭据" }));
+    await settle();
+    expect(screen.getByTestId("forget-credential-confirm")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "确认移除" }));
     await settle();
 
     const calls = backend.callsTo("forget_credential");
@@ -65,8 +75,11 @@ describe("账户列表", () => {
     backend.forgetError = new Error("凭据管理器不可用");
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
 
     await user.click(await screen.findByRole("button", { name: "忘记凭据" }));
+    await settle();
+    await user.click(screen.getByRole("button", { name: "确认移除" }));
     await settle();
 
     const notice = screen.getByTestId("app-notice");
@@ -80,8 +93,11 @@ describe("账户列表", () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
 
     await user.click(await screen.findByRole("button", { name: "忘记凭据" }));
+    await settle();
+    await user.click(screen.getByRole("button", { name: "确认移除" }));
     await settle();
 
     const notice = screen.getByTestId("app-notice");
@@ -95,6 +111,8 @@ describe("授权码保存", () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
+    await user.click(screen.getByTestId("account-change-credential-btn"));
 
     const input = await screen.findByLabelText(/IMAP 授权码/);
     await user.type(input, CREDENTIAL);
@@ -115,6 +133,8 @@ describe("授权码保存", () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
+    await user.click(screen.getByTestId("account-change-credential-btn"));
 
     const input = await screen.findByLabelText(/IMAP 授权码/);
     // 输入框本身是密码框，明文不会被显示出来。
@@ -131,8 +151,8 @@ describe("授权码保存", () => {
     );
     await settle();
 
-    // 存完之后连输入框里都不留明文。
-    expect(screen.getByLabelText(/IMAP 授权码/)).toHaveValue("");
+    // 存完之后自动收起编辑器且页面不留任何明文。
+    expect(screen.queryByLabelText(/IMAP 授权码/)).toBeNull();
     expect(document.body.textContent ?? "").not.toContain(CREDENTIAL);
   });
 
@@ -141,6 +161,8 @@ describe("授权码保存", () => {
     backend.saveError = new Error("当前平台暂不支持保存凭据");
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
+    await user.click(screen.getByTestId("account-change-credential-btn"));
 
     const input = await screen.findByLabelText(/IMAP 授权码/);
     await user.type(input, CREDENTIAL);
@@ -160,6 +182,8 @@ describe("授权码保存", () => {
     backend.saveError = new Error("保存授权码失败：Secret Service 不可用");
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
+    await user.click(screen.getByTestId("account-change-credential-btn"));
 
     const input = await screen.findByLabelText(/IMAP 授权码/);
     await user.type(input, CREDENTIAL);
@@ -181,12 +205,24 @@ describe("授权码保存", () => {
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
 
+    await user.click(screen.getByRole("button", { name: "one@163.com" }));
+    await user.click(screen.getByTestId("account-change-credential-btn"));
+    await user.click(screen.getByTestId("account-advanced-toggle"));
     await user.type(await screen.findByLabelText(/IMAP 授权码/), CREDENTIAL);
     await user.type(await screen.findByLabelText(/私钥 PEM/), "-----BEGIN TEST-----");
 
+    await user.click(screen.getByTestId("account-detail-back"));
     await user.click(screen.getByRole("button", { name: "two@qq.com" }));
     await settle();
 
+    // 切换账户后默认收起更换输入框与高级设置；重新展开后确认输入为空
+    expect(screen.queryByLabelText(/IMAP 授权码/)).toBeNull();
+    expect(screen.getByTestId("account-advanced-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    await user.click(screen.getByTestId("account-change-credential-btn"));
+    await user.click(screen.getByTestId("account-advanced-toggle"));
     expect(await screen.findByLabelText(/IMAP 授权码/)).toHaveValue("");
     expect(await screen.findByLabelText(/私钥 PEM/)).toHaveValue("");
   });
@@ -195,9 +231,11 @@ describe("授权码保存", () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await enterFirstAccountDetail(user);
+    await user.click(screen.getByTestId("account-change-credential-btn"));
 
     await user.type(await screen.findByLabelText(/IMAP 授权码/), CREDENTIAL);
-    await user.click(screen.getByRole("button", { name: "同步" }));
+    await user.click(screen.getByTestId("account-sync-now"));
     await settle();
 
     expect(screen.getByTestId("app-notice")).toHaveTextContent("同步完成");

@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -18,7 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import type { Account, Notice, ProxySettings, SyncResult } from "../types";
+import type { Account, Notice, ProxySettings, SyncResult, SyncState } from "../types";
 import AccountList from "./AccountList";
 import ContactsPanel from "./ContactsPanel";
 import GeneralPanel from "./GeneralPanel";
@@ -155,11 +155,16 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialTab?: SettingsTab;
+  initialDetailAccountId?: string | null;
   accounts: Account[];
   accountId: string | null;
+  syncStates?: Record<string, SyncState>;
+  syncErrors?: Record<string, string>;
+  lastSyncAtByAccount?: Record<string, number>;
   onSelectAccount: (account: Account) => void;
   onDeleteAccount: (id: string) => void;
-  onSynced: (result: SyncResult) => void;
+  onSynced: (result: SyncResult, accountId?: string) => void;
+  onSyncFailed?: (accountId: string, message: string) => void;
   onError: (message: string) => void;
   onNotice: (notice: Notice) => void;
   onChanged: () => void;
@@ -176,11 +181,16 @@ export default function SettingsModal({
   open,
   onOpenChange,
   initialTab = "accounts",
+  initialDetailAccountId = null,
   accounts,
   accountId,
+  syncStates,
+  syncErrors,
+  lastSyncAtByAccount,
   onSelectAccount,
   onDeleteAccount,
   onSynced,
+  onSyncFailed,
   onError,
   onNotice,
   onChanged,
@@ -198,6 +208,8 @@ export default function SettingsModal({
     loadVaultSyncStatus(),
   );
   const [proxyActive, setProxyActive] = useState(false);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const escapeBackRef = useRef<(() => boolean) | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -286,6 +298,11 @@ export default function SettingsModal({
           className="settings-modal"
           data-platform={platform}
           aria-describedby={undefined}
+          onEscapeKeyDown={(event) => {
+            if (tab === "accounts" && escapeBackRef.current?.()) {
+              event.preventDefault();
+            }
+          }}
           onInteractOutside={(event) => {
             if (event.target instanceof Element && event.target.closest(".toast-stack")) {
               event.preventDefault();
@@ -386,12 +403,21 @@ export default function SettingsModal({
           <div className="settings-main">
             {feedback && <div className="settings-feedback">{feedback}</div>}
 
-            <div className="settings-body">
+            <div className="settings-body" ref={bodyScrollRef}>
               <div className="settings-content-inner">
                 {tab === "accounts" && (
                   <AccountList
                     accounts={accounts}
                     selectedId={accountId}
+                    initialDetailId={initialDetailAccountId}
+                    syncStates={syncStates}
+                    syncErrors={syncErrors}
+                    lastSyncAtByAccount={lastSyncAtByAccount}
+                    scrollContainerRef={bodyScrollRef}
+                    onRegisterEscapeBack={(handler) => {
+                      escapeBackRef.current = handler;
+                    }}
+                    onSyncFailed={onSyncFailed}
                     onSelect={onSelectAccount}
                     onDelete={onDeleteAccount}
                     onSynced={onSynced}
