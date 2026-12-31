@@ -12,8 +12,16 @@ import {
   Trash2,
 } from "lucide-react";
 import type { Account, Notice, SyncResult } from "../types";
-import { PROVIDER_LABELS, SYNC_MODE_LABELS, TLS_LABELS } from "../types";
+import { PROVIDER_LABELS, TLS_LABELS } from "../types";
 import { avatarHue, avatarInitial } from "../avatar";
+import {
+  formatSyncInterval,
+  getDefaultSyncIntervalSecs,
+  isAccountFollowDefaultInterval,
+  isPresetSyncInterval,
+  setAccountFollowDefaultInterval,
+  SYNC_INTERVAL_OPTIONS,
+} from "../syncInterval";
 import ConfirmDialog from "./ConfirmDialog";
 import SyncPanel from "./SyncPanel";
 import DkimPanel from "./DkimPanel";
@@ -48,7 +56,33 @@ function AccountList({
   onAddAccount,
 }: Props) {
   const [deleteTarget, setDeleteTarget] = useState<Account | null>(null);
+  const [savingInterval, setSavingInterval] = useState(false);
   const selected = accounts.find((account) => account.id === selectedId) ?? accounts[0] ?? null;
+  const defaultInterval = getDefaultSyncIntervalSecs();
+
+  const handleIntervalChange = async (account: Account, rawValue: string) => {
+    const followDefault = rawValue === "follow";
+    const nextSecs = followDefault ? defaultInterval : Number(rawValue);
+    setSavingInterval(true);
+    try {
+      await invoke<Account>("update_account_sync_interval", {
+        id: account.id,
+        pollIntervalSecs: nextSecs,
+      });
+      setAccountFollowDefaultInterval(account.id, followDefault);
+      onNotice({
+        kind: "ok",
+        text: followDefault
+          ? `已切换为跟随通用（${formatSyncInterval(nextSecs)}）`
+          : `自动收信间隔已保存：${formatSyncInterval(nextSecs)}`,
+      });
+      onChanged();
+    } catch (e) {
+      onError(String(e));
+    } finally {
+      setSavingInterval(false);
+    }
+  };
 
   const forget = async (account: Account) => {
     try {
@@ -268,10 +302,48 @@ function AccountList({
                   <Clock size={14} strokeWidth={1.9} aria-hidden="true" />
                   同步方式
                 </span>
-                <span className="settings-kv-val tabular">
-                  {SYNC_MODE_LABELS[selected.syncMode]}
-                  {selected.syncMode === "poll" ? ` · 每 ${selected.pollIntervalSecs} 秒` : ""}
+                <span className="settings-kv-val" data-testid="account-sync-mode">
+                  {selected.syncMode === "idle" ? "实时推送（IDLE）" : "定时轮询"}
                 </span>
+              </div>
+
+              <div className="settings-kv-row">
+                <span className="settings-kv-key-with-icon">
+                  <Clock size={14} strokeWidth={1.9} aria-hidden="true" />
+                  自动收信间隔
+                </span>
+                <select
+                  className="settings-select settings-select-wide"
+                  aria-label="自动收信间隔"
+                  data-testid="account-sync-interval-select"
+                  title={
+                    selected.syncMode === "idle"
+                      ? "实时推送（IDLE）断开或不支持时，按此间隔兜底检查"
+                      : "控制后台定时检查新邮件的频率；选择「手动」后仅点击收件箱刷新"
+                  }
+                  disabled={savingInterval}
+                  value={
+                    isAccountFollowDefaultInterval(selected.id)
+                      ? "follow"
+                      : String(selected.pollIntervalSecs)
+                  }
+                  onChange={(e) => void handleIntervalChange(selected, e.target.value)}
+                >
+                  <option value="follow">
+                    {`跟随通用（${formatSyncInterval(defaultInterval)}）`}
+                  </option>
+                  {SYNC_INTERVAL_OPTIONS.map((opt) => (
+                    <option key={opt.secs} value={String(opt.secs)}>
+                      {opt.label}
+                    </option>
+                  ))}
+                  {!isAccountFollowDefaultInterval(selected.id) &&
+                    !isPresetSyncInterval(selected.pollIntervalSecs) && (
+                      <option value={String(selected.pollIntervalSecs)}>
+                        {formatSyncInterval(selected.pollIntervalSecs)}
+                      </option>
+                    )}
+                </select>
               </div>
             </section>
           </div>

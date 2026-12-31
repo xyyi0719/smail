@@ -351,7 +351,9 @@ export default function SettingsModal({
                   />
                 )}
 
-                {tab === "general" && <GeneralPanel />}
+                {tab === "general" && (
+                  <GeneralPanel accounts={accounts} onChanged={onChanged} />
+                )}
 
                 {tab === "contacts" && <ContactsPanel />}
 

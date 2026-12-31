@@ -86,7 +86,10 @@ describe("重新拉取列表后状态不丢", () => {
     await user.click(screen.getByRole("button", { name: "同步" }));
     await settle();
 
-    expect(backend.callsTo("sync_account")).toHaveLength(1);
+    // 点击「收件箱」会触发一次增量刷新（#62），设置内再点「同步」会带授权码同步一次。
+    const syncCalls = backend.callsTo("sync_account");
+    expect(syncCalls).toHaveLength(2);
+    expect(syncCalls[syncCalls.length - 1]?.args.credential).toBe("sync-credential");
 
     // 设置是模态（开着时主界面被标成 aria-hidden）：关掉它才能查列表。
     await user.click(screen.getByRole("button", { name: "关闭设置" }));

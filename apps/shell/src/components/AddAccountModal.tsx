@@ -17,6 +17,13 @@ import {
   SYNC_MODE_LABELS,
   TLS_LABELS,
 } from "../types";
+import {
+  formatSyncInterval,
+  getDefaultSyncIntervalSecs,
+  isPresetSyncInterval,
+  setAccountFollowDefaultInterval,
+  SYNC_INTERVAL_OPTIONS,
+} from "../syncInterval";
 
 /** 服务商画廊的顺序：国内常用的在前，各自使用柔和色相区分。 */
 const PROVIDERS: Array<{ id: ProviderKind; glyph: string; hue: number }> = [
@@ -47,6 +54,13 @@ const EMPTY: NewAccountRequest = {
   pollIntervalSecs: 300,
 };
 
+function createInitialForm(): NewAccountRequest {
+  return {
+    ...EMPTY,
+    pollIntervalSecs: getDefaultSyncIntervalSecs(),
+  };
+}
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -67,7 +81,7 @@ export default function AddAccountModal({
   feedback,
 }: Props) {
   const [step, setStep] = useState<"pick" | "form">("pick");
-  const [form, setForm] = useState<NewAccountRequest>(EMPTY);
+  const [form, setForm] = useState<NewAccountRequest>(() => createInitialForm());
   const [credential, setCredential] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -76,7 +90,7 @@ export default function AddAccountModal({
   useEffect(() => {
     if (!open) return;
     setStep("pick");
-    setForm(EMPTY);
+    setForm(createInitialForm());
     setCredential("");
     setAdvanced(false);
     setError(null);
@@ -111,7 +125,7 @@ export default function AddAccountModal({
   const pick = (provider: ProviderKind) => {
     const preset = PROVIDER_PRESETS[provider];
     setForm({
-      ...EMPTY,
+      ...createInitialForm(),
       provider,
       ...(preset
         ? {
@@ -135,7 +149,22 @@ export default function AddAccountModal({
     setBusy(true);
     setError(null);
     try {
-      const account = await invoke<Account>("create_account", { request: form });
+      const requestedInterval = form.pollIntervalSecs;
+      const defaultInterval = getDefaultSyncIntervalSecs();
+      // smail-api 要求 create_account 时 pollIntervalSecs > 0；若用户选择「手动（0）」，
+      // 先以合法默认值创建，再立即通过 update_account_sync_interval 切到 0。
+      const createPayload: NewAccountRequest =
+        requestedInterval === 0 ? { ...form, pollIntervalSecs: 300 } : form;
+      let account = await invoke<Account>("create_account", { request: createPayload });
+      if (requestedInterval === 0) {
+        account = await invoke<Account>("update_account_sync_interval", {
+          id: account.id,
+          pollIntervalSecs: 0,
+        });
+      }
+      if (requestedInterval === defaultInterval) {
+        setAccountFollowDefaultInterval(account.id, true);
+      }
       let credentialSaved = false;
       // Google 应用专用密码展示为 4×4 带空格分段，粘贴时自动去掉空白。
       const normalizedCredential =
@@ -374,14 +403,22 @@ export default function AddAccountModal({
                       </label>
 
                       <label className="field">
-                        <span>轮询间隔（秒）</span>
-                        <input
-                          type="number"
-                          value={form.pollIntervalSecs}
+                        <span>自动收信间隔</span>
+                        <select
+                          value={String(form.pollIntervalSecs)}
                           onChange={(e) => set("pollIntervalSecs", Number(e.target.value))}
-                          min={1}
-                          required
-                        />
+                        >
+                          {SYNC_INTERVAL_OPTIONS.map((opt) => (
+                            <option key={opt.secs} value={String(opt.secs)}>
+                              {opt.label}
+                            </option>
+                          ))}
+                          {!isPresetSyncInterval(form.pollIntervalSecs) && (
+                            <option value={String(form.pollIntervalSecs)}>
+                              {formatSyncInterval(form.pollIntervalSecs)}
+                            </option>
+                          )}
+                        </select>
                       </label>
 
                       <label className="field">

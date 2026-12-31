@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertCircle, CheckCircle2, Clock, Image as ImageIcon, Palette, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Image as ImageIcon, Palette, RefreshCw, Trash2 } from "lucide-react";
+import type { Account } from "../types";
+import {
+  formatSyncInterval,
+  getDefaultSyncIntervalSecs,
+  isAccountFollowDefaultInterval,
+  setDefaultSyncIntervalSecs,
+  SYNC_INTERVAL_OPTIONS,
+} from "../syncInterval";
 import {
   clearClientAvatarCache,
   isDomainAvatarEnabled,
@@ -27,11 +35,21 @@ import {
 } from "../readingPrefs";
 
 /**
- * 通用与显示设置面板：控制品牌域名 Logo 头像开关与本地图标缓存清理。
+ * 通用与显示设置面板：控制品牌域名 Logo 头像开关、自动收信默认间隔与本地图标缓存清理。
  */
-export default function GeneralPanel() {
+export default function GeneralPanel({
+  accounts = [],
+  onChanged,
+}: {
+  accounts?: Account[];
+  onChanged?: () => void;
+} = {}) {
   const [domainAvatar, setDomainAvatar] = useState<boolean>(() => isDomainAvatarEnabled());
   const [sendDelay, setSendDelay] = useState<SendDelaySeconds>(() => getSendDelaySeconds());
+  const [defaultSyncInterval, setDefaultSyncInterval] = useState<number>(() =>
+    getDefaultSyncIntervalSecs(),
+  );
+  const [updatingInterval, setUpdatingInterval] = useState(false);
   const [appearance, setAppearance] = useState<AppearancePrefs>(() => loadAppearance());
   const [autoCloseOnSwitch, setAutoCloseOnSwitch] = useState<boolean>(() =>
     isAutoCloseOnAccountSwitchEnabled(),
@@ -88,6 +106,50 @@ export default function GeneralPanel() {
       setFeedback({ kind: "err", text: String(e) });
     } finally {
       setClearing(false);
+    }
+  };
+
+  const handleDefaultSyncIntervalChange = async (nextSecs: number) => {
+    setDefaultSyncInterval(nextSecs);
+    setDefaultSyncIntervalSecs(nextSecs);
+    setFeedback(null);
+
+    const following = accounts.filter((acc) => isAccountFollowDefaultInterval(acc.id));
+    if (following.length === 0) {
+      setFeedback({
+        kind: "ok",
+        text: `默认自动收信间隔已设为「${formatSyncInterval(nextSecs)}」。`,
+      });
+      return;
+    }
+
+    setUpdatingInterval(true);
+    try {
+      let failed = 0;
+      for (const acc of following) {
+        try {
+          await invoke<Account>("update_account_sync_interval", {
+            id: acc.id,
+            pollIntervalSecs: nextSecs,
+          });
+        } catch {
+          failed += 1;
+        }
+      }
+      onChanged?.();
+      setFeedback(
+        failed > 0
+          ? {
+              kind: "err",
+              text: `默认间隔已更新，但有 ${failed} 个跟随通用的邮箱同步失败。`,
+            }
+          : {
+              kind: "ok",
+              text: `默认自动收信间隔已设为「${formatSyncInterval(nextSecs)}」，并已同步至 ${following.length} 个跟随通用的邮箱。`,
+            },
+      );
+    } finally {
+      setUpdatingInterval(false);
     }
   };
 
@@ -223,6 +285,37 @@ export default function GeneralPanel() {
               <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
               {clearing ? "清理中…" : "清除图标缓存"}
             </button>
+          </div>
+        </section>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-group-label">收信</h4>
+        <section className="settings-group">
+          <div className="settings-action-row">
+            <span className="settings-row-icon settings-row-icon-brand" aria-hidden="true">
+              <RefreshCw size={15} strokeWidth={1.9} />
+            </span>
+            <div className="settings-row-copy">
+              <div className="settings-row-title">默认自动收信间隔</div>
+              <div className="settings-row-desc">
+                作为新增邮箱的默认值；已勾选「跟随通用」的邮箱也会同步应用。选择「手动」后仅点击收件箱或按快捷键刷新。
+              </div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="默认自动收信间隔"
+              data-testid="default-sync-interval-select"
+              disabled={updatingInterval}
+              value={String(defaultSyncInterval)}
+              onChange={(e) => void handleDefaultSyncIntervalChange(Number(e.target.value))}
+            >
+              {SYNC_INTERVAL_OPTIONS.map((opt) => (
+                <option key={opt.secs} value={String(opt.secs)}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
         </section>
       </div>

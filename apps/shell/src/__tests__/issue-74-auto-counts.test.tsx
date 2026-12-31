@@ -244,14 +244,14 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
     const unifiedBtn = screen.getByTestId("unified-inbox-btn");
     expect(unifiedBtn).toHaveAttribute("data-badge-tone", "inbox");
     expect(unifiedBtn).toHaveAttribute("data-has-count", "true");
-    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（5）");
+    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（5，点击刷新）");
     expect(unifiedBtn.querySelector(".folder-link-count-inbox")?.textContent).toBe("5");
     expect(unifiedBtn.querySelector(".folder-link-count-inbox")).toHaveAttribute("aria-label", "5 封");
 
     await user.click(screen.getAllByRole("button", { name: "删除此邮件" })[0]!);
     await settle();
     expect(unifiedBtn.querySelector(".folder-link-count-inbox")?.textContent).toBe("4");
-    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（4）");
+    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（4，点击刷新）");
 
     cleanup();
 
