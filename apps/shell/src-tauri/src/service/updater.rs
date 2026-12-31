@@ -12,7 +12,8 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,113 @@ const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/xyyi0719/smail/release
 const ALLOWED_CDN_PREFIX: &str = "https://objects.githubusercontent.com/";
 const MAX_DOWNLOAD_BYTES: u64 = 300 * 1024 * 1024;
 const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
+const DEFAULT_RATE_LIMIT_COOLDOWN_SECS: u64 = 60;
+const MAX_RATE_LIMIT_COOLDOWN_SECS: u64 = 86_400;
+
+static RATE_LIMIT_UNTIL_UNIX: OnceLock<Mutex<Option<u64>>> = OnceLock::new();
+
+fn rate_limit_slot() -> &'static Mutex<Option<u64>> {
+    RATE_LIMIT_UNTIL_UNIX.get_or_init(|| Mutex::new(None))
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// 解析限流响应头（优先 `Retry-After` 秒数，其次 `X-RateLimit-Reset` Unix 时间戳）。
+pub fn parse_retry_after_secs(
+    retry_after: Option<&str>,
+    ratelimit_reset: Option<&str>,
+    now_unix: u64,
+) -> Option<u64> {
+    if let Some(secs) = retry_after
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<u64>().ok())
+        .filter(|&n| n > 0)
+    {
+        return Some(secs.min(MAX_RATE_LIMIT_COOLDOWN_SECS));
+    }
+    let reset = ratelimit_reset
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| s.parse::<u64>().ok())?;
+    let wait = reset.saturating_sub(now_unix);
+    (wait > 0).then(|| wait.min(MAX_RATE_LIMIT_COOLDOWN_SECS))
+}
+
+/// 将等待秒数格式化为中文提示时长。
+pub fn format_retry_wait(secs: u64) -> String {
+    if secs < 60 {
+        format!("{secs} 秒")
+    } else if secs < 3600 {
+        format!("{} 分钟", secs.div_ceil(60))
+    } else {
+        format!("约 {} 小时", secs.div_ceil(3600))
+    }
+}
+
+/// 根据 HTTP 状态码、限流响应头与响应体区分限流、访问被拒与其他异常；返回 `(提示文案, 冷却秒数)`。
+pub fn classify_check_http_error(
+    status: u16,
+    retry_after: Option<&str>,
+    ratelimit_remaining: Option<&str>,
+    ratelimit_reset: Option<&str>,
+    body: &str,
+    now_unix: u64,
+) -> (String, Option<u64>) {
+    let is_rate_limited = status == 429
+        || (status == 403
+            && (ratelimit_remaining.is_some_and(|v| v.trim() == "0")
+                || retry_after.is_some_and(|v| !v.trim().is_empty())
+                || body.to_ascii_lowercase().contains("rate limit")));
+
+    if is_rate_limited {
+        let explicit_wait = parse_retry_after_secs(retry_after, ratelimit_reset, now_unix);
+        let msg = match explicit_wait {
+            Some(secs) => format!(
+                "GitHub 接口请求过于频繁（HTTP {status}），请在 {} 后重试",
+                format_retry_wait(secs)
+            ),
+            None => format!("GitHub 接口请求过于频繁（HTTP {status}），请稍后再试"),
+        };
+        return (
+            msg,
+            Some(explicit_wait.unwrap_or(DEFAULT_RATE_LIMIT_COOLDOWN_SECS)),
+        );
+    }
+
+    if status == 403 {
+        return (
+            "GitHub 拒绝了检查更新请求（HTTP 403），可能是访问受限或策略拦截".to_string(),
+            None,
+        );
+    }
+
+    (format!("检查更新失败：GitHub 返回 HTTP {status}"), None)
+}
+
+fn check_rate_limit_cooldown(now_unix: u64) -> Option<String> {
+    let guard = rate_limit_slot().lock().ok()?;
+    let until = (*guard)?;
+    if until > now_unix {
+        let remain = until - now_unix;
+        return Some(format!(
+            "GitHub 接口请求过于频繁，冷却中，请在 {} 后重试",
+            format_retry_wait(remain)
+        ));
+    }
+    None
+}
+
+fn set_rate_limit_cooldown(wait_secs: Option<u64>) {
+    if let Ok(mut guard) = rate_limit_slot().lock() {
+        *guard = wait_secs.map(|s| now_unix_secs().saturating_add(s));
+    }
+}
 
 /// 前端实时进度事件名（`update://progress`）。
 pub const UPDATE_PROGRESS_EVENT: &str = "update://progress";
@@ -189,6 +297,11 @@ fn http_agent(connect_secs: u64, global_secs: u64) -> ureq::Agent {
 
 /// 查询 GitHub 最新正式 Release 并对比当前版本。
 pub fn check_latest_release(current_version: &str) -> Result<UpdateCheckResult, String> {
+    let now_unix = now_unix_secs();
+    if let Some(msg) = check_rate_limit_cooldown(now_unix) {
+        return Err(msg);
+    }
+
     let agent = http_agent(6, 15);
     let ua = format!("Smail/{current_version}");
     let resp = agent
@@ -199,12 +312,38 @@ pub fn check_latest_release(current_version: &str) -> Result<UpdateCheckResult, 
         .map_err(|e| format!("无法连接 GitHub 检查更新：{e}"))?;
 
     let status = resp.status().as_u16();
-    if status == 403 || status == 429 {
-        return Err("GitHub 接口请求过于频繁，请稍后再试".to_string());
-    }
     if status != 200 {
-        return Err(format!("检查更新失败：GitHub 返回 HTTP {status}"));
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let ratelimit_remaining = resp
+            .headers()
+            .get("x-ratelimit-remaining")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let ratelimit_reset = resp
+            .headers()
+            .get("x-ratelimit-reset")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let body = resp.into_body().read_to_string().unwrap_or_default();
+        let (msg, cooldown_secs) = classify_check_http_error(
+            status,
+            retry_after.as_deref(),
+            ratelimit_remaining.as_deref(),
+            ratelimit_reset.as_deref(),
+            &body,
+            now_unix_secs(),
+        );
+        if cooldown_secs.is_some() {
+            set_rate_limit_cooldown(cooldown_secs);
+        }
+        return Err(msg);
     }
+
+    set_rate_limit_cooldown(None);
 
     let text = resp
         .into_body()
@@ -484,5 +623,60 @@ mod tests {
             select_platform_asset(&assets, "android").map(|a| a.name.as_str()),
             Some("app-universal-release.apk")
         );
+    }
+
+    #[test]
+    fn distinguishes_rate_limit_forbidden_and_other_http_errors() {
+        let now = 1_700_000_000;
+        let (msg, wait) = classify_check_http_error(429, Some("120"), None, None, "", now);
+        assert_eq!(wait, Some(120));
+        assert!(
+            msg.contains("请求过于频繁") && msg.contains("2 分钟"),
+            "{msg}"
+        );
+
+        let (msg, wait) =
+            classify_check_http_error(403, None, Some("0"), Some(&(now + 90).to_string()), "", now);
+        assert_eq!(wait, Some(90));
+        assert!(
+            msg.contains("请求过于频繁") && msg.contains("2 分钟"),
+            "{msg}"
+        );
+
+        let (msg, wait) = classify_check_http_error(403, None, Some("59"), None, "Forbidden", now);
+        assert_eq!(wait, None);
+        assert!(
+            msg.contains("拒绝了检查更新请求") && !msg.contains("过于频繁"),
+            "{msg}"
+        );
+
+        let (msg, wait) =
+            classify_check_http_error(403, None, None, None, "API rate limit exceeded", now);
+        assert_eq!(wait, Some(DEFAULT_RATE_LIMIT_COOLDOWN_SECS));
+        assert!(
+            msg.contains("请求过于频繁") && msg.contains("请稍后再试"),
+            "{msg}"
+        );
+
+        let (msg, wait) = classify_check_http_error(502, None, None, None, "", now);
+        assert_eq!(wait, None);
+        assert_eq!(msg, "检查更新失败：GitHub 返回 HTTP 502");
+    }
+
+    #[test]
+    fn parses_retry_after_and_formats_wait_duration() {
+        let now = 1_700_000_000;
+        assert_eq!(parse_retry_after_secs(Some("45"), None, now), Some(45));
+        assert_eq!(
+            parse_retry_after_secs(None, Some(&(now + 300).to_string()), now),
+            Some(300)
+        );
+        assert_eq!(
+            parse_retry_after_secs(None, Some(&(now - 10).to_string()), now),
+            None
+        );
+        assert_eq!(format_retry_wait(45), "45 秒");
+        assert_eq!(format_retry_wait(90), "2 分钟");
+        assert_eq!(format_retry_wait(3601), "约 2 小时");
     }
 }

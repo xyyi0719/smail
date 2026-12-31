@@ -22,7 +22,10 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import UpdatePanel from "../components/UpdatePanel";
+import UpdatePanel, {
+  describeUpdateCheckError,
+  runUpdateCheck,
+} from "../components/UpdatePanel";
 
 describe("UpdatePanel 检查与静默更新", () => {
   beforeEach(() => {
@@ -116,5 +119,129 @@ describe("UpdatePanel 检查与静默更新", () => {
     await waitFor(() => {
       expect(screen.getByTestId("update-feedback")).toHaveTextContent("当前已是最新版本");
     });
+  });
+
+  it("检查期间显示旋转图标与循环进度条，完成后停止并清除旧错误 (#59/#60)", async () => {
+    let resolveCheck!: (val: unknown) => void;
+    invokeMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCheck = resolve;
+        }),
+    );
+
+    const user = userEvent.setup();
+    render(<UpdatePanel currentVersion="0.4.2" />);
+
+    const btn = screen.getByTestId("check-update-btn");
+    await user.click(btn);
+
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveTextContent("检查中…");
+    expect(btn.querySelector("svg")).toHaveClass("spin");
+
+    const checkingBar = screen.getByTestId("update-checking-progress");
+    const progressEl = checkingBar.querySelector('[role="progressbar"]');
+    expect(progressEl).not.toBeNull();
+    expect(progressEl).not.toHaveAttribute("aria-valuenow");
+    expect(checkingBar).not.toHaveTextContent("%");
+
+    resolveCheck({
+      currentVersion: "0.4.2",
+      latestVersion: "0.4.2",
+      hasUpdate: false,
+      releaseUrl: "https://github.com/xyyi0719/smail/releases/latest",
+      notes: "",
+      publishedAt: null,
+      assetName: null,
+      assetUrl: null,
+      assetSize: null,
+      assetSha256: null,
+      supportsSilentUpdate: false,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("update-feedback")).toHaveTextContent("当前已是最新版本 v0.4.2");
+    });
+    expect(btn).not.toBeDisabled();
+    expect(btn.querySelector("svg")).not.toHaveClass("spin");
+    expect(screen.queryByTestId("update-checking-progress")).toBeNull();
+  });
+
+  it("区分限流、403 访问被拒与网络异常，限流时不提示检查代理且重试成功清除旧报错 (#59)", async () => {
+    expect(
+      describeUpdateCheckError("GitHub 接口请求过于频繁（HTTP 429），请在 2 分钟 后重试"),
+    ).toContain("2 分钟");
+    expect(
+      describeUpdateCheckError("GitHub 接口请求过于频繁（HTTP 429），请在 2 分钟 后重试"),
+    ).not.toContain("代理");
+    expect(
+      describeUpdateCheckError("GitHub 拒绝了检查更新请求（HTTP 403），可能是访问受限或策略拦截"),
+    ).not.toContain("过于频繁");
+    expect(
+      describeUpdateCheckError("GitHub 拒绝了检查更新请求（HTTP 403），可能是访问受限或策略拦截"),
+    ).not.toContain("代理");
+    expect(describeUpdateCheckError("无法连接 GitHub 检查更新：dns error")).toContain("代理");
+
+    invokeMock.mockRejectedValueOnce(
+      "GitHub 接口请求过于频繁（HTTP 429），请在 2 分钟 后重试",
+    );
+    const user = userEvent.setup();
+    render(<UpdatePanel currentVersion="0.4.2" />);
+
+    await user.click(screen.getByTestId("check-update-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("update-feedback")).toHaveTextContent("请求过于频繁");
+    });
+    expect(screen.getByTestId("update-feedback")).not.toHaveTextContent("代理");
+
+    invokeMock.mockResolvedValueOnce({
+      currentVersion: "0.4.2",
+      latestVersion: "0.4.2",
+      hasUpdate: false,
+      releaseUrl: "https://github.com/xyyi0719/smail/releases/latest",
+      notes: "",
+      publishedAt: null,
+      assetName: null,
+      assetUrl: null,
+      assetSize: null,
+      assetSha256: null,
+      supportsSilentUpdate: false,
+    });
+    await user.click(screen.getByTestId("check-update-btn"));
+    await waitFor(() => {
+      expect(screen.getByTestId("update-feedback")).toHaveTextContent("当前已是最新版本 v0.4.2");
+    });
+    expect(screen.getByTestId("update-feedback")).not.toHaveTextContent("请求过于频繁");
+  });
+
+  it("并发调用 runUpdateCheck 时单飞复用同一请求避免重复消耗限流额度 (#59)", async () => {
+    let resolveCheck!: (val: unknown) => void;
+    invokeMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCheck = resolve;
+        }),
+    );
+
+    const p1 = runUpdateCheck();
+    const p2 = runUpdateCheck();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+
+    resolveCheck({
+      currentVersion: "0.4.2",
+      latestVersion: "0.4.2",
+      hasUpdate: false,
+      releaseUrl: "https://github.com/xyyi0719/smail/releases/latest",
+      notes: "",
+      publishedAt: null,
+      assetName: null,
+      assetUrl: null,
+      assetSize: null,
+      assetSha256: null,
+      supportsSilentUpdate: false,
+    });
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toEqual(r2);
   });
 });

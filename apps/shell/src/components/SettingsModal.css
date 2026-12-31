@@ -866,6 +866,16 @@
   min-width: 0;
   margin-right: 16px;
 }
+.settings-action-row select {
+  flex: none;
+  width: 128px;
+  height: 34px;
+  padding: 0 32px 0 11px;
+  background-color: var(--surface-paper);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+}
 .settings-switch {
   position: relative;
   flex: none;
@@ -1245,6 +1255,8 @@
 .about-check-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 112px;
   height: 34px;
   padding: 0 16px;
   font-size: 13px;
@@ -1405,6 +1417,10 @@
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
+.update-checking-wrap {
+  width: 100%;
+  margin-top: 12px;
+}
 .update-progress-wrap {
   margin-top: 10px;
 }
@@ -1428,6 +1444,30 @@
   border-radius: 999px;
   background: var(--brand);
   transition: width 0.16s ease-out;
+}
+.update-progress-fill-indeterminate {
+  width: 38%;
+  transition: none;
+  animation: smail-indeterminate 1.25s ease-in-out infinite;
+}
+@keyframes smail-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(275%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-check-btn .spin {
+    animation: none;
+  }
+  .update-progress-fill-indeterminate {
+    width: 100%;
+    opacity: 0.45;
+    transform: none;
+    animation: none;
+  }
 }
 
 /* ---- 两步添加账户弹窗（z-index: 80 / 81） ---- */
@@ -1792,16 +1832,28 @@
   border-radius: 7px;
   background: var(--surface-paper);
   color: var(--text-tertiary);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.settings-nav-search:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
 }
 .settings-nav-search input {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: 6px;
+  padding: 0;
   border: 0;
+  box-shadow: none;
   background: transparent;
   color: var(--text-primary);
   font-size: 12px;
   outline: none;
+}
+.settings-nav-search input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
 }
 
 .att-center-modal,
@@ -1828,16 +1880,28 @@
   border-radius: 8px;
   background: var(--surface-paper);
   color: var(--text-tertiary);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.att-center-search:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
 }
 .att-center-search input {
   flex: 1 1 auto;
   min-width: 0;
   margin-left: 6px;
+  padding: 0;
   border: 0;
+  box-shadow: none;
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
   outline: none;
+}
+.att-center-search input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
 }
 .att-center-empty {
   display: flex;
@@ -1947,15 +2011,27 @@
   padding: 8px 14px;
   border-bottom: 1px solid var(--line);
   color: var(--text-tertiary);
+  transition: border-color 0.12s, box-shadow 0.12s;
+}
+.contacts-search-row:focus-within {
+  border-bottom-color: var(--brand);
+  box-shadow: inset 0 -1px 0 var(--brand);
 }
 .contacts-search-row input {
   flex: 1 1 auto;
   margin-left: 8px;
+  padding: 0;
   border: 0;
+  box-shadow: none;
   background: transparent;
   color: var(--text-primary);
   font-size: 13px;
   outline: none;
+}
+.contacts-search-row input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
 }
 .contacts-empty {
   display: flex;
