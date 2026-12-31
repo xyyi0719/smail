@@ -2,6 +2,9 @@
 .dkim-panel {
   width: 100%;
 }
+.dkim-panel-embedded {
+  border-top: 1px solid var(--line);
+}
 .dkim-details {
   width: 100%;
 }
@@ -196,7 +199,7 @@
   border: 0;
   border-radius: 9px;
   background: var(--brand);
-  color: #ffffff;
+  color: var(--primary-foreground);
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;

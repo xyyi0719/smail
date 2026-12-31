@@ -189,8 +189,10 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
     await settle();
     expect(getNavBadge(/^星标邮件/)).toBe("1");
 
-    // 打开设置并删除账号 A（含二次确认弹窗），触发 App 的自动回退 setAccountId("acc-b")（绕过 handleSelectAccount）
+    // 打开设置并进入账号 A 详情删除（含二次确认弹窗），触发 App 的自动回退 setAccountId("acc-b")（绕过 handleSelectAccount）
     await user.click(screen.getByTestId("settings-toggle"));
+    await settle();
+    await user.click(screen.getByRole("button", { name: "alice@example.com" }));
     await settle();
     await user.click(screen.getByRole("button", { name: "删除账户" }));
     await settle();
