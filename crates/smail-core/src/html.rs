@@ -634,6 +634,12 @@ impl Sanitizer {
                 if let Some((_, raw_v)) = attrs.iter().find(|(n, _)| n == dim)
                     && let Some(clean_v) = sanitize_html_length(&decode_entities(raw_v))
                 {
+                    // #40：宽像素 `width` 属性（如 `width="780"`）不直接输出到表格/单元格属性上，
+                    // 改为在合并内联样式中柔和降级为 `max-width` + `width:100%`，防止撑破窄阅读区。
+                    if dim == "width" && parse_fixed_px_value(&clean_v).is_some_and(|px| px > 320.0)
+                    {
+                        continue;
+                    }
                     self.out.push(' ');
                     self.out.push_str(dim);
                     self.out.push_str("=\"");
@@ -1632,12 +1638,50 @@ fn merge_style_decls(target: &mut Vec<(String, String)>, incoming: &[(String, St
 }
 
 /// 按 CSS 级联顺序合并标签样式、类样式与元素自身内联样式。
+/// 解析固定像素或无单位数值宽度（忽略百分比、`auto` 等弹性值）。
+fn parse_fixed_px_value(raw: &str) -> Option<f32> {
+    let cleaned = raw
+        .trim()
+        .trim_end_matches("!important")
+        .trim_end_matches("!IMPORTANT")
+        .trim()
+        .to_ascii_lowercase();
+    if cleaned.is_empty() || cleaned.ends_with('%') {
+        return None;
+    }
+    let num = cleaned.strip_suffix("px").unwrap_or(&cleaned).trim();
+    if num.is_empty() {
+        return None;
+    }
+    num.parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+}
+
 fn build_merged_display_style(
     tag: &str,
     attrs: &[(String, String)],
     rules: &ExtractedStyleRules,
 ) -> Option<String> {
     let mut merged: Vec<(String, String)> = Vec::new();
+
+    // 表格/单元格的宽固定像素 `width="780"` 属性转化为流式上限，兼顾宽屏居中与窄屏不溢出（#40）。
+    if matches!(tag, "table" | "td" | "th")
+        && let Some((_, raw_w)) = attrs.iter().find(|(n, _)| n == "width")
+        && let Some(clean_w) = sanitize_html_length(&decode_entities(raw_w))
+        && let Some(px) = parse_fixed_px_value(&clean_w)
+        && px > 320.0
+    {
+        let px_css = if clean_w.to_ascii_lowercase().ends_with("px") {
+            clean_w
+        } else {
+            format!("{clean_w}px")
+        };
+        merged.push(("max-width".to_string(), px_css));
+        if tag == "table" {
+            merged.push(("width".to_string(), "100%".to_string()));
+        }
+    }
 
     if let Some(tag_decls) = rules.tag_styles.get(tag) {
         merge_style_decls(&mut merged, tag_decls);
@@ -1661,6 +1705,34 @@ fn build_merged_display_style(
     if let Some((_, raw_style)) = attrs.iter().find(|(n, _)| n == "style") {
         let inline_decls = parse_safe_style_declarations(&decode_entities(raw_style));
         merge_style_decls(&mut merged, &inline_decls);
+    }
+
+    // #40：防止邮件内联/样式表里的宽固定像素 `width` / `min-width`（如 `780px`）把窄阅读区撑出右边界。
+    if matches!(
+        tag,
+        "table" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th" | "div" | "center"
+    ) {
+        let mut softened: Vec<(String, String)> = Vec::with_capacity(merged.len() + 1);
+        for (prop, val) in merged {
+            if prop == "min-width" && parse_fixed_px_value(&val).is_some_and(|px| px > 240.0) {
+                continue;
+            }
+            if prop == "width" && parse_fixed_px_value(&val).is_some_and(|px| px > 320.0) {
+                let clean_val = val
+                    .trim()
+                    .trim_end_matches("!important")
+                    .trim_end_matches("!IMPORTANT")
+                    .trim()
+                    .to_string();
+                merge_style_decls(&mut softened, &[("max-width".to_string(), clean_val)]);
+                if matches!(tag, "table" | "div" | "center") {
+                    merge_style_decls(&mut softened, &[("width".to_string(), "100%".to_string())]);
+                }
+                continue;
+            }
+            merge_style_decls(&mut softened, &[(prop, val)]);
+        }
+        merged = softened;
     }
 
     if merged.is_empty() {
@@ -2537,6 +2609,27 @@ mod tests {
             "{}",
             allowed.html
         );
+    }
+
+    #[test]
+    fn display_mode_softens_wide_fixed_table_widths_for_narrow_readers() {
+        // Issue #40：固定宽度 780px 嵌套表格在窄阅读区下不得保留刚性 width/min-width 撑破布局。
+        let input = concat!(
+            r#"<table width="100%"><tr><td>"#,
+            r#"<table width="780"><tr><td style="width:780px;min-width:780px">"#,
+            r#"<h2>活动通知</h2>"#,
+            r#"<p>这段文字应该随阅读区宽度自动换行，不能超出右侧边界。</p>"#,
+            r#"<p style="text-align:right"><a href="https://example.com">查看活动</a></p>"#,
+            r#"</td></tr></table>"#,
+            r#"</td></tr></table>"#,
+        );
+        let res = sanitize_html_for_display(input, false);
+        assert!(!res.html.contains(r#"width="780""#), "{}", res.html);
+        assert!(!res.html.contains("min-width:780px"), "{}", res.html);
+        assert!(!res.html.contains("\"width:780px"), "{}", res.html);
+        assert!(!res.html.contains(";width:780px"), "{}", res.html);
+        assert!(res.html.contains("max-width:780px"), "{}", res.html);
+        assert!(res.html.contains("查看活动"), "{}", res.html);
     }
 
     #[test]
