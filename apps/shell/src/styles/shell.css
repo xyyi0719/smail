@@ -1644,9 +1644,18 @@
   border-left: 3px solid var(--line-strong);
   color: var(--text-secondary);
 }
-/* 现代 HTML 邮件普遍用多层 table/td 排版，绝不能强行覆盖 border-collapse / border，
-   仅对显式声明 border="1" 的数据表格补齐清晰网格线与内边距。 */
-.message-body-html table {
+/* 现代 HTML 邮件普遍用多层 table/td 排版，绝不能强行覆盖无边框表格的 border；
+   同时兜底压制刚性 min-width / 固定超宽单元格，避免在窄阅读区把正文与按钮撑出右边界（#40）。
+   显式声明 border="1" 的数据表格允许局部横向滚动，不撑宽整封邮件。 */
+.message-body-html table,
+.message-body-html tbody,
+.message-body-html thead,
+.message-body-html tfoot,
+.message-body-html tr,
+.message-body-html td,
+.message-body-html th,
+.message-body-html div {
+  min-width: 0 !important;
   max-width: 100% !important;
 }
 .message-body-html td,
@@ -1654,6 +1663,10 @@
   vertical-align: top;
 }
 .message-body-html table[border="1"] {
+  display: block;
+  overflow-x: auto;
+  width: max-content;
+  max-width: 100%;
   border-collapse: collapse;
 }
 .message-body-html table[border="1"] td,

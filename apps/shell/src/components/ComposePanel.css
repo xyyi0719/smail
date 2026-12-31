@@ -27,6 +27,33 @@
   width: min(296px, calc(100vw - 32px));
 }
 
+.compose-panel-centered {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 14px;
+}
+
+.compose-panel-positioned {
+  right: auto;
+  bottom: auto;
+  transform: none;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 14px;
+}
+
+.compose-head-draggable {
+  cursor: grab;
+  user-select: none;
+}
+
+.compose-head-dragging {
+  cursor: grabbing;
+}
+
 .compose-panel-expanded {
   top: 50%;
   left: 50%;
@@ -697,7 +724,34 @@
 /* ---- 移动端全屏撰写 ---- */
 @media (max-width: 760px) {
   .compose-panel,
-  .compose-panel-expanded {
+  .compose-panel-centered {
+  top: 50%;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 14px;
+}
+
+.compose-panel-positioned {
+  right: auto;
+  bottom: auto;
+  transform: none;
+  border-bottom: 1px solid var(--line-strong);
+  border-radius: 14px;
+}
+
+.compose-head-draggable {
+  cursor: grab;
+  user-select: none;
+}
+
+.compose-head-dragging {
+  cursor: grabbing;
+}
+
+.compose-panel-expanded {
     top: 0;
     right: 0;
     bottom: 0;
@@ -737,6 +791,17 @@
   }
   .compose-saved {
     display: none;
+  }
+  .compose-panel-centered,
+  .compose-panel-positioned {
+    top: 0 !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    transform: none !important;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
   }
 }
 

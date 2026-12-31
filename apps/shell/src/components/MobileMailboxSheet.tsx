@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check, CheckSquare, Layers, Paperclip } from "lucide-react";
 import { buildFolderLayout } from "../folderOrder";
 import type { Account, Folder } from "../types";
 import { badgeToneForItem, formatBadgeCount, iconForLabel } from "./FolderNav";
@@ -11,9 +11,13 @@ interface Props {
   starredActive?: boolean;
   unifiedInboxActive?: boolean;
   counts?: Record<string, number>;
+  todoCount?: number;
   onSelectAccount: (account: Account) => void;
   onSelectFolder: (folder: Folder) => void;
   onSelectStarred?: () => void;
+  onSelectUnifiedInbox?: () => void;
+  onOpenAttachments?: () => void;
+  onOpenTodos?: () => void;
   onClose: () => void;
 }
 
@@ -32,9 +36,13 @@ export default function MobileMailboxSheet({
   starredActive = false,
   unifiedInboxActive = false,
   counts,
+  todoCount = 0,
   onSelectAccount,
   onSelectFolder,
   onSelectStarred,
+  onSelectUnifiedInbox,
+  onOpenAttachments,
+  onOpenTodos,
   onClose,
 }: Props) {
   const layout = buildFolderLayout(folders, null);
@@ -55,6 +63,35 @@ export default function MobileMailboxSheet({
       >
         <div className="mob-sheet-handle" aria-hidden="true" />
         <h2 className="mob-sheet-title">邮箱与文件夹</h2>
+
+        {accounts.length >= 2 && onSelectUnifiedInbox && (
+          <section className="mob-sheet-section">
+            <p className="mob-sheet-label">聚合视图</p>
+            <button
+              type="button"
+              data-testid="mob-unified-inbox-btn"
+              data-badge-tone="inbox"
+              className={
+                unifiedInboxActive ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"
+              }
+              aria-current={unifiedInboxActive ? "page" : undefined}
+              onClick={onSelectUnifiedInbox}
+            >
+              <span className="mob-sheet-item-main">
+                <Layers
+                  size={16}
+                  strokeWidth={1.9}
+                  className="mob-sheet-item-icon"
+                  aria-hidden="true"
+                />
+                <span className="mob-sheet-item-text">所有收件箱</span>
+              </span>
+              {unifiedInboxActive && (
+                <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+              )}
+            </button>
+          </section>
+        )}
 
         {accounts.length > 1 && (
           <section className="mob-sheet-section">
@@ -129,6 +166,58 @@ export default function MobileMailboxSheet({
             );
           })}
         </section>
+
+        {(onOpenAttachments || onOpenTodos) && (
+          <section className="mob-sheet-section">
+            <p className="mob-sheet-label">效率工具</p>
+            {onOpenAttachments && (
+              <button
+                type="button"
+                className="mob-sheet-item"
+                data-testid="mob-attachment-center-btn"
+                onClick={onOpenAttachments}
+              >
+                <span className="mob-sheet-item-main">
+                  <Paperclip
+                    size={16}
+                    strokeWidth={1.9}
+                    className="mob-sheet-item-icon"
+                    aria-hidden="true"
+                  />
+                  <span className="mob-sheet-item-text">全部附件</span>
+                </span>
+              </button>
+            )}
+            {onOpenTodos && (
+              <button
+                type="button"
+                className="mob-sheet-item"
+                data-testid="mob-todo-center-btn"
+                onClick={onOpenTodos}
+              >
+                <span className="mob-sheet-item-main">
+                  <CheckSquare
+                    size={16}
+                    strokeWidth={1.9}
+                    className="mob-sheet-item-icon"
+                    aria-hidden="true"
+                  />
+                  <span className="mob-sheet-item-text">待办事项</span>
+                </span>
+                {todoCount > 0 && (
+                  <span className="mob-sheet-item-meta">
+                    <span
+                      className="mob-sheet-item-count folder-link-count folder-link-count-neutral"
+                      aria-label={`${todoCount} 项`}
+                    >
+                      {formatBadgeCount(todoCount)}
+                    </span>
+                  </span>
+                )}
+              </button>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

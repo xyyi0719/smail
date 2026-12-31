@@ -195,6 +195,7 @@ function App() {
 
   const [accountId, setAccountId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
+  const [foldersByAccount, setFoldersByAccount] = useState<Record<string, Folder[]>>({});
   const [folderId, setFolderId] = useState<string | null>(null);
   const [starredView, setStarredView] = useState(false);
   const [starredCount, setStarredCount] = useState(0);
@@ -529,20 +530,54 @@ function App() {
       }
     }
     void refreshStarredCount(accountId);
+    let cancelled = false;
     void invoke<Folder[]>("list_folders", { accountId })
-      .then(setFolders)
-      .catch((e) => setError(String(e)));
+      .then((nextFolders) => {
+        if (cancelled) return;
+        setFolders(nextFolders);
+        setFoldersByAccount((prev) => ({ ...prev, [accountId]: nextFolders }));
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, refreshStarredCount]);
+
+  // #48：当关闭「切账号自动关闭正文」导致阅读区保留了另一账号邮件时，确保能拿到该邮件所属账号的文件夹列表。
+  const openMessageAccountId = message?.accountId ?? null;
+  useEffect(() => {
+    if (!openMessageAccountId || openMessageAccountId === accountId) return;
+    if (openMessageAccountId in foldersByAccount) return;
+    let cancelled = false;
+    void invoke<Folder[]>("list_folders", { accountId: openMessageAccountId })
+      .then((nextFolders) => {
+        if (cancelled) return;
+        setFoldersByAccount((prev) => ({ ...prev, [openMessageAccountId]: nextFolders }));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [openMessageAccountId, accountId, foldersByAccount]);
 
   useEffect(() => {
     setSelectedIds(new Set());
     setSelectionMode(false);
     setBatchMoveOpen(false);
+    let cancelled = false;
     if (unifiedInboxView) {
       void invoke<Message[]>("list_unified_inbox")
-        .then(setMessages)
-        .catch((e) => setError(String(e)));
-      return;
+        .then((items) => {
+          if (!cancelled) setMessages(items);
+        })
+        .catch((e) => {
+          if (!cancelled) setError(String(e));
+        });
+      return () => {
+        cancelled = true;
+      };
     }
     if (!accountId) {
       setMessages([]);
@@ -554,6 +589,7 @@ function App() {
       void invoke<Message[]>("list_starred_messages", { accountId })
         .then((items) => {
           if (
+            !cancelled &&
             activeScopeRef.current.accountId === accountId &&
             activeScopeRef.current.starredView
           ) {
@@ -563,8 +599,12 @@ function App() {
             }
           }
         })
-        .catch((e) => setError(String(e)));
-      return;
+        .catch((e) => {
+          if (!cancelled) setError(String(e));
+        });
+      return () => {
+        cancelled = true;
+      };
     }
     if (!folderId) {
       setMessages([]);
@@ -572,8 +612,15 @@ function App() {
       return;
     }
     void invoke<Message[]>("list_messages", { accountId, folderId })
-      .then(setMessages)
-      .catch((e) => setError(String(e)));
+      .then((items) => {
+        if (!cancelled) setMessages(items);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, folderId, starredView, unifiedInboxView]);
 
   // 切邮件时清掉上一封的附件错误。
@@ -661,6 +708,7 @@ function App() {
       if (accountId) {
         const nextFolders = await invoke<Folder[]>("list_folders", { accountId });
         setFolders(nextFolders);
+        setFoldersByAccount((prev) => ({ ...prev, [accountId]: nextFolders }));
         if (starredView) {
           const seq = ++starredCountSeqRef.current;
           const items = await invoke<Message[]>("list_starred_messages", { accountId });
@@ -802,11 +850,22 @@ function App() {
 
       try {
         const next = await reloadMessages(target.accountId, target.folderId);
-        if (!next) return;
-        setMessage((prev) => {
-          if (!prev || prev.uid !== target.uid) return prev;
-          return next.find((m) => m.uid === target.uid) ?? prev;
-        });
+        if (next) {
+          setMessage((prev) => {
+            if (!prev || prev.id !== target.id) return prev;
+            return next.find((m) => m.id === target.id) ?? prev;
+          });
+        } else {
+          // 跨账号保留阅读时，当前列表属于另一账号：直接在已打开正文状态上更新本地 flags。
+          const bit = flag === "flagged" ? 4 : 1;
+          setMessage((prev) => {
+            if (!prev || prev.id !== target.id) return prev;
+            return {
+              ...prev,
+              flags: value ? prev.flags | bit : prev.flags & ~bit,
+            };
+          });
+        }
       } catch (e) {
         if (!options?.silent) {
           setError(String(e));
@@ -880,7 +939,7 @@ function App() {
 
   const handleMoveMessages = useCallback(
     async (targets: Message[], destination: Folder) => {
-      if (targets.length === 0 || !accountId || !folderId) return;
+      if (targets.length === 0) return;
       const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
       for (const item of targets) {
         const key = `${item.accountId}\0${item.folderId}`;
@@ -901,19 +960,48 @@ function App() {
         if (lastResult) {
           showNotice(describeTransferIntent(lastResult, `移动到「${destination.name}」`));
         }
-        const next = await reloadMessages(accountId, folderId);
-        if (next) advanceAfterRemoval(targets.map((item) => item.id), next);
-        await refreshStarredCount(accountId);
+        const removedIds = targets.map((item) => item.id);
+        const affectsCurrentList =
+          unifiedInboxView ||
+          targets.some(
+            (item) =>
+              item.accountId === accountId &&
+              (starredView || item.folderId === folderId),
+          );
+        if (affectsCurrentList && accountId && (folderId || starredView || unifiedInboxView)) {
+          const next = await reloadMessages(accountId, folderId ?? "");
+          if (next) advanceAfterRemoval(removedIds, next);
+        } else if (message && removedIds.includes(message.id)) {
+          // 跨账号保留阅读的邮件已被移走：更新打开邮件的 folderId，保持与服务器一致。
+          setMessage((prev) =>
+            prev && removedIds.includes(prev.id)
+              ? { ...prev, folderId: destination.id }
+              : prev,
+          );
+        }
+        if (accountId && targets.some((item) => item.accountId === accountId)) {
+          await refreshStarredCount(accountId);
+        }
       } catch (e) {
         setError(String(e));
       }
     },
-    [accountId, folderId, reloadMessages, advanceAfterRemoval, refreshStarredCount, showNotice],
+    [
+      accountId,
+      folderId,
+      starredView,
+      unifiedInboxView,
+      message,
+      reloadMessages,
+      advanceAfterRemoval,
+      refreshStarredCount,
+      showNotice,
+    ],
   );
 
   const handleDeleteMessages = useCallback(
     async (targets: Message[]) => {
-      if (targets.length === 0 || !accountId || !folderId) return;
+      if (targets.length === 0) return;
       const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
       for (const item of targets) {
         const key = `${item.accountId}\0${item.folderId}`;
@@ -933,19 +1021,49 @@ function App() {
         if (lastResult) {
           showNotice(describeTransferIntent(lastResult, "删除"));
         }
-        const next = await reloadMessages(accountId, folderId);
-        if (next) advanceAfterRemoval(targets.map((item) => item.id), next);
-        await refreshStarredCount(accountId);
+        const removedIds = targets.map((item) => item.id);
+        const affectsCurrentList =
+          unifiedInboxView ||
+          targets.some(
+            (item) =>
+              item.accountId === accountId &&
+              (starredView || item.folderId === folderId),
+          );
+        if (affectsCurrentList && accountId && (folderId || starredView || unifiedInboxView)) {
+          const next = await reloadMessages(accountId, folderId ?? "");
+          if (next) advanceAfterRemoval(removedIds, next);
+        } else if (message && removedIds.includes(message.id)) {
+          setMessage(null);
+        }
+        if (accountId && targets.some((item) => item.accountId === accountId)) {
+          await refreshStarredCount(accountId);
+        }
       } catch (e) {
         setError(String(e));
       }
     },
-    [accountId, folderId, reloadMessages, advanceAfterRemoval, refreshStarredCount, showNotice],
+    [
+      accountId,
+      folderId,
+      starredView,
+      unifiedInboxView,
+      message,
+      reloadMessages,
+      advanceAfterRemoval,
+      refreshStarredCount,
+      showNotice,
+    ],
   );
 
   const handleArchiveMessages = useCallback(
     async (targets: Message[]) => {
-      const archiveFolder = findArchiveFolder(folders);
+      if (targets.length === 0) return;
+      const targetAccountId = targets[0]!.accountId;
+      const targetFolders =
+        targetAccountId === accountId
+          ? folders
+          : (foldersByAccount[targetAccountId] ?? []);
+      const archiveFolder = findArchiveFolder(targetFolders);
       const movable = archiveFolder
         ? targets.filter((item) => item.folderId !== archiveFolder.id)
         : [];
@@ -959,7 +1077,7 @@ function App() {
         if (selectedIds.size > 0) setBatchMoveOpen(true);
       }
     },
-    [folders, handleMoveMessages, showNotice, selectedIds.size],
+    [accountId, folders, foldersByAccount, handleMoveMessages, showNotice, selectedIds.size],
   );
 
   const handleBatchFlag = useCallback(
@@ -1639,6 +1757,7 @@ function App() {
               starredActive={starredView}
               unifiedInboxActive={unifiedInboxView}
               counts={folderCounts}
+              todoCount={pendingTodoCount}
               onSelectAccount={(account) => {
                 setAccountId(account.id);
                 setMailboxSheetOpen(false);
@@ -1655,6 +1774,20 @@ function App() {
                 setStarredView(true);
                 setFilter("all");
                 setMailboxSheetOpen(false);
+              }}
+              onSelectUnifiedInbox={() => {
+                setStarredView(false);
+                setUnifiedInboxView(true);
+                setFilter("all");
+                setMailboxSheetOpen(false);
+              }}
+              onOpenAttachments={() => {
+                setMailboxSheetOpen(false);
+                setAttachmentsOpen(true);
+              }}
+              onOpenTodos={() => {
+                setMailboxSheetOpen(false);
+                setTodosOpen(true);
               }}
               onClose={() => setMailboxSheetOpen(false)}
             />
@@ -1981,7 +2114,11 @@ function App() {
                 <MessageView
                   accountId={message.accountId || accountId!}
                   folderId={message.folderId}
-                  folders={folders}
+                  folders={
+                    message.accountId && message.accountId !== accountId
+                      ? (foldersByAccount[message.accountId] ?? [])
+                      : folders
+                  }
                   message={message}
                   onToggleSeen={handleToggleSeen}
                   onError={handleError}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -287,6 +287,18 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  /** #41：桌面端拖动标题栏后的浮窗自定义位置（最小化/放大还原后保持该位置）。 */
+  const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
+  const [draggingPanel, setDraggingPanel] = useState(false);
+  const panelRef = useRef<HTMLElement | null>(null);
+  const panelDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    width: number;
+    height: number;
+  } | null>(null);
 
   const [sent, setSent] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -322,6 +334,86 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
   }, []);
 
   useEffect(() => () => cancelDelayedSend(), [cancelDelayedSend]);
+
+  // #41：标题栏指针拖动移动写信浮窗（不移动主窗口），并在主窗口缩小时自动钳回可见区域。
+  useEffect(() => {
+    const clampPos = (left: number, top: number, width: number, height: number) => {
+      const pad = 8;
+      const maxLeft = Math.max(pad, window.innerWidth - width - pad);
+      const maxTop = Math.max(pad, window.innerHeight - height - pad);
+      return {
+        left: Math.min(Math.max(pad, left), maxLeft),
+        top: Math.min(Math.max(pad, top), maxTop),
+      };
+    };
+
+    const onPointerMove = (event: globalThis.PointerEvent) => {
+      const drag = panelDragRef.current;
+      if (!drag) return;
+      const next = clampPos(
+        drag.origLeft + (event.clientX - drag.startX),
+        drag.origTop + (event.clientY - drag.startY),
+        drag.width,
+        drag.height,
+      );
+      setDragPos(next);
+    };
+
+    const stopDrag = () => {
+      if (!panelDragRef.current) return;
+      panelDragRef.current = null;
+      setDraggingPanel(false);
+    };
+
+    const onResize = () => {
+      setDragPos((prev) => {
+        if (!prev) return prev;
+        const rect = panelRef.current?.getBoundingClientRect();
+        const width = rect && rect.width > 0 ? rect.width : Math.min(560, window.innerWidth - 32);
+        const height = rect && rect.height > 0 ? rect.height : Math.min(600, window.innerHeight - 32);
+        return clampPos(prev.left, prev.top, width, height);
+      });
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", stopDrag);
+    window.addEventListener("pointercancel", stopDrag);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", stopDrag);
+      window.removeEventListener("pointercancel", stopDrag);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+
+  const handleHeadPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (minimized || expanded || event.button !== 0) return;
+    if (typeof window !== "undefined" && window.innerWidth <= 760) return;
+    if ((event.target as HTMLElement | null)?.closest("button, input, a")) return;
+    const el = panelRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const fallbackW = Math.min(560, Math.max(320, window.innerWidth - 32));
+    const fallbackH = Math.min(600, Math.max(320, window.innerHeight - 32));
+    const width = rect.width > 0 ? rect.width : fallbackW;
+    const height = rect.height > 0 ? rect.height : fallbackH;
+    const origLeft =
+      dragPos?.left ??
+      (rect.width > 0 ? rect.left : Math.max(8, Math.round((window.innerWidth - width) / 2)));
+    const origTop =
+      dragPos?.top ??
+      (rect.height > 0 ? rect.top : Math.max(8, Math.round((window.innerHeight - height) / 2)));
+    panelDragRef.current = {
+      startX: event.clientX,
+      startY: event.clientY,
+      origLeft,
+      origTop,
+      width,
+      height,
+    };
+    setDraggingPanel(true);
+  };
 
   const refreshDrafts = useCallback(async () => {
     setDraftsLoading(true);
@@ -777,13 +869,22 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
     (entryId) => entryId !== outcome?.entryId || outcome.kind !== "uncertain",
   );
 
+  const useCustomPos = !minimized && !expanded && dragPos !== null;
+  const useCentered = !minimized && !expanded && dragPos === null && macDesktop;
+
   const panelClass = [
     "compose-panel",
     minimized ? "compose-panel-minimized" : "",
     !minimized && expanded ? "compose-panel-expanded" : "",
+    useCentered ? "compose-panel-centered" : "",
+    useCustomPos ? "compose-panel-positioned" : "",
   ]
     .filter(Boolean)
     .join(" ");
+
+  const panelStyle = useCustomPos
+    ? { left: `${dragPos.left}px`, top: `${dragPos.top}px` }
+    : undefined;
 
   const windowControls = (
     <>
@@ -841,9 +942,26 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
 
   return (
     <>
-      <section className={panelClass} aria-label="写信面板">
-        {/* ---- 固定标题栏（macOS 左上角：关闭 / 最小化 / 放大；其余平台右上角） ---- */}
-        <div className={macDesktop ? "compose-head compose-head-mac" : "compose-head"}>
+      <section
+        ref={panelRef}
+        className={panelClass}
+        style={panelStyle}
+        data-compose-position={useCustomPos ? "custom" : useCentered ? "centered" : "corner"}
+        aria-label="写信面板"
+      >
+        {/* ---- 固定标题栏（macOS 左上角：关闭 / 最小化 / 放大；其余平台右上角；普通态可拖动） ---- */}
+        <div
+          className={[
+            "compose-head",
+            macDesktop ? "compose-head-mac" : "",
+            !minimized && !expanded ? "compose-head-draggable" : "",
+            draggingPanel ? "compose-head-dragging" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          data-testid="compose-head"
+          onPointerDown={handleHeadPointerDown}
+        >
           {macDesktop && (
             <div className="compose-mac-controls" data-testid="compose-mac-controls">
               {windowControls}
