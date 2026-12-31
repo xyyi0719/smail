@@ -49,10 +49,24 @@
   background: var(--surface-frame);
   border-bottom: 1px solid var(--line);
 }
+.compose-head-mac {
+  padding: 0 12px 0 10px;
+}
+.compose-mac-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  margin-right: 10px;
+}
+.compose-mac-controls > * + * {
+  margin-left: 2px;
+}
 .compose-panel-minimized .compose-head {
   border-bottom: 0;
 }
 .compose-title {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
   font-size: 13.5px;
   font-weight: 600;
@@ -62,9 +76,10 @@
   white-space: nowrap;
 }
 .compose-head-actions {
+  flex: none;
   display: flex;
   align-items: center;
-  margin-left: auto;
+  margin-left: 8px;
 }
 .compose-head-actions > * + * {
   margin-left: 2px;

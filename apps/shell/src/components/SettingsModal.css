@@ -1186,6 +1186,224 @@
   margin-right: 5px;
 }
 
+/* ---- 精简版「关于」页（#9） ---- */
+.about-clean {
+  display: flex;
+  flex-direction: column;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 6px 0 18px;
+}
+.about-clean-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 12px 0 20px;
+}
+.about-clean-logo {
+  width: 60px;
+  height: 60px;
+  border-radius: 15px;
+  box-shadow: 0 4px 14px rgb(15 23 42 / 10%);
+}
+.about-clean-name {
+  margin: 12px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+.about-clean-tagline {
+  margin: 5px 0 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+.about-clean-version {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+.about-update-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.about-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.about-update-bar > * + * {
+  margin-left: 16px;
+}
+.about-check-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+.about-check-btn svg {
+  margin-right: 6px;
+}
+.about-auto-check {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.about-auto-check input {
+  width: 15px;
+  height: 15px;
+  margin: 0 6px 0 0;
+  accent-color: var(--brand);
+}
+.about-update-available {
+  width: 100%;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.about-update-feedback {
+  width: 100%;
+  margin: 12px 0 0;
+}
+.about-feedback-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.about-inline-link {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12px;
+  cursor: pointer;
+}
+.about-error-detail {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--surface-canvas);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.about-changelog {
+  padding: 18px 0 14px;
+}
+.about-section-title {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.about-changelog-list {
+  border-top: 1px solid var(--line);
+}
+.about-changelog-item {
+  border-bottom: 1px solid var(--line);
+}
+.about-changelog-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  padding: 10px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.about-changelog-ver {
+  font-weight: 600;
+}
+.about-changelog-current {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 500;
+}
+.about-changelog-chevron {
+  margin-left: auto;
+  color: var(--text-tertiary);
+}
+.about-changelog-bullets {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+}
+.about-footer-links {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding-top: 8px;
+}
+.about-text-link {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.about-text-link:hover {
+  color: var(--brand);
+}
+.about-link-sep {
+  margin: 0 6px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.about-drawer {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-canvas);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.about-drawer p {
+  margin: 0;
+}
+.about-drawer p + p {
+  margin-top: 6px;
+}
+.about-diag-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.about-diag-row + .about-diag-row {
+  margin-top: 8px;
+}
+.about-diag-key {
+  flex: none;
+  margin-right: 12px;
+  color: var(--text-tertiary);
+}
+.about-diag-val {
+  min-width: 0;
+  text-align: right;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
 /* ---- 两步添加账户弹窗（z-index: 80 / 81） ---- */
 .add-overlay {
   position: fixed;

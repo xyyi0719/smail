@@ -29,6 +29,8 @@ interface Props {
   onBatchDelete?: () => void | Promise<void>;
   /** 多选批量态：已勾选的唯一消息 ID 集合。 */
   selectedIds?: Set<string>;
+  /** 显式选择模式（点击列表头「选择」进入，不依赖悬停）。 */
+  selectionMode?: boolean;
   onToggleCheck?: (id: string) => void;
   /** 当前筛选（用于空态文案与「清除筛选」快捷按钮）。 */
   filter?: MailFilter;
@@ -67,6 +69,7 @@ function MessageList({
   onBatchMove,
   onBatchDelete,
   selectedIds,
+  selectionMode = false,
   onToggleCheck,
   filter = "all",
   onClearFilter,
@@ -75,7 +78,7 @@ function MessageList({
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const narrow = useNarrow();
-  const selecting = (selectedIds?.size ?? 0) > 0;
+  const selecting = (selectedIds?.size ?? 0) > 0 || selectionMode;
 
   if (ordered.length === 0) {
     if (filter !== "all") {
@@ -114,8 +117,20 @@ function MessageList({
     const unread = isUnread(message);
     const active = selectedId !== null ? message.id === selectedId : message.uid === selectedUid;
     const checked = selectedIds?.has(message.id) ?? false;
-    const sender = message.from[0] ?? null;
-    const senderName = sender ? shortName(sender) : "（未知发件人）";
+    const currentFolder = folders.find((f) => f.id === currentFolderId);
+    const inSentFolder =
+      currentFolder !== undefined &&
+      ["已发送", "sent", "sent items", "sent mail", "sent messages", "[gmail]/sent mail"].includes(
+        (currentFolder.rawName || currentFolder.name).trim().toLowerCase(),
+      );
+    const sender = inSentFolder ? (message.to[0] ?? message.from[0] ?? null) : (message.from[0] ?? null);
+    const senderName = sender
+      ? inSentFolder
+        ? `发给 ${shortName(sender)}`
+        : shortName(sender)
+      : inSentFolder
+        ? "（无收件人）"
+        : "（未知发件人）";
     const rowTime = formatRowTime(pickTime(message.dateSent, message.internalDate));
 
     const contextActive = contextMenu?.message.id === message.id;

@@ -254,13 +254,24 @@ function withdrawConfirm(entryId: string): PendingConfirm {
   };
 }
 
+function isMacDesktop(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const platform =
+    (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform ??
+    navigator.platform ??
+    navigator.userAgent ??
+    "";
+  return /mac/i.test(platform);
+}
+
 /**
  * 写信浮层（Gmail 现代精简风）：
- * - 固定标题栏（标题 + 草稿切换 + 最小化/放大 + 关闭）
+ * - 固定标题栏（标题 + 草稿切换 + 最小化/放大 + 关闭；macOS 控制按钮位于左上角）
  * - 可滚动主体（无框底线输入、Cc/Bcc 按需展开、正文、附件、发送结果/安全确认）
  * - 固定底部动作条（发送 + 纯/富文本 + 附件 + 自动保存时间），彻底根治内容裁切
  */
 function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }: Props) {
+  const macDesktop = isMacDesktop();
   const [form, setForm] = useState<ComposeForm>(() => ({
     ...EMPTY_FORM,
     ...(seed ?? {}),
@@ -711,11 +722,70 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
     .filter(Boolean)
     .join(" ");
 
+  const windowControls = (
+    <>
+      {macDesktop && (
+        <button
+          type="button"
+          className="compose-head-btn"
+          aria-label="关闭"
+          title="关闭（Esc）"
+          onClick={handleClose}
+        >
+          <X size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+      )}
+      <button
+        type="button"
+        className="compose-head-btn compose-hide-mobile"
+        aria-label={minimized ? "展开写信窗口" : "最小化"}
+        title={minimized ? "展开" : "最小化"}
+        onClick={() => {
+          setMinimized((prev) => !prev);
+          if (minimized) setExpanded(false);
+        }}
+      >
+        <Minus size={15} strokeWidth={2} aria-hidden="true" />
+      </button>
+      {!minimized && (
+        <button
+          type="button"
+          className="compose-head-btn compose-hide-mobile"
+          aria-label={expanded ? "还原写信窗口" : "放大"}
+          title={expanded ? "还原" : "放大"}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          {expanded ? (
+            <Minimize2 size={14} strokeWidth={2} aria-hidden="true" />
+          ) : (
+            <Maximize2 size={14} strokeWidth={2} aria-hidden="true" />
+          )}
+        </button>
+      )}
+      {!macDesktop && (
+        <button
+          type="button"
+          className="compose-head-btn"
+          aria-label="关闭"
+          title="关闭（Esc）"
+          onClick={handleClose}
+        >
+          <X size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+      )}
+    </>
+  );
+
   return (
     <>
       <section className={panelClass} aria-label="写信面板">
-        {/* ---- 固定标题栏 ---- */}
-        <div className="compose-head">
+        {/* ---- 固定标题栏（macOS 左上角：关闭 / 最小化 / 放大；其余平台右上角） ---- */}
+        <div className={macDesktop ? "compose-head compose-head-mac" : "compose-head"}>
+          {macDesktop && (
+            <div className="compose-mac-controls" data-testid="compose-mac-controls">
+              {windowControls}
+            </div>
+          )}
           <h2 className="compose-title">
             {form.subject.trim() || "新邮件"}
           </h2>
@@ -733,42 +803,7 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                 )}
               </button>
             )}
-            <button
-              type="button"
-              className="compose-head-btn compose-hide-mobile"
-              aria-label={minimized ? "展开写信窗口" : "最小化"}
-              title={minimized ? "展开" : "最小化"}
-              onClick={() => {
-                setMinimized((prev) => !prev);
-                if (minimized) setExpanded(false);
-              }}
-            >
-              <Minus size={15} strokeWidth={2} aria-hidden="true" />
-            </button>
-            {!minimized && (
-              <button
-                type="button"
-                className="compose-head-btn compose-hide-mobile"
-                aria-label={expanded ? "还原写信窗口" : "放大"}
-                title={expanded ? "还原" : "放大"}
-                onClick={() => setExpanded((prev) => !prev)}
-              >
-                {expanded ? (
-                  <Minimize2 size={14} strokeWidth={2} aria-hidden="true" />
-                ) : (
-                  <Maximize2 size={14} strokeWidth={2} aria-hidden="true" />
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              className="compose-head-btn"
-              aria-label="关闭"
-              title="关闭（Esc）"
-              onClick={handleClose}
-            >
-              <X size={15} strokeWidth={2} aria-hidden="true" />
-            </button>
+            {!macDesktop && windowControls}
           </div>
         </div>
 
@@ -910,6 +945,9 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                         placeholder="多个地址用逗号分开"
                       />
                     </div>
+                    <p className="compose-hint" data-testid="compose-bcc-hint">
+                      其他收件人看不到密送地址。
+                    </p>
                     {bccWarnings.length > 0 && (
                       <p className="compose-field-warning" role="status" data-testid="compose-address-warning">
                         {bccWarnings.join("；")}
@@ -977,9 +1015,11 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                 </p>
               )}
 
-              <p className="compose-hint">
-                密送（Bcc）收件人不会出现在收件人列表里——只有邮件头里能看到。{attachmentHintText()}
-              </p>
+              {form.attachments.length > 0 && (
+                <p className="compose-hint" data-testid="compose-attachment-hint">
+                  {attachmentHintText()}
+                </p>
+              )}
 
               {formError && (
                 <p className="compose-error" role="alert" data-testid="compose-error">
@@ -1136,6 +1176,7 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                 type="button"
                 className="compose-attach-button"
                 aria-label="添加附件"
+                title={attachmentHintText()}
                 onClick={() => void handlePickFiles()}
               >
                 <Paperclip size={15} strokeWidth={1.9} aria-hidden="true" />

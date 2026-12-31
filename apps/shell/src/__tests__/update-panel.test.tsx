@@ -57,7 +57,7 @@ describe("UpdatePanel 检查与静默更新", () => {
     await waitFor(() => {
       expect(screen.getByTestId("update-available")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("install-update-btn")).toHaveTextContent("下载并静默更新");
+    expect(screen.getByTestId("install-update-btn")).toHaveTextContent("更新并重新打开");
 
     await user.click(screen.getByTestId("install-update-btn"));
 
@@ -70,7 +70,7 @@ describe("UpdatePanel 检查与静默更新", () => {
         silent: true,
       });
     });
-    expect(screen.getByTestId("update-feedback")).toHaveTextContent("已通过 SHA-256 校验");
+    expect(screen.getByTestId("update-feedback")).toHaveTextContent("已通过校验");
   });
 
   it("已是最新版本时显示提示", async () => {
