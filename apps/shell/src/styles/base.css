@@ -368,6 +368,13 @@ select:focus-visible {
   padding: 0 12px 0 20px;
   border-bottom: 1px solid var(--line);
 }
+.shortcuts-head-mac {
+  justify-content: flex-start;
+  padding: 0 20px 0 16px;
+}
+.shortcuts-head-mac > .settings-mac-close {
+  margin-right: 12px;
+}
 .shortcuts-title {
   margin: 0;
   font-size: 15px;

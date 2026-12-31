@@ -25,6 +25,7 @@ import {
   SYNC_INTERVAL_OPTIONS,
 } from "../syncInterval";
 import { ProviderBrandIcon } from "./BrandLogo";
+import { detectPlatform } from "./SettingsModal";
 
 /** 服务商画廊的顺序：国内常用的在前，各自使用柔和色相区分。 */
 const PROVIDERS: Array<{ id: ProviderKind; glyph: string; hue: number }> = [
@@ -81,6 +82,7 @@ export default function AddAccountModal({
   onError,
   feedback,
 }: Props) {
+  const isMac = detectPlatform() === "macos";
   const [step, setStep] = useState<"pick" | "form">("pick");
   const [form, setForm] = useState<NewAccountRequest>(() => createInitialForm());
   const [credential, setCredential] = useState("");
@@ -214,7 +216,16 @@ export default function AddAccountModal({
             }
           }}
         >
-          <header className="add-head">
+          <header className={isMac ? "add-head add-head-mac" : "add-head"}>
+            {isMac && (
+              <Dialog.Close
+                className="settings-mac-close"
+                data-testid="add-account-mac-close"
+                aria-label="关闭添加账户"
+              >
+                <X size={8} strokeWidth={3} aria-hidden="true" />
+              </Dialog.Close>
+            )}
             <div className="add-head-title-wrap">
               {step === "form" && activeProviderMeta && (
                 <ProviderBrandIcon
@@ -239,9 +250,15 @@ export default function AddAccountModal({
                 {step === "pick" ? "添加账户" : `添加 ${providerLabel}`}
               </Dialog.Title>
             </div>
-            <Dialog.Close className="settings-close" aria-label="关闭添加账户">
-              <X size={16} strokeWidth={2} aria-hidden="true" />
-            </Dialog.Close>
+            {!isMac && (
+              <Dialog.Close
+                className="settings-close"
+                data-testid="add-account-close"
+                aria-label="关闭添加账户"
+              >
+                <X size={16} strokeWidth={2} aria-hidden="true" />
+              </Dialog.Close>
+            )}
           </header>
 
           {feedback && <div className="add-feedback">{feedback}</div>}

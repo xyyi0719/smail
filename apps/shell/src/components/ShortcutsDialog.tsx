@@ -38,11 +38,26 @@ export default function ShortcutsDialog({
           data-testid="shortcuts-dialog"
           data-temporary={temporary ? "true" : undefined}
         >
-          <header className="shortcuts-head">
+          <header className={mac ? "shortcuts-head shortcuts-head-mac" : "shortcuts-head"}>
+            {mac && (
+              <Dialog.Close
+                className="settings-mac-close"
+                data-testid="shortcuts-mac-close"
+                aria-label="关闭快捷键速查"
+              >
+                <X size={8} strokeWidth={3} aria-hidden="true" />
+              </Dialog.Close>
+            )}
             <Dialog.Title className="shortcuts-title">键盘快捷键</Dialog.Title>
-            <Dialog.Close className="settings-close" aria-label="关闭快捷键速查">
-              <X size={16} strokeWidth={2} aria-hidden="true" />
-            </Dialog.Close>
+            {!mac && (
+              <Dialog.Close
+                className="settings-close"
+                data-testid="shortcuts-close"
+                aria-label="关闭快捷键速查"
+              >
+                <X size={16} strokeWidth={2} aria-hidden="true" />
+              </Dialog.Close>
+            )}
           </header>
           <div className="shortcuts-body">
             {groups.map((group) => (
