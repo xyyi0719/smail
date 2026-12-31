@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
+  Clock,
   Maximize2,
   Minimize2,
   Minus,
@@ -14,6 +15,11 @@ import "./ComposePanel.css";
 import ConfirmDialog from "./ConfirmDialog";
 import RichTextEditor, { htmlToPlainText, textToHtml } from "./RichTextEditor";
 import { detectMissingAttachment, getSendDelaySeconds } from "../composeGuards";
+import {
+  addScheduledSend,
+  computeSnoozeTimestamp,
+  describeSendProtection,
+} from "../efficiency";
 import { loadContacts } from "../todoAndContacts";
 import type {
   DraftAttachment,
@@ -1365,6 +1371,44 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
               >
                 <Send size={14} strokeWidth={2} style={{ marginRight: 6 }} aria-hidden="true" />
                 {sending ? "发送中…" : "发送"}
+              </button>
+
+              <button
+                type="button"
+                className="compose-attach-button"
+                data-testid="compose-schedule-btn"
+                disabled={sendBlocked}
+                title="定时发送（默认安排至明早 09:00 本机投递，重启保留）"
+                onClick={() => {
+                  const draft = buildDraft(accountId, form, mode, draftIdRef.current);
+                  if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
+                    setFormError("定时发送前至少要填写一个收件人");
+                    return;
+                  }
+                  const targetAt = computeSnoozeTimestamp("tomorrow");
+                  addScheduledSend({
+                    accountId,
+                    accountEmail,
+                    to: draft.to,
+                    cc: draft.cc,
+                    bcc: draft.bcc,
+                    subject: draft.subject,
+                    bodyText: draft.bodyText,
+                    bodyHtml: draft.bodyHtml,
+                    scheduledAt: targetAt,
+                  });
+                  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "本地时区";
+                  setOutcome({
+                    kind: "sent",
+                    text: `已加入定时发送计划（${new Date(targetAt).toLocaleString()} · ${tz}）`,
+                    detail: `本机保持开启并联网时投递；错过时间不会自动批量发送。${describeSendProtection("delayed_cancel").detail}`,
+                    messageId: null,
+                    entryId: null,
+                  });
+                }}
+              >
+                <Clock size={14} aria-hidden="true" />
+                <span>定时发送</span>
               </button>
 
               <div className="compose-mode" role="group" aria-label="正文编辑模式">
