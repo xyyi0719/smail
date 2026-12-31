@@ -41,6 +41,11 @@
   --badge-ink: #8f472c;
 
   /* ---- 侧栏与移动端数量气泡语义 Token ---- */
+  --nav-active-bg: #d3e3fd;
+  --nav-active-ink: #041e49;
+  --nav-count-emphasis: #1f2937;
+  --nav-count-muted: #5f6368;
+  --nav-count-alert: #b91c1c;
   --badge-inbox-bg: rgb(37 99 235 / 12%);
   --badge-inbox-ink: #1d4ed8;
   --badge-inbox-active-bg: #2563eb;
@@ -164,6 +169,11 @@
   --badge-bg: #362824;
   --badge-ink: #e8a88f;
 
+  --nav-active-bg: rgb(79 141 249 / 22%);
+  --nav-active-ink: #d2e3fc;
+  --nav-count-emphasis: #e5e9f4;
+  --nav-count-muted: #9aa0b0;
+  --nav-count-alert: #fca5a5;
   --badge-inbox-bg: rgb(79 141 249 / 20%);
   --badge-inbox-ink: #93c5fd;
   --badge-inbox-active-bg: #2563eb;
@@ -226,6 +236,11 @@
     --badge-bg: #362824;
     --badge-ink: #e8a88f;
 
+    --nav-active-bg: rgb(79 141 249 / 22%);
+    --nav-active-ink: #d2e3fc;
+    --nav-count-emphasis: #e5e9f4;
+    --nav-count-muted: #9aa0b0;
+    --nav-count-alert: #fca5a5;
     --badge-inbox-bg: rgb(79 141 249 / 20%);
     --badge-inbox-ink: #93c5fd;
     --badge-inbox-active-bg: #2563eb;
