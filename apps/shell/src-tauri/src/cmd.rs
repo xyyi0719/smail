@@ -1972,70 +1972,7 @@ pub async fn export_message_eml(
         .await
         .map_err(|e| user_error(&e))?;
 
-    let format_addrs = |addrs: &[smail_core::model::Address]| -> String {
-        addrs
-            .iter()
-            .map(
-                |a| match a.name.as_deref().filter(|n| !n.trim().is_empty()) {
-                    Some(name) => format!("{name} <{}>", a.email),
-                    None => a.email.clone(),
-                },
-            )
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-
-    let mut eml = String::new();
-    eml.push_str(&format!("From: {}\r\n", format_addrs(&message.from)));
-    if !message.to.is_empty() {
-        eml.push_str(&format!("To: {}\r\n", format_addrs(&message.to)));
-    }
-    if !message.cc.is_empty() {
-        eml.push_str(&format!("Cc: {}\r\n", format_addrs(&message.cc)));
-    }
-    eml.push_str(&format!(
-        "Subject: {}\r\n",
-        message.subject.as_deref().unwrap_or("")
-    ));
-    if let Some(mid) = message.message_id.as_deref() {
-        eml.push_str(&format!(
-            "Message-ID: <{}>\r\n",
-            mid.trim_matches(['<', '>'])
-        ));
-    }
-    eml.push_str("MIME-Version: 1.0\r\n");
-
-    let plain = body.as_ref().and_then(|b| b.text_plain.as_deref());
-    let html = body.as_ref().and_then(|b| b.html_raw.as_deref());
-    match (plain, html) {
-        (Some(p), Some(h)) => {
-            let boundary = "----=_SmailExportBoundary_9f3a2c";
-            eml.push_str(&format!(
-                "Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n\r\n"
-            ));
-            eml.push_str(&format!(
-                "--{boundary}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{p}\r\n"
-            ));
-            eml.push_str(&format!(
-                "--{boundary}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{h}\r\n--{boundary}--\r\n"
-            ));
-        }
-        (None, Some(h)) => {
-            eml.push_str("Content-Type: text/html; charset=utf-8\r\n\r\n");
-            eml.push_str(h);
-        }
-        (Some(p), None) => {
-            eml.push_str("Content-Type: text/plain; charset=utf-8\r\n\r\n");
-            eml.push_str(p);
-        }
-        (None, None) => {
-            eml.push_str("Content-Type: text/plain; charset=utf-8\r\n\r\n");
-            if let Some(snippet) = message.snippet.as_deref() {
-                eml.push_str(snippet);
-            }
-        }
-    }
-
+    let eml = crate::service::migration::format_message_as_eml(&message, body.as_ref());
     let out = std::path::PathBuf::from(target_path.trim());
     std::fs::write(&out, eml.as_bytes()).map_err(|e| format!("写入 .eml 文件失败：{e}"))?;
     Ok(out.to_string_lossy().to_string())

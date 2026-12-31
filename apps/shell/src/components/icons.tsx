@@ -76,7 +76,6 @@ import {
   TextItalic as PhTextItalic,
   TextT as PhTextT,
   TextUnderline as PhTextUnderline,
-  Translate as PhTranslate,
   Trash as PhTrash,
   Tray as PhTray,
   User as PhUser,
@@ -215,7 +214,6 @@ export const Sparkle = wrap(PhSparkle);
 export const Square = wrap(PhSquare);
 export const SquarePen = wrap(PhNotePencil);
 export const Star = wrap(PhStar);
-export const Translate = wrap(PhTranslate);
 export const Trash2 = wrap(PhTrash);
 export const Type = wrap(PhTextT);
 export const Underline = wrap(PhTextUnderline);

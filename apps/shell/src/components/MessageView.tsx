@@ -32,7 +32,7 @@ import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
 import type { Folder, Message, MessageBody } from "../types";
 import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
 import { getFlagTexts } from "../i18n";
-import { loadAliasesForAccount } from "../preferences";
+import { loadAliasesForAccount, subscribeDesktopPrefs } from "../preferences";
 import { findArchiveFolder, formatAddress, isStarred, isUnread } from "../types";
 import SenderAvatar from "./SenderAvatar";
 import { useNarrow } from "../useNarrow";
@@ -96,7 +96,9 @@ function MessageView({
   const [loading, setLoading] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [appearance, setAppearance] = useState(() => loadAppearance());
+  const [, setTimePrefsTick] = useState(0);
   useEffect(() => subscribeAppearance(() => setAppearance(loadAppearance())), []);
+  useEffect(() => subscribeDesktopPrefs(() => setTimePrefsTick((n) => n + 1)), []);
   const flagTexts = getFlagTexts(appearance.flagStyle, getResolvedLocale(appearance));
   const FlagIcon = appearance.flagStyle === "flag" ? Flag : Star;
   const [moveOpen, setMoveOpen] = useState(false);
