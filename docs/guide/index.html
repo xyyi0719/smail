@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Smail 中文使用手册</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7fb;
+      --card: #ffffff;
+      --text: #16181d;
+      --muted: #525663;
+      --brand: #2563eb;
+      --line: rgba(15, 23, 42, 0.1);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #111318;
+        --card: #1b1e27;
+        --text: #eef0f6;
+        --muted: #9ca2b2;
+        --brand: #4f8df9;
+        --line: rgba(255, 255, 255, 0.1);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+    header {
+      margin-bottom: 24px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--line);
+    }
+    header h1 { margin: 0 0 8px; font-size: 28px; }
+    header p { margin: 0 0 14px; color: var(--muted); }
+    .search-box {
+      width: 100%;
+      max-width: 420px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--text);
+      font-size: 14px;
+    }
+    nav.toc {
+      display: flex;
+      flex-wrap: wrap;
+      margin: 16px 0 24px;
+    }
+    nav.toc a {
+      margin: 0 10px 8px 0;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      color: var(--brand);
+      text-decoration: none;
+      font-size: 13.5px;
+    }
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px 24px;
+      margin-bottom: 18px;
+    }
+    section.card h2 { margin-top: 0; font-size: 20px; }
+    section.card h3 { margin-top: 18px; font-size: 16px; color: var(--brand); }
+    code {
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(37, 99, 235, 0.1);
+      font-size: 13px;
+    }
+    .callout {
+      padding: 12px 14px;
+      border-left: 3px solid var(--brand);
+      background: rgba(37, 99, 235, 0.06);
+      border-radius: 8px;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+    footer {
+      margin-top: 32px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    footer a { color: var(--brand); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Smail 中文使用手册</h1>
+      <p>多端、多账号、隐私优先的现代化邮件客户端 · 最近核对日期：2026-12-31（v0.4.3+）</p>
+      <input id="search" class="search-box" type="search" placeholder="搜索教程，例如：QQ 授权码、收不到信、结果待确认…" aria-label="搜索手册内容" />
+      <nav class="toc" aria-label="目录导航">
+        <a href="#quick-start">快速开始</a>
+        <a href="#provider-qq">QQ 邮箱接入</a>
+        <a href="#provider-163">163 邮箱接入</a>
+        <a href="#provider-wo">联通沃邮箱接入</a>
+        <a href="#provider-gmail">Gmail 接入</a>
+        <a href="#daily-use">日常使用技巧</a>
+        <a href="#troubleshooting">常见问题排查</a>
+      </nav>
+    </header>
+
+    <main id="manual-sections">
+      <section class="card" id="quick-start">
+        <h2>1. 快速开始（5 分钟完成收发）</h2>
+        <ol>
+          <li><strong>下载安装</strong>：从 GitHub Releases 获取对应平台安装包（Windows / macOS / Linux / Android）。</li>
+          <li><strong>添加第一个邮箱</strong>：打开 Smail，在「添加账户」选择服务商，填入邮箱地址（如 <code>demo@qq.com</code>）与客户端授权码。</li>
+          <li><strong>同步收件箱</strong>：点击左侧「收件箱」或按 <code>Shift+R</code> 立即刷新，底部账号行会展示实时同步状态。</li>
+          <li><strong>发送测试邮件</strong>：点击「写信」（快捷键 <code>c</code>），确认发件账号，给自己发一封测试邮件并检查「已发送」确认投递成功。</li>
+        </ol>
+        <div class="callout">
+          所有邮箱授权码均保存在系统钥匙串（macOS Keychain / Windows 凭据管理器 / Linux Secret Service / Android Keystore），绝不上传至任何第三方服务器。
+        </div>
+      </section>
+
+      <section class="card" id="provider-qq">
+        <h2>2. 按邮箱接入教程</h2>
+        <h3>QQ 邮箱（IMAP / SMTP）</h3>
+        <ol>
+          <li>电脑浏览器登录 <code>mail.qq.com</code>，点击顶部「设置 → 账号」。</li>
+          <li>找到「POP3/IMAP/SMTP 服务」，开启 <strong>IMAP/SMTP 服务</strong>。</li>
+          <li>按网页提示发送验证短信，复制生成的 <strong>16 位授权码</strong>（不是 QQ 登录密码）。</li>
+          <li>回到 Smail →「添加账户」→ 选择「QQ 邮箱」，粘贴授权码保存即可。</li>
+        </ol>
+
+        <h3 id="provider-163">网易 163 邮箱</h3>
+        <ol>
+          <li>浏览器登录 <code>mail.163.com</code>，进入「设置 → POP3/SMTP/IMAP」。</li>
+          <li>开启「IMAP/SMTP 服务」，点击「新增授权密码」并完成手机验证。</li>
+          <li>复制一次性显示的客户端授权密码，回到 Smail 选择「163 邮箱」填入即可。</li>
+        </ol>
+
+        <h3 id="provider-wo">联通沃邮箱</h3>
+        <ol>
+          <li>登录 <code>mail.wo.cn</code> →「设置 → 客户端设置」开启 IMAP/SMTP 服务。</li>
+          <li>获取客户端专用授权码后，在 Smail 选择「联通沃邮箱」预设填入。</li>
+        </ol>
+
+        <h3 id="provider-gmail">Gmail（应用专用密码 + 可选代理）</h3>
+        <ol>
+          <li>前往 Google 账号安全页开启「两步验证」，随后在「应用专用密码」中为 Smail 生成 16 位专用密码。</li>
+          <li>如网络环境需要代理，先打开「设置 → 网络与代理」，填写 SOCKS5/HTTP 代理并勾选「仅 Gmail 走代理」或「全部走代理」。</li>
+          <li>回到「添加账户」选择 Gmail，粘贴 16 位应用专用密码即可。</li>
+        </ol>
+      </section>
+
+      <section class="card" id="daily-use">
+        <h2>3. 日常使用与进阶效率</h2>
+        <ul>
+          <li><strong>多账号聚合</strong>：拥有 2 个及以上邮箱时，侧栏顶部自动出现「所有收件箱」，回复邮件会自动沿用原收件账号。</li>
+          <li><strong>会话与搜索</strong>：列表顶部可切换「会话」折叠视图；按 <code>⌘K</code>（macOS）或 <code>Ctrl+K</code>（Windows / Linux）全局搜索本地缓存邮件。</li>
+          <li><strong>快捷键速查</strong>：按 <code>?</code> 常驻打开，或长按 <code>⌘</code> / 左 <code>Alt</code> 临时预览。</li>
+          <li><strong>待办、定时发送与订阅管理</strong>：支持邮件转待办并导出 Apple 提醒事项 <code>.ics</code>、写信定时发送与今日简报中的订阅静音管理。</li>
+          <li><strong>AI 助手与本地 MCP</strong>：在「设置 → AI」可复用本机已登录 Agent CLI 或自定义 OpenAI 兼容接口，也可开启仅限 <code>127.0.0.1</code> 的本地 MCP 服务供外部工具安全查信与写草稿。</li>
+          <li><strong>在线更新与外观</strong>：在「设置 → 通用」支持浅/深色主题、5 套强调色、液态玻璃材质、星标/红旗切换及简繁英多语言；在「设置 → 关于」支持自动遵循系统代理检查并静默更新。</li>
+        </ul>
+      </section>
+
+      <section class="card" id="troubleshooting">
+        <h2>4. 常见问题排查</h2>
+        <h3>登录失败 / 提示授权码错误</h3>
+        <p>请确认填写的是邮箱网页端生成的<strong>客户端授权码</strong>而非登录密码，且已在网页端开启 IMAP/SMTP 服务（不要漏掉或多余空格）。</p>
+
+        <h3>收不到新邮件</h3>
+        <p>检查侧栏底部账号图标是否显示同步异常；点击「收件箱」手动刷新；若使用 Gmail 请在「设置 → 网络与代理」点「测试连通性」。</p>
+
+        <h3>发送提示「结果待确认」</h3>
+        <div class="callout">
+          <strong>请勿立即盲目重发！</strong>「结果待确认」表示发送请求发出后网络中断，Smail 为避免重复投递不会自动重试。请先刷新「已发送」文件夹确认对方是否已收到；确认未收到时再点击「再发一次」或「撤回来改」。
+        </div>
+
+        <p>仍未解决？请携带版本号与问题现象前往 <a href="https://github.com/xyyi0719/smail/issues" target="_blank" rel="noopener">GitHub Issues</a> 反馈。</p>
+      </section>
+    </main>
+
+    <footer>
+      Smail 开源邮件客户端 · <a href="https://github.com/xyyi0719/smail" target="_blank" rel="noopener">GitHub 仓库</a> · <a href="https://github.com/xyyi0719/smail/releases" target="_blank" rel="noopener">版本下载</a>
+    </footer>
+  </div>
+
+  <script>
+    const input = document.getElementById("search");
+    const cards = Array.from(document.querySelectorAll("#manual-sections section.card"));
+    input.addEventListener("input", () => {
+      const q = input.value.trim().toLowerCase();
+      for (const card of cards) {
+        card.style.display = !q || card.textContent.toLowerCase().includes(q) ? "" : "none";
+      }
+    });
+  </script>
+</body>
+</html>

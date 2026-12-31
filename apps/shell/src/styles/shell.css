@@ -3129,6 +3129,21 @@
   flex: none;
   max-width: 170px;
 }
+.onboarding-steps-list {
+  margin: 10px 0 12px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-primary);
+}
+.onboarding-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
 
 /* ===========================================================================
    液态玻璃材质（Liquid Glass / Mica 风格，正文阅读纸面保持不透明高对比）
