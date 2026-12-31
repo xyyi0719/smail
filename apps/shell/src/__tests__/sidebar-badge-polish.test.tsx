@@ -217,7 +217,7 @@ describe("侧栏语义气泡与移动端文件夹本地化（#45）", () => {
     expect(screen.queryByRole("button", { name: "Drafts" })).toBeNull();
   });
 
-  it("Gmail 极简侧栏样式契约：无彩色胶囊、浅深色 Token 齐全且兼容 WebView 83", () => {
+  it("Apple Mail 极简中性侧栏样式契约：告别蓝底、浅深色 Token 齐全且兼容 WebView 83", () => {
     const tokensCss: string = readFileSync("src/styles/tokens.css", "utf8");
     const shellCss: string = readFileSync("src/styles/shell.css", "utf8");
     const tokensClean = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -226,6 +226,7 @@ describe("侧栏语义气泡与移动端文件夹本地化（#45）", () => {
     const navTokens = [
       "--nav-active-bg",
       "--nav-active-ink",
+      "--nav-active-icon",
       "--nav-count-emphasis",
       "--nav-count-muted",
       "--nav-count-alert",
@@ -245,6 +246,13 @@ describe("侧栏语义气泡与移动端文件夹本地化（#45）", () => {
       expect(darkMediaMatch?.[1]).toContain(`${token}:`);
     }
 
+    // 确认浅/深色彻底告别刺眼蓝色选中底
+    expect(tokensClean.toLowerCase()).not.toContain("#d3e3fd");
+    expect(tokensClean.toLowerCase()).not.toContain("#041e49");
+    expect(lightRootMatch?.[1]).toContain("--nav-active-bg: rgb(15 23 42 / 7.5%)");
+    expect(darkAttrMatch?.[1]).toContain("--nav-active-bg: rgb(255 255 255 / 10%)");
+    expect(darkMediaMatch?.[1]).toContain("--nav-active-bg: rgb(255 255 255 / 10%)");
+
     const extractBlock = (selector: RegExp): string => {
       const m = shellClean.match(selector);
       expect(m, `未找到样式规则 ${selector}`).not.toBeNull();
@@ -252,7 +260,7 @@ describe("侧栏语义气泡与移动端文件夹本地化（#45）", () => {
     };
 
     const folderLinkBlock = extractBlock(/(?:^|\n)\.folder-link\s*\{([^}]*)\}/);
-    expect(folderLinkBlock).toContain("border-radius: var(--radius-pill)");
+    expect(folderLinkBlock).toContain("border-radius: 8px");
     expect(folderLinkBlock).toContain("padding: 0 12px");
 
     const collapsedLinkBlock = extractBlock(/\.sidebar-collapsed\s+\.folder-link\s*\{([^}]*)\}/);
