@@ -67,6 +67,7 @@ import {
   SlidersHorizontal as PhSlidersHorizontal,
   Sparkle as PhSparkle,
   Square as PhSquare,
+  SquaresFour as PhSquaresFour,
   Stack as PhStack,
   Star as PhStar,
   TextAlignCenter as PhTextAlignCenter,
@@ -179,6 +180,7 @@ export const Italic = wrap(PhTextItalic);
 export const KeyRound = wrap(PhKey);
 export const Keyboard = wrap(PhKeyboard);
 export const Layers = wrap(PhStack);
+export const LayoutGrid = wrap(PhSquaresFour);
 export const Link2 = wrap(PhLink);
 export const List = wrap(PhListBullets);
 export const ListOrdered = wrap(PhListNumbers);

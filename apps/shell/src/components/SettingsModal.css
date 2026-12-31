@@ -2089,6 +2089,48 @@
   background: var(--surface-paper);
 }
 
+.settings-nav-row {
+  display: contents;
+}
+.settings-mob-pager,
+.settings-mob-grid-btn,
+.settings-mob-grid {
+  display: none;
+}
+
+@keyframes settings-slide-from-right {
+  from {
+    opacity: 0.72;
+    transform: translateX(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes settings-slide-from-left {
+  from {
+    opacity: 0.72;
+    transform: translateX(-22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.settings-slide-from-right {
+  animation: settings-slide-from-right 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.settings-slide-from-left {
+  animation: settings-slide-from-left 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-slide-from-right,
+  .settings-slide-from-left {
+    animation: none;
+  }
+}
+
 /* ---- 移动端全屏（Android WebView 83 安全，触控 ≥ 40px） ---- */
 @media (max-width: 760px) {
   .settings-modal {
@@ -2109,7 +2151,7 @@
   .settings-modal[data-platform] > .settings-head {
     order: 1;
     flex: none;
-    padding: calc(var(--statusbar-h, 28px) + 8px) 12px 10px 16px;
+    padding: calc(var(--statusbar-h, 28px) + 6px) 12px 6px 16px;
     border-bottom: 0;
     background: var(--surface-canvas);
   }
@@ -2118,14 +2160,14 @@
   }
   .settings-modal[data-platform] > .settings-head .settings-head-copy {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     min-width: 0;
   }
   .settings-modal[data-platform] .settings-mob-kicker {
     display: inline;
     flex: none;
     margin-right: 8px;
-    font-size: 22px;
+    font-size: 21px;
     font-weight: 700;
     line-height: 1.2;
     letter-spacing: -0.02em;
@@ -2139,12 +2181,26 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .settings-mob-pager {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    margin-left: 8px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--radius-pill);
+    background: var(--wash);
+    color: var(--text-tertiary);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+  }
   .settings-modal[data-platform] > .settings-nav {
     order: 2;
     flex: none;
     flex-direction: column;
     align-items: stretch;
-    padding: 0 16px 10px;
+    padding: 0 12px 0 16px;
     background: var(--surface-canvas);
     border-right: 0;
     border-bottom: 1px solid var(--line);
@@ -2186,25 +2242,33 @@
   .settings-nav {
     flex-direction: column;
     align-items: stretch;
-    padding: 0 16px 10px;
+    padding: 0 12px 0 16px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
   .settings-nav-search {
-    margin: 0 0 10px;
-    height: 36px;
-    padding: 0 12px;
+    margin: 2px 4px 6px 0;
+    height: 34px;
+    padding: 0 11px;
     border-radius: 10px;
-    border-color: transparent;
-    background: var(--wash);
+    border: 1px solid var(--line);
+    background: var(--surface-paper);
+  }
+  .settings-nav-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
   }
   .settings-nav-list {
+    flex: 1 1 auto;
+    min-width: 0;
     flex-direction: row;
-    width: 100%;
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding-bottom: 2px;
+    padding: 0 16px 0 0;
   }
   .settings-nav-list::-webkit-scrollbar {
     display: none;
@@ -2214,17 +2278,144 @@
   }
   .settings-nav-list > * + * {
     margin-top: 0;
-    margin-left: 6px;
+    margin-left: 2px;
   }
   .settings-nav-item {
+    position: relative;
     flex: none;
-    height: 36px;
-    padding: 0 12px;
-    border-radius: var(--radius-pill);
-    font-size: 13px;
+    height: 38px;
+    padding: 0 10px;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 14px;
+    font-weight: 500;
   }
-  .settings-nav-item svg {
-    margin-right: 5px;
+  .settings-nav-item > svg {
+    display: none;
+  }
+  .settings-nav-item .settings-nav-badge {
+    margin-left: 4px;
+    padding: 0 5px;
+    height: 16px;
+    font-size: 10.5px;
+  }
+  .settings-nav-item-active,
+  .settings-nav-item-active:hover {
+    background: transparent;
+    color: var(--text-primary);
+    font-weight: 700;
+    box-shadow: none;
+  }
+  .settings-nav-item-active::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    width: 20px;
+    height: 2.5px;
+    margin-left: -10px;
+    border-radius: 2px;
+    background: var(--brand);
+  }
+  .settings-mob-grid-btn {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin-left: 2px;
+    border: 0;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: var(--surface-canvas);
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .settings-mob-grid-btn::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -22px;
+    width: 22px;
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--surface-canvas));
+  }
+  .settings-mob-grid-btn-open {
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  .settings-mob-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-gap: 8px;
+    padding: 8px 4px 12px 0;
+    border-top: 1px solid var(--line);
+  }
+  .settings-mob-grid-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 68px;
+    padding: 10px 6px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-paper);
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+  .settings-mob-grid-card-active {
+    border-color: var(--brand);
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  .settings-mob-grid-icon {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin-bottom: 5px;
+    border-radius: 8px;
+    background: var(--wash);
+    color: var(--text-secondary);
+  }
+  .settings-mob-grid-card-active .settings-mob-grid-icon {
+    background: var(--surface-paper);
+    color: var(--brand);
+  }
+  .settings-mob-grid-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .settings-mob-grid-meta {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--wash-strong);
+    color: var(--text-secondary);
+    font-size: 10px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .settings-mob-grid-dot {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--brand);
   }
   .settings-head {
     padding: 12px 8px 12px 16px;
