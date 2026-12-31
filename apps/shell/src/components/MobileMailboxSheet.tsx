@@ -9,6 +9,7 @@ import {
 } from "../folderOrder";
 import type { Account, Folder } from "../types";
 import { badgeToneForItem, formatBadgeCount, iconForFolderItem } from "./FolderNav";
+import { AccountBrandIcon } from "./BrandLogo";
 
 interface Props {
   accounts: Account[];
@@ -189,7 +190,14 @@ export default function MobileMailboxSheet({
                 }
                 onClick={() => onSelectAccount(account)}
               >
-                <span className="mob-sheet-item-text">{account.email}</span>
+                <span className="mob-sheet-item-main">
+                  <AccountBrandIcon
+                    account={account}
+                    size={20}
+                    className="mob-sheet-account-brand"
+                  />
+                  <span className="mob-sheet-item-text">{account.email}</span>
+                </span>
                 {account.id === accountId && (
                   <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
                 )}

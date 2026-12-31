@@ -8,6 +8,8 @@ import {
   requestDomainAvatar,
   subscribeDomainAvatarSetting,
 } from "../avatar";
+import { resolveSenderBrand } from "../brandLogos";
+import { SenderBrandIcon } from "./BrandLogo";
 
 interface Props {
   /** 发件人邮箱地址（用于色相哈希与提取品牌域名）。 */
@@ -19,11 +21,13 @@ interface Props {
 }
 
 /**
- * 发件人头像：开启「品牌域名 Logo」时按域名加载本地缓存图标，加载中或失败自动回退为首字母色块。
+ * 发件人头像：开启「品牌域名 Logo」时优先同步匹配内置离线彩色品牌 SVG，
+ * 未命中时再按域名加载本地缓存图标；关闭开关、加载中或失败自动回退为首字母色块。
  */
 export default function SenderAvatar({ email, name, className }: Props) {
   const [enabled, setEnabled] = useState<boolean>(() => isDomainAvatarEnabled());
-  const domain = enabled ? extractEmailDomain(email) : null;
+  const senderBrand = enabled ? resolveSenderBrand(email) : null;
+  const domain = enabled && !senderBrand ? extractEmailDomain(email) : null;
   const cached = domain ? peekClientDomainAvatar(domain) : undefined;
   const [src, setSrc] = useState<string | null>(() => (cached ? cached : null));
   const [imgFailed, setImgFailed] = useState(false);
@@ -53,9 +57,11 @@ export default function SenderAvatar({ email, name, className }: Props) {
 
   const hue = avatarHue(email);
   const initial = avatarInitial(name || email || "?");
-  const showLogo = Boolean(enabled && src && !imgFailed);
+  const showBrand = Boolean(enabled && senderBrand);
+  const showLogo = Boolean(!showBrand && enabled && src && !imgFailed);
   const cls = [
     "row-avatar",
+    showBrand ? "row-avatar-brand" : "",
     showLogo ? "row-avatar-img" : "",
     className ?? "",
   ]
@@ -64,7 +70,9 @@ export default function SenderAvatar({ email, name, className }: Props) {
 
   return (
     <span className={cls} aria-hidden="true" data-hue={hue}>
-      {showLogo ? (
+      {showBrand ? (
+        <SenderBrandIcon brand={senderBrand!} size="full" bare />
+      ) : showLogo ? (
         <img
           src={src!}
           alt=""
