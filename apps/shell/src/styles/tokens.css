@@ -130,6 +130,14 @@
   --error: var(--danger);
   --row-active: var(--surface-elevated);
 
+  /* ---- 液态玻璃材质 Token（浅色默认） ---- */
+  --glass-sidebar-bg: rgb(242 244 247 / 66%);
+  --glass-list-bg: rgb(247 248 250 / 82%);
+  --glass-float-bg: rgb(255 255 255 / 78%);
+  --glass-border: rgb(255 255 255 / 55%);
+  --glass-specular: rgb(255 255 255 / 75%);
+  --glass-shadow: 0 18px 42px rgb(15 23 42 / 14%), 0 2px 8px rgb(15 23 42 / 6%);
+
   /* ---- 布局尺寸与阅读字号 ---- */
   --sidebar-w: 240px;
   --row-h: 72px; /* 桌面行高：与 VirtualList.ROW_HEIGHT 严格同步 */
@@ -203,6 +211,13 @@
   --shadow-card: inset 0 1px 0 rgb(255 255 255 / 6%), 0 1px 3px rgb(0 0 0 / 34%);
   --shadow-float: 0 14px 36px rgb(0 0 0 / 48%), inset 0 0 0 0.5px rgb(255 255 255 / 9%);
 
+  --glass-sidebar-bg: rgb(17 19 24 / 64%);
+  --glass-list-bg: rgb(21 23 30 / 80%);
+  --glass-float-bg: rgb(27 30 39 / 76%);
+  --glass-border: rgb(255 255 255 / 12%);
+  --glass-specular: rgb(255 255 255 / 14%);
+  --glass-shadow: 0 18px 44px rgb(0 0 0 / 52%), 0 2px 10px rgb(0 0 0 / 28%);
+
   --ring: rgb(79 141 249 / 40%);
   --primary-foreground: #ffffff;
 
@@ -274,6 +289,13 @@
 
     --shadow-card: inset 0 1px 0 rgb(255 255 255 / 6%), 0 1px 3px rgb(0 0 0 / 34%);
     --shadow-float: 0 14px 36px rgb(0 0 0 / 48%), inset 0 0 0 0.5px rgb(255 255 255 / 9%);
+
+    --glass-sidebar-bg: rgb(17 19 24 / 64%);
+    --glass-list-bg: rgb(21 23 30 / 80%);
+    --glass-float-bg: rgb(27 30 39 / 76%);
+    --glass-border: rgb(255 255 255 / 12%);
+    --glass-specular: rgb(255 255 255 / 14%);
+    --glass-shadow: 0 18px 44px rgb(0 0 0 / 52%), 0 2px 10px rgb(0 0 0 / 28%);
 
     --ring: rgb(79 141 249 / 40%);
     --primary-foreground: #ffffff;

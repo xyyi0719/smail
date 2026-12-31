@@ -166,6 +166,7 @@ pub fn run() {
             cmd::list_all_attachments,
             cmd::storage_usage,
             cmd::export_message_eml,
+            cmd::set_window_glass_effect,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Smail application")
