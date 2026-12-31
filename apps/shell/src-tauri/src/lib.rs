@@ -14,15 +14,17 @@
 //! 迁移失败会让应用**启动失败**并报错，而不是降级成一个空库或旧库：
 //! 静默降级会让人以为数据还在，实际却是另一份（ARCHITECTURE §9）。
 
+/// 托盘图标与「关闭窗口 = 退到托盘 / 菜单退出 = 真退出」的语义。
+///
+/// 只有桌面端有托盘，Android 上这个模块不存在（`cfg` 写在这里而不是模块内部，
+/// 免得整个文件都要被 `#[cfg]` 包起来）。
+#[cfg(desktop)]
+pub mod app_menu;
 pub mod cmd;
 pub mod notify;
 pub mod secrets;
 pub mod service;
 pub mod state;
-/// 托盘图标与「关闭窗口 = 退到托盘 / 菜单退出 = 真退出」的语义。
-///
-/// 只有桌面端有托盘，Android 上这个模块不存在（`cfg` 写在这里而不是模块内部，
-/// 免得整个文件都要被 `#[cfg]` 包起来）。
 #[cfg(desktop)]
 pub mod tray;
 
@@ -68,7 +70,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         // 窗口事件钩子只有 builder 级（`App::on_window_event` 不存在），
         // 所以「关闭窗口 = 退到托盘」在这里挂上，托盘本身在 `setup` 里才建。
-        .on_window_event(crate::tray::handle_window_event);
+        .on_window_event(crate::tray::handle_window_event)
+        .on_menu_event(|app, event| {
+            crate::app_menu::handle_menu_event(app, event.id().as_ref());
+        });
 
     builder
         .setup(|app| {
@@ -116,6 +121,12 @@ pub fn run() {
             #[cfg(desktop)]
             if let Err(error) = tray::install(app.handle()) {
                 tracing::warn!(%error, "创建托盘图标失败，本次运行没有托盘");
+            }
+            #[cfg(desktop)]
+            if let Err(error) =
+                app_menu::apply_locale(app.handle(), app_menu::AppLocale::from_tag("system"))
+            {
+                tracing::warn!(%error, "初始化桌面端原生菜单失败");
             }
             Ok(())
         })
@@ -167,6 +178,7 @@ pub fn run() {
             cmd::storage_usage,
             cmd::export_message_eml,
             cmd::set_window_glass_effect,
+            cmd::set_app_locale,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Smail application")

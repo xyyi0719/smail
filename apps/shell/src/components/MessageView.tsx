@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  Flag,
   FolderInput,
   Forward,
   Image as ImageIcon,
@@ -28,6 +29,8 @@ import MoveFolderMenu from "./MoveFolderMenu";
 import { Skeleton } from "./ui/skeleton";
 import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
 import type { Folder, Message, MessageBody } from "../types";
+import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
+import { getFlagTexts } from "../i18n";
 import { findArchiveFolder, formatAddress, isStarred, isUnread } from "../types";
 import SenderAvatar from "./SenderAvatar";
 import { useNarrow } from "../useNarrow";
@@ -88,6 +91,10 @@ function MessageView({
   const [body, setBody] = useState<MessageBody | null>(null);
   const [loading, setLoading] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [appearance, setAppearance] = useState(() => loadAppearance());
+  useEffect(() => subscribeAppearance(() => setAppearance(loadAppearance())), []);
+  const flagTexts = getFlagTexts(appearance.flagStyle, getResolvedLocale(appearance));
+  const FlagIcon = appearance.flagStyle === "flag" ? Flag : Star;
   const [moveOpen, setMoveOpen] = useState(false);
   const [mobMoveOpen, setMobMoveOpen] = useState(false);
   const [metaExpanded, setMetaExpanded] = useState(false);
@@ -228,12 +235,18 @@ function MessageView({
               {onToggleStar && (
                 <button
                   type="button"
-                  className={starred ? "mob-circle-btn mob-circle-star-on" : "mob-circle-btn"}
-                  aria-label={starred ? "取消星标" : "加星标"}
+                  className={
+                    starred
+                      ? appearance.flagStyle === "flag"
+                        ? "mob-circle-btn mob-circle-star-on row-flag-on"
+                        : "mob-circle-btn mob-circle-star-on"
+                      : "mob-circle-btn"
+                  }
+                  aria-label={starred ? flagTexts.removeLabel : flagTexts.addLabel}
                   aria-pressed={starred}
                   onClick={onToggleStar}
                 >
-                  <Star size={18} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
+                  <FlagIcon size={18} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
                 </button>
               )}
               <button
@@ -477,13 +490,19 @@ function MessageView({
         {onToggleStar && (
           <button
             type="button"
-            className={starred ? "tool-btn tool-btn-star-on" : "tool-btn"}
-            title={starred ? "取消星标（s）" : "加星标（s）"}
-            aria-label={starred ? "取消星标" : "加星标"}
+            className={
+              starred
+                ? appearance.flagStyle === "flag"
+                  ? "tool-btn tool-btn-star-on row-flag-on"
+                  : "tool-btn tool-btn-star-on"
+                : "tool-btn"
+            }
+            title={starred ? `${flagTexts.removeLabel}（s）` : `${flagTexts.addLabel}（s）`}
+            aria-label={starred ? flagTexts.removeLabel : flagTexts.addLabel}
             aria-pressed={starred}
             onClick={onToggleStar}
           >
-            <Star size={17} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
+            <FlagIcon size={17} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
           </button>
         )}
 

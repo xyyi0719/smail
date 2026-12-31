@@ -2109,3 +2109,20 @@ pub fn set_window_glass_effect(
         Ok(enabled)
     }
 }
+
+/// 切换桌面端原生顶部菜单与托盘菜单语言（#67）。
+#[tauri::command]
+pub fn set_app_locale(app: tauri::AppHandle, locale: String) -> Result<String, String> {
+    #[cfg(desktop)]
+    {
+        let resolved = crate::app_menu::AppLocale::from_tag(&locale);
+        crate::app_menu::apply_locale(&app, resolved)
+            .map_err(|e| format!("更新应用菜单语言失败：{e}"))?;
+        Ok(resolved.code().to_string())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Ok(locale)
+    }
+}

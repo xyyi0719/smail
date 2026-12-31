@@ -11,6 +11,7 @@ import {
   CloudUpload,
   Columns2,
   Columns3,
+  Flag,
   FolderInput,
   Info,
   Mail,
@@ -54,6 +55,8 @@ import {
   isMacPlatform,
 } from "./shortcutsPlatform";
 import { buildReplySeed } from "./quote";
+import { getResolvedLocale, loadAppearance, subscribeAppearance } from "./appearance";
+import { getFlagTexts } from "./i18n";
 import { loadAttachmentLimits } from "./attachmentLimits";
 import {
   defaultFolderRank,
@@ -462,15 +465,20 @@ function App() {
     return isJunkFolder(msgFolder, msgAccId, roles);
   }, [message, accountId, folders, foldersByAccount, folderRolesByAccount]);
 
+  const [appearance, setAppearance] = useState(() => loadAppearance());
+  useEffect(() => subscribeAppearance(() => setAppearance(loadAppearance())), []);
+  const flagTexts = getFlagTexts(appearance.flagStyle, getResolvedLocale(appearance));
+  const FlagIcon = appearance.flagStyle === "flag" ? Flag : Star;
+
   const folderName = useMemo(() => {
     if (unifiedInboxView) return "所有收件箱";
-    if (starredView) return "星标邮件";
+    if (starredView) return flagTexts.folderLabel;
     return currentFolder ? folderShortName(currentFolder) : null;
   }, [currentFolder, starredView, unifiedInboxView]);
 
   const folderFullTitle = useMemo(() => {
     if (unifiedInboxView) return "所有收件箱";
-    if (starredView) return "星标邮件";
+    if (starredView) return flagTexts.folderLabel;
     return currentFolder ? folderFullPath(currentFolder) : null;
   }, [currentFolder, starredView, unifiedInboxView]);
 
@@ -1441,10 +1449,12 @@ function App() {
       return;
     }
     const target = message;
+    const delay = loadAppearance().markReadDelayMs;
+    if (delay < 0) return;
     const timer = window.setTimeout(() => {
       if (manualUnreadKeyRef.current === key) return;
       void handleSetFlag(target, "seen", true, { silent: true });
-    }, 1000);
+    }, delay);
     return () => {
       window.clearTimeout(timer);
     };
@@ -3158,11 +3168,11 @@ function App() {
                     <button
                       type="button"
                       className="tool-btn tool-btn-sm"
-                      title="批量加星标"
-                      aria-label="批量加星标"
+                      title={flagTexts.batchAddLabel}
+                      aria-label={flagTexts.batchAddLabel}
                       onClick={() => void handleBatchFlag("flagged", true)}
                     >
-                      <Star size={14} strokeWidth={1.9} />
+                      <FlagIcon size={14} strokeWidth={1.9} />
                     </button>
                     <button
                       type="button"
@@ -3267,7 +3277,7 @@ function App() {
                           [
                             ["all", "全部"],
                             ["unread", "未读"],
-                            ["starred", "星标"],
+                            ["starred", flagTexts.filterLabel],
                           ] as const
                         ).map(([value, label]) => (
                           <button

@@ -1,3 +1,9 @@
+import {
+  getShortcutCopy,
+  type FlagStyle,
+  type ResolvedLocale,
+} from "./i18n";
+
 export interface ShortcutItem {
   keys: string;
   label: string;
@@ -50,45 +56,65 @@ export function isHoldShortcutTriggerKey(
   );
 }
 
-/** 返回临时速查浮层的松开关闭提示文案。 */
-export function getHoldCloseHint(mac: boolean): string {
-  return mac ? "松开 ⌘ 即可关闭" : "松开左 Alt 即可关闭";
+/** 返回临时速查浮层的松开关闭提示文案（支持多语言）。 */
+export function getHoldCloseHint(
+  mac: boolean,
+  locale: ResolvedLocale = "zh-CN",
+): string {
+  const copy = getShortcutCopy(locale);
+  return mac ? copy.holdHintMac : copy.holdHintOther;
 }
 
-/** 按当前平台生成仅展示该系统键位的快捷键分组。 */
-export function getShortcutGroups(mac: boolean): ShortcutGroup[] {
+/** 按平台返回「搜索邮件」快捷键帽文案（⌘K vs Ctrl+K）。 */
+export function getSearchShortcutKeycap(mac: boolean = isMacPlatform()): string {
+  return mac ? "⌘K" : "Ctrl+K";
+}
+
+/** 按当前平台与界面语言生成快捷键分组。 */
+export function getShortcutGroups(
+  mac: boolean,
+  locale: ResolvedLocale = "zh-CN",
+  flagStyle: FlagStyle = "star",
+): ShortcutGroup[] {
+  const copy = getShortcutCopy(locale, flagStyle);
   return [
     {
-      title: "导航",
+      title: copy.groups.nav,
       items: [
-        { keys: "j / ↓", label: "下一封" },
-        { keys: "k / ↑", label: "上一封" },
-        { keys: "Enter / o", label: "打开" },
-        { keys: "x", label: "勾选" },
-        { keys: "Esc", label: "关闭 / 清空" },
+        { keys: "j / ↓", label: copy.actions.next },
+        { keys: "k / ↑", label: copy.actions.prev },
+        { keys: mac ? copy.keys.openMac : copy.keys.openOther, label: copy.actions.open },
+        { keys: "x", label: copy.actions.select },
+        { keys: "Esc", label: copy.actions.escape },
       ],
     },
     {
-      title: "邮件操作",
+      title: copy.groups.mail,
       items: [
-        { keys: "r", label: "回复" },
-        { keys: "a", label: "回复全部" },
-        { keys: "f", label: "转发" },
-        { keys: "e", label: "归档" },
-        { keys: mac ? "# / ⌫" : "# / Del", label: "删除" },
-        { keys: "s", label: "切换星标" },
-        { keys: "u", label: "切换已读 / 未读" },
+        { keys: "r", label: copy.actions.reply },
+        { keys: "a", label: copy.actions.replyAll },
+        { keys: "f", label: copy.actions.forward },
+        { keys: "e", label: copy.actions.archive },
+        {
+          keys: mac ? copy.keys.deleteMac : copy.keys.deleteOther,
+          label: copy.actions.deleteMsg,
+        },
+        { keys: "s", label: copy.actions.toggleFlag },
+        { keys: "u", label: copy.actions.toggleRead },
       ],
     },
     {
-      title: "写信与全局",
+      title: copy.groups.global,
       items: [
-        { keys: "c", label: "写新邮件" },
-        { keys: "Shift+R", label: "刷新收件箱" },
-        { keys: mac ? "⌘K" : "Ctrl+K", label: "搜索" },
-        { keys: mac ? "⌘\\" : "Ctrl+\\", label: "收起 / 展开侧栏" },
-        { keys: "?", label: "常驻快捷键速查" },
-        { keys: mac ? "长按 ⌘" : "长按左 Alt", label: "临时速查" },
+        { keys: "c", label: copy.actions.compose },
+        { keys: "Shift+R", label: copy.actions.refresh },
+        { keys: getSearchShortcutKeycap(mac), label: copy.actions.search },
+        { keys: mac ? "⌘\\" : "Ctrl+\\", label: copy.actions.toggleSidebar },
+        { keys: "?", label: copy.actions.shortcuts },
+        {
+          keys: mac ? copy.keys.holdMac : copy.keys.holdOther,
+          label: copy.actions.tempShortcuts,
+        },
       ],
     },
   ];

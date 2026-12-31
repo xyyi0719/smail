@@ -194,11 +194,20 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
         });
 
-    if let Some(icon) = app.default_window_icon().cloned() {
-        builder = builder.icon(icon);
-    } else {
-        // 没有图标也能建出来（Windows 上会是一个空白格），总比整个启动失败好。
-        tracing::warn!("托盘：没有默认窗口图标，托盘图标将为空");
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .icon(tauri::include_image!("icons/tray-template.png"))
+            .icon_as_template(true);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if let Some(icon) = app.default_window_icon().cloned() {
+            builder = builder.icon(icon);
+        } else {
+            // 没有图标也能建出来（Windows 上会是一个空白格），总比整个启动失败好。
+            tracing::warn!("托盘：没有默认窗口图标，托盘图标将为空");
+        }
     }
 
     builder.build(app)?;
@@ -320,6 +329,42 @@ fn refresh_autostart_check<R: Runtime>(app: &AppHandle<R>) {
     };
     if let Err(error) = check.set_checked(enabled) {
         tracing::warn!(%error, "托盘「开机自启」：更新勾选状态失败");
+    }
+}
+
+/// 按应用语言热刷新托盘菜单文案（#67）。
+pub fn refresh_locale<R: Runtime>(app: &AppHandle<R>, locale: crate::app_menu::AppLocale) {
+    let Some(state) = app.try_state::<TrayMenuState<R>>() else {
+        return;
+    };
+    let s = crate::app_menu::strings_for(locale);
+    if let Some(item) = state
+        .menu
+        .get(MENU_SHOW)
+        .and_then(|i| i.as_menuitem().cloned())
+    {
+        let _ = item.set_text(s.tray_show);
+    }
+    if let Some(item) = state
+        .menu
+        .get(MENU_SYNC_NOW)
+        .and_then(|i| i.as_menuitem().cloned())
+    {
+        let _ = item.set_text(s.tray_sync);
+    }
+    if let Some(item) = state
+        .menu
+        .get(MENU_AUTOSTART)
+        .and_then(|i| i.as_check_menuitem().cloned())
+    {
+        let _ = item.set_text(s.tray_autostart);
+    }
+    if let Some(item) = state
+        .menu
+        .get(MENU_QUIT)
+        .and_then(|i| i.as_menuitem().cloned())
+    {
+        let _ = item.set_text(s.tray_quit);
     }
 }
 

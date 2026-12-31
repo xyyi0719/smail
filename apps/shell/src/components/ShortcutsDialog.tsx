@@ -1,5 +1,13 @@
+import { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "./icons";
+import {
+  getResolvedLocale,
+  loadAppearance,
+  subscribeAppearance,
+  type AppearancePrefs,
+} from "../appearance";
+import { getShortcutCopy } from "../i18n";
 import {
   getHoldCloseHint,
   getShortcutGroups,
@@ -13,14 +21,26 @@ interface Props {
   mac?: boolean;
 }
 
-/** 快捷键速查弹层（`?` 常驻触发，或桌面端长按修饰键临时触发）。 */
+/** 快捷键速查弹层（`?` 常驻触发，或桌面端长按修饰键临时触发，跟随语言与平台键帽 #67）。 */
 export default function ShortcutsDialog({
   open,
   onOpenChange,
   temporary = false,
   mac = isMacPlatform(),
 }: Props) {
-  const groups = getShortcutGroups(mac);
+  const [prefs, setPrefs] = useState<AppearancePrefs>(() => loadAppearance());
+
+  useEffect(
+    () =>
+      subscribeAppearance(() => {
+        setPrefs(loadAppearance());
+      }),
+    [],
+  );
+
+  const locale = getResolvedLocale(prefs);
+  const copy = getShortcutCopy(locale, prefs.flagStyle);
+  const groups = getShortcutGroups(mac, locale, prefs.flagStyle);
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -43,17 +63,17 @@ export default function ShortcutsDialog({
               <Dialog.Close
                 className="settings-mac-close"
                 data-testid="shortcuts-mac-close"
-                aria-label="关闭快捷键速查"
+                aria-label={copy.closeLabel}
               >
                 <X size={8} strokeWidth={3} aria-hidden="true" />
               </Dialog.Close>
             )}
-            <Dialog.Title className="shortcuts-title">键盘快捷键</Dialog.Title>
+            <Dialog.Title className="shortcuts-title">{copy.dialogTitle}</Dialog.Title>
             {!mac && (
               <Dialog.Close
                 className="settings-close"
                 data-testid="shortcuts-close"
-                aria-label="关闭快捷键速查"
+                aria-label={copy.closeLabel}
               >
                 <X size={16} strokeWidth={2} aria-hidden="true" />
               </Dialog.Close>
@@ -74,9 +94,14 @@ export default function ShortcutsDialog({
               </section>
             ))}
           </div>
+          {mac && (
+            <p className="shortcuts-legend" data-testid="shortcuts-legend">
+              {copy.legend}
+            </p>
+          )}
           {temporary && (
             <p className="shortcuts-hold-hint" data-testid="shortcuts-hold-hint">
-              {getHoldCloseHint(mac)}
+              {getHoldCloseHint(mac, locale)}
             </p>
           )}
         </Dialog.Content>

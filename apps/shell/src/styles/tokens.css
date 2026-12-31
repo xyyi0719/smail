@@ -142,6 +142,7 @@
   --sidebar-w: 240px;
   --row-h: 72px; /* 桌面行高：与 VirtualList.ROW_HEIGHT 严格同步 */
   --reader-font-size: 14.5px;
+  --reader-line-height: 1.7;
 }
 
 :root[data-reader-font="sm"] {
@@ -150,8 +151,38 @@
 :root[data-reader-font="lg"] {
   --reader-font-size: 16px;
 }
+:root[data-reader-lh="compact"] {
+  --reader-line-height: 1.5;
+}
+:root[data-reader-lh="relaxed"] {
+  --reader-line-height: 1.95;
+}
 :root[data-density="compact"] {
   --row-h: 62px;
+}
+:root[data-accent="indigo"] {
+  --brand: #4f46e5;
+  --brand-hover: #4338ca;
+  --brand-soft: rgb(79 70 229 / 11%);
+  --ring: rgb(79 70 229 / 35%);
+}
+:root[data-accent="emerald"] {
+  --brand: #059669;
+  --brand-hover: #047857;
+  --brand-soft: rgb(5 150 105 / 11%);
+  --ring: rgb(5 150 105 / 35%);
+}
+:root[data-accent="amber"] {
+  --brand: #d97706;
+  --brand-hover: #b45309;
+  --brand-soft: rgb(217 119 6 / 12%);
+  --ring: rgb(217 119 6 / 35%);
+}
+:root[data-accent="rose"] {
+  --brand: #e11d48;
+  --brand-hover: #be123c;
+  --brand-soft: rgb(225 29 72 / 10%);
+  --ring: rgb(225 29 72 / 35%);
 }
 :root[data-theme="light"] {
   color-scheme: light;
