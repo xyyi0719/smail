@@ -10,6 +10,7 @@ interface Props {
   folderId: string | null;
   starredActive?: boolean;
   unifiedInboxActive?: boolean;
+  unifiedInboxCount?: number;
   counts?: Record<string, number>;
   todoCount?: number;
   onSelectAccount: (account: Account) => void;
@@ -35,6 +36,7 @@ export default function MobileMailboxSheet({
   folderId,
   starredActive = false,
   unifiedInboxActive = false,
+  unifiedInboxCount = 0,
   counts,
   todoCount = 0,
   onSelectAccount,
@@ -71,6 +73,7 @@ export default function MobileMailboxSheet({
               type="button"
               data-testid="mob-unified-inbox-btn"
               data-badge-tone="inbox"
+              data-has-count={unifiedInboxCount > 0 ? "true" : undefined}
               className={
                 unifiedInboxActive ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"
               }
@@ -86,9 +89,20 @@ export default function MobileMailboxSheet({
                 />
                 <span className="mob-sheet-item-text">所有收件箱</span>
               </span>
-              {unifiedInboxActive && (
-                <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
-              )}
+              <span className="mob-sheet-item-meta">
+                {unifiedInboxCount > 0 && (
+                  <span
+                    className="mob-sheet-item-count folder-link-count folder-link-count-inbox"
+                    data-badge-tone="inbox"
+                    aria-label={`${unifiedInboxCount} 封`}
+                  >
+                    {formatBadgeCount(unifiedInboxCount)}
+                  </span>
+                )}
+                {unifiedInboxActive && (
+                  <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+                )}
+              </span>
             </button>
           </section>
         )}
