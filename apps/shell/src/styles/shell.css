@@ -2320,6 +2320,11 @@
     border: 1px solid var(--line-strong);
     border-radius: 23px;
     background: var(--surface-paper);
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  .mob-searchbar:focus-within {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 2px var(--brand-soft);
   }
   .mob-searchbar > * + * {
     margin-left: 8px;
@@ -2335,6 +2340,14 @@
     background: transparent;
     font-size: 15px;
     color: var(--text-primary);
+  }
+  .mob-searchbar input:hover,
+  .mob-searchbar input:focus,
+  .mob-searchbar input:focus-visible {
+    border: 0;
+    outline: none;
+    box-shadow: none;
+    background: transparent;
   }
   .mob-search-clear {
     width: 40px;
@@ -2647,5 +2660,9 @@
   .mob-unread-badge,
   .folder-link-dot {
     border: 1px solid CanvasText;
+  }
+  .mob-searchbar:focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

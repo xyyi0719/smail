@@ -22,7 +22,10 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn().mockResolvedValue(undefined),
 }));
 
-import UpdatePanel, { parseUpdateError } from "../components/UpdatePanel";
+import UpdatePanel, {
+  parseUpdateError,
+  runSharedUpdateCheck,
+} from "../components/UpdatePanel";
 
 describe("UpdatePanel 检查与静默更新", () => {
   beforeEach(() => {
@@ -132,7 +135,7 @@ describe("UpdatePanel 检查与静默更新", () => {
     );
 
     const user = userEvent.setup();
-    render(<UpdatePanel currentVersion="0.4.0" />);
+    render(<UpdatePanel currentVersion="0.4.2" />);
 
     const btn = screen.getByTestId("check-update-btn");
     await user.click(btn);
@@ -149,10 +152,10 @@ describe("UpdatePanel 检查与静默更新", () => {
     expect(progressBar).not.toHaveAttribute("aria-valuenow");
 
     resolveCheck({
-      currentVersion: "0.4.0",
-      latestVersion: "0.4.0",
+      currentVersion: "0.4.2",
+      latestVersion: "0.4.2",
       hasUpdate: false,
-      releaseUrl: "https://github.com/xyyi0719/smail/releases/tag/v0.4.0",
+      releaseUrl: "https://github.com/xyyi0719/smail/releases/latest",
       notes: "",
       publishedAt: null,
       assetName: null,
@@ -179,10 +182,10 @@ describe("UpdatePanel 检查与静默更新", () => {
         throw "[rate_limited:180] GitHub 接口请求过于频繁，请约 3 分钟后重试";
       }
       return {
-        currentVersion: "0.4.0",
-        latestVersion: "0.4.0",
+        currentVersion: "0.4.2",
+        latestVersion: "0.4.2",
         hasUpdate: false,
-        releaseUrl: "https://github.com/xyyi0719/smail/releases/tag/v0.4.0",
+        releaseUrl: "https://github.com/xyyi0719/smail/releases/latest",
         notes: "",
         publishedAt: null,
         assetName: null,
@@ -193,7 +196,7 @@ describe("UpdatePanel 检查与静默更新", () => {
       };
     });
 
-    render(<UpdatePanel currentVersion="0.4.0" />);
+    render(<UpdatePanel currentVersion="0.4.2" />);
     const btn = screen.getByTestId("check-update-btn");
 
     await act(async () => {
@@ -237,7 +240,7 @@ describe("UpdatePanel 检查与静默更新", () => {
     invokeMock.mockRejectedValue("[forbidden] GitHub 拒绝访问更新接口（HTTP 403）");
 
     const user = userEvent.setup();
-    render(<UpdatePanel currentVersion="0.4.0" />);
+    render(<UpdatePanel currentVersion="0.4.2" />);
     await user.click(screen.getByTestId("check-update-btn"));
 
     await waitFor(() => {
@@ -250,7 +253,7 @@ describe("UpdatePanel 检查与静默更新", () => {
     invokeMock.mockRejectedValue("[network] 无法连接 GitHub 检查更新：timeout");
 
     const user = userEvent.setup();
-    render(<UpdatePanel currentVersion="0.4.0" />);
+    render(<UpdatePanel currentVersion="0.4.2" />);
     await user.click(screen.getByTestId("check-update-btn"));
 
     await waitFor(() => {
@@ -273,5 +276,35 @@ describe("UpdatePanel 检查与静默更新", () => {
     });
     expect(parseUpdateError("[http:502] bad gateway").message).not.toContain("代理");
     expect(parseUpdateError("[network] connection reset").kind).toBe("network");
+  });
+
+  it("并发调用 runSharedUpdateCheck 时单飞复用同一请求避免重复消耗限流额度 (#59)", async () => {
+    let resolveCheck!: (val: unknown) => void;
+    invokeMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCheck = resolve;
+        }),
+    );
+
+    const p1 = runSharedUpdateCheck();
+    const p2 = runSharedUpdateCheck();
+    expect(invokeMock).toHaveBeenCalledTimes(1);
+
+    resolveCheck({
+      currentVersion: "0.4.2",
+      latestVersion: "0.4.2",
+      hasUpdate: false,
+      releaseUrl: "https://github.com/xyyi0719/smail/releases/latest",
+      notes: "",
+      publishedAt: null,
+      assetName: null,
+      assetUrl: null,
+      assetSize: null,
+      assetSha256: null,
+      supportsSilentUpdate: false,
+    });
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toEqual(r2);
   });
 });

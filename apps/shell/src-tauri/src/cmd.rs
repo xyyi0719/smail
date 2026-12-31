@@ -1596,8 +1596,13 @@ pub async fn check_for_update(
 
     #[cfg(desktop)]
     {
+        use std::time::Duration;
         use tauri_plugin_updater::UpdaterExt;
-        if let Ok(updater) = app.updater() {
+        if let Ok(updater) = app
+            .updater_builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+        {
             match updater.check().await {
                 Ok(Some(update)) => {
                     let tag = format!("v{}", update.version.trim_start_matches(['v', 'V']));
@@ -1618,7 +1623,24 @@ pub async fn check_for_update(
                         signed_updater: true,
                     });
                 }
-                Ok(None) => {}
+                // latest.json 校验通过且无新版本时直接返回，避免再调 api.github.com 消耗限流额度。
+                Ok(None) => {
+                    return Ok(crate::service::updater::UpdateCheckResult {
+                        current_version: current.clone(),
+                        latest_version: current,
+                        has_update: false,
+                        release_url: "https://github.com/xyyi0719/smail/releases/latest"
+                            .to_string(),
+                        notes: String::new(),
+                        published_at: None,
+                        asset_name: None,
+                        asset_url: None,
+                        asset_size: None,
+                        asset_sha256: None,
+                        supports_silent_update: false,
+                        signed_updater: true,
+                    });
+                }
                 Err(err) => {
                     let lower = err.to_string().to_ascii_lowercase();
                     if lower.contains("429")

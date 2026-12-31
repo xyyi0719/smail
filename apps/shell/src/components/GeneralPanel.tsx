@@ -105,9 +105,9 @@ export default function GeneralPanel() {
               <div className="settings-row-desc">跟随系统浅/深色，或手动固定主题。</div>
             </div>
             <select
+              className="settings-select"
               aria-label="主题外观"
               data-testid="theme-mode-select"
-              style={{ width: 120, flex: "none" }}
               value={appearance.theme}
               onChange={(e) => updateAppearance("theme", e.target.value as ThemeMode)}
             >
@@ -123,9 +123,9 @@ export default function GeneralPanel() {
               <div className="settings-row-desc">调整邮件阅读区默认文字大小。</div>
             </div>
             <select
+              className="settings-select"
               aria-label="阅读正文字号"
               data-testid="reader-font-select"
-              style={{ width: 120, flex: "none" }}
               value={appearance.readerFont}
               onChange={(e) =>
                 updateAppearance("readerFont", e.target.value as ReaderFontScale)
@@ -143,9 +143,9 @@ export default function GeneralPanel() {
               <div className="settings-row-desc">紧凑模式可在同屏展示更多邮件条目。</div>
             </div>
             <select
+              className="settings-select"
               aria-label="列表密度"
               data-testid="list-density-select"
-              style={{ width: 120, flex: "none" }}
               value={appearance.density}
               onChange={(e) => updateAppearance("density", e.target.value as ListDensity)}
             >
@@ -241,9 +241,9 @@ export default function GeneralPanel() {
               </div>
             </div>
             <select
+              className="settings-select"
               aria-label="延迟发送时长"
               data-testid="send-delay-select"
-              style={{ width: 112, flex: "none" }}
               value={String(sendDelay)}
               onChange={(e) => {
                 const next = Number(e.target.value) as SendDelaySeconds;

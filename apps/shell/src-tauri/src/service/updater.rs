@@ -247,6 +247,7 @@ fn classify_github_api_error_with_cooldown(
     retry_after_header: Option<&str>,
     ratelimit_remaining: Option<&str>,
     ratelimit_reset: Option<&str>,
+    body: &str,
     now_epoch_secs: u64,
 ) -> (String, Option<u64>) {
     let is_rate_limited = status == 429
@@ -254,7 +255,8 @@ fn classify_github_api_error_with_cooldown(
             && (ratelimit_remaining.is_some_and(|v| v.trim() == "0")
                 || retry_after_header.is_some_and(|v| !v.trim().is_empty())
                 || (ratelimit_remaining.is_none()
-                    && ratelimit_reset.is_some_and(|v| !v.trim().is_empty()))));
+                    && ratelimit_reset.is_some_and(|v| !v.trim().is_empty()))
+                || body.to_ascii_lowercase().contains("rate limit")));
 
     if is_rate_limited {
         let cooldown =
@@ -289,6 +291,7 @@ pub fn classify_github_api_error(
         retry_after_header,
         ratelimit_remaining,
         ratelimit_reset,
+        "",
         now_epoch_secs,
     )
     .0
@@ -361,20 +364,25 @@ pub fn check_latest_release(current_version: &str) -> Result<UpdateCheckResult, 
         let retry_after = resp
             .headers()
             .get("retry-after")
-            .and_then(|v| v.to_str().ok());
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         let remaining = resp
             .headers()
             .get("x-ratelimit-remaining")
-            .and_then(|v| v.to_str().ok());
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         let reset = resp
             .headers()
             .get("x-ratelimit-reset")
-            .and_then(|v| v.to_str().ok());
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let body = resp.into_body().read_to_string().unwrap_or_default();
         let (err_msg, cooldown_secs) = classify_github_api_error_with_cooldown(
             status,
-            retry_after,
-            remaining,
-            reset,
+            retry_after.as_deref(),
+            remaining.as_deref(),
+            reset.as_deref(),
+            &body,
             current_epoch_secs(),
         );
         if let Some(secs) = cooldown_secs {
@@ -712,6 +720,21 @@ mod tests {
         assert!(
             non_zero_remaining.starts_with("[forbidden]"),
             "unexpected: {non_zero_remaining}"
+        );
+
+        // 无响应头但响应体明确包含 rate limit 文案时，仍识别为限流。
+        let (body_limited, cooldown) = classify_github_api_error_with_cooldown(
+            403,
+            None,
+            None,
+            None,
+            "API rate limit exceeded",
+            1_000,
+        );
+        assert_eq!(cooldown, Some(DEFAULT_RATE_LIMIT_COOLDOWN_SECS));
+        assert!(
+            body_limited.starts_with("[rate_limited:300]"),
+            "unexpected: {body_limited}"
         );
     }
 
