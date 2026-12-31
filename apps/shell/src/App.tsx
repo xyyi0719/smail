@@ -36,7 +36,11 @@ import MoveFolderMenu from "./components/MoveFolderMenu";
 import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
 import AttachmentCenterModal from "./components/AttachmentCenterModal";
 import TodoModal from "./components/TodoModal";
-import { isAutoCheckUpdateEnabled, type UpdateCheckResult } from "./components/UpdatePanel";
+import {
+  isAutoCheckUpdateEnabled,
+  runSharedUpdateCheck,
+  shouldRunStartupAutoCheck,
+} from "./components/UpdatePanel";
 import AddAccountModal from "./components/AddAccountModal";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import { Skeleton } from "./components/ui/skeleton";
@@ -1258,7 +1262,8 @@ function App() {
     if (!isAutoCheckUpdateEnabled()) return;
     let disposed = false;
     const timer = window.setTimeout(() => {
-      void invoke<UpdateCheckResult>("check_for_update")
+      if (disposed || !shouldRunStartupAutoCheck()) return;
+      void runSharedUpdateCheck()
         .then((res) => {
           if (!disposed && res?.hasUpdate) {
             setNotice({

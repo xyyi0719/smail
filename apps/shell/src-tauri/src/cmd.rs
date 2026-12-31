@@ -1588,29 +1588,49 @@ pub async fn clear_avatar_cache(state: State<'_, AppState>) -> Result<usize, Str
 pub async fn check_for_update(
     app: tauri::AppHandle,
 ) -> Result<crate::service::updater::UpdateCheckResult, String> {
+    if let Some(err) = crate::service::updater::current_rate_limit_error() {
+        return Err(err);
+    }
+
     let current = env!("CARGO_PKG_VERSION").to_string();
 
     #[cfg(desktop)]
     {
         use tauri_plugin_updater::UpdaterExt;
-        if let Ok(updater) = app.updater()
-            && let Ok(Some(update)) = updater.check().await
-        {
-            let tag = format!("v{}", update.version.trim_start_matches(['v', 'V']));
-            return Ok(crate::service::updater::UpdateCheckResult {
-                current_version: current,
-                latest_version: update.version.clone(),
-                has_update: true,
-                release_url: format!("https://github.com/xyyi0719/smail/releases/tag/{tag}"),
-                notes: update.body.clone().unwrap_or_default().trim().to_string(),
-                published_at: update.date.map(|d| d.to_string()),
-                asset_name: Some(format!("Smail {tag}（官方签名更新包）")),
-                asset_url: Some(update.download_url.to_string()),
-                asset_size: None,
-                asset_sha256: None,
-                supports_silent_update: true,
-                signed_updater: true,
-            });
+        if let Ok(updater) = app.updater() {
+            match updater.check().await {
+                Ok(Some(update)) => {
+                    let tag = format!("v{}", update.version.trim_start_matches(['v', 'V']));
+                    return Ok(crate::service::updater::UpdateCheckResult {
+                        current_version: current,
+                        latest_version: update.version.clone(),
+                        has_update: true,
+                        release_url: format!(
+                            "https://github.com/xyyi0719/smail/releases/tag/{tag}"
+                        ),
+                        notes: update.body.clone().unwrap_or_default().trim().to_string(),
+                        published_at: update.date.map(|d| d.to_string()),
+                        asset_name: Some(format!("Smail {tag}（官方签名更新包）")),
+                        asset_url: Some(update.download_url.to_string()),
+                        asset_size: None,
+                        asset_sha256: None,
+                        supports_silent_update: true,
+                        signed_updater: true,
+                    });
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    let lower = err.to_string().to_ascii_lowercase();
+                    if lower.contains("429")
+                        || lower.contains("too many requests")
+                        || lower.contains("rate limit")
+                    {
+                        let secs = crate::service::updater::DEFAULT_RATE_LIMIT_COOLDOWN_SECS;
+                        crate::service::updater::record_rate_limit_cooldown(secs);
+                        return Err(crate::service::updater::format_rate_limited_error(secs));
+                    }
+                }
+            }
         }
     }
 

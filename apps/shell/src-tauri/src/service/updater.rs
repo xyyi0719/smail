@@ -12,7 +12,8 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ring::digest::{Context, SHA256};
 use serde::{Deserialize, Serialize};
@@ -22,6 +23,14 @@ const ALLOWED_DOWNLOAD_PREFIX: &str = "https://github.com/xyyi0719/smail/release
 const ALLOWED_CDN_PREFIX: &str = "https://objects.githubusercontent.com/";
 const MAX_DOWNLOAD_BYTES: u64 = 300 * 1024 * 1024;
 const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
+
+/// 缺少限流响应头时的默认冷却秒数（5 分钟）。
+pub const DEFAULT_RATE_LIMIT_COOLDOWN_SECS: u64 = 300;
+const MIN_RATE_LIMIT_COOLDOWN_SECS: u64 = 60;
+const MAX_RATE_LIMIT_COOLDOWN_SECS: u64 = 3600;
+
+/// 进程内 GitHub 更新接口限流冷却截止时间（冷却期内直接拒绝重复请求）。
+static RATE_LIMIT_UNTIL: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// 前端实时进度事件名（`update://progress`）。
 pub const UPDATE_PROGRESS_EVENT: &str = "update://progress";
@@ -187,8 +196,157 @@ fn http_agent(connect_secs: u64, global_secs: u64) -> ureq::Agent {
     ureq::Agent::new_with_config(config)
 }
 
+fn format_wait_duration(secs: u64) -> String {
+    if secs >= 60 {
+        let mins = secs.div_ceil(60);
+        format!("约 {mins} 分钟")
+    } else {
+        format!("约 {secs} 秒")
+    }
+}
+
+/// 构造带结构化前缀 `[rate_limited:<secs>]` 的限流错误文案。
+pub fn format_rate_limited_error(secs: u64) -> String {
+    let clamped = secs.max(1);
+    format!(
+        "[rate_limited:{clamped}] GitHub 接口请求过于频繁，请{}后重试",
+        format_wait_duration(clamped)
+    )
+}
+
+/// 构造带结构化前缀 `[network]` 的网络错误文案。
+pub fn format_network_error(err: &str) -> String {
+    format!("[network] 无法连接 GitHub 检查更新：{err}")
+}
+
+fn parse_rate_limit_cooldown_secs(
+    retry_after_header: Option<&str>,
+    ratelimit_reset: Option<&str>,
+    now_epoch_secs: u64,
+) -> u64 {
+    if let Some(raw) = retry_after_header
+        && let Ok(secs) = raw.trim().parse::<u64>()
+        && secs > 0
+    {
+        return secs.min(MAX_RATE_LIMIT_COOLDOWN_SECS);
+    }
+
+    if let Some(raw) = ratelimit_reset
+        && let Ok(reset_epoch) = raw.trim().parse::<u64>()
+    {
+        return reset_epoch
+            .saturating_sub(now_epoch_secs)
+            .clamp(MIN_RATE_LIMIT_COOLDOWN_SECS, MAX_RATE_LIMIT_COOLDOWN_SECS);
+    }
+
+    DEFAULT_RATE_LIMIT_COOLDOWN_SECS
+}
+
+fn classify_github_api_error_with_cooldown(
+    status: u16,
+    retry_after_header: Option<&str>,
+    ratelimit_remaining: Option<&str>,
+    ratelimit_reset: Option<&str>,
+    now_epoch_secs: u64,
+) -> (String, Option<u64>) {
+    let is_rate_limited = status == 429
+        || (status == 403
+            && (ratelimit_remaining.is_some_and(|v| v.trim() == "0")
+                || retry_after_header.is_some_and(|v| !v.trim().is_empty())
+                || (ratelimit_remaining.is_none()
+                    && ratelimit_reset.is_some_and(|v| !v.trim().is_empty()))));
+
+    if is_rate_limited {
+        let cooldown =
+            parse_rate_limit_cooldown_secs(retry_after_header, ratelimit_reset, now_epoch_secs);
+        return (format_rate_limited_error(cooldown), Some(cooldown));
+    }
+
+    if status == 403 {
+        return (
+            "[forbidden] GitHub 拒绝访问更新接口（HTTP 403），请稍后再试或前往发布页查看"
+                .to_string(),
+            None,
+        );
+    }
+
+    (
+        format!("[http:{status}] 检查更新失败：GitHub 返回 HTTP {status}"),
+        None,
+    )
+}
+
+/// 根据 HTTP 状态码与限流响应头生成带结构化前缀的错误描述（纯函数，便于单测）。
+pub fn classify_github_api_error(
+    status: u16,
+    retry_after_header: Option<&str>,
+    ratelimit_remaining: Option<&str>,
+    ratelimit_reset: Option<&str>,
+    now_epoch_secs: u64,
+) -> String {
+    classify_github_api_error_with_cooldown(
+        status,
+        retry_after_header,
+        ratelimit_remaining,
+        ratelimit_reset,
+        now_epoch_secs,
+    )
+    .0
+}
+
+fn lock_cooldown(state: &Mutex<Option<Instant>>) -> std::sync::MutexGuard<'_, Option<Instant>> {
+    match state.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    }
+}
+
+fn check_cooldown_at(state: &Mutex<Option<Instant>>, now: Instant) -> Option<u64> {
+    let mut guard = lock_cooldown(state);
+    if let Some(until) = *guard {
+        if until > now {
+            let remaining = until.duration_since(now);
+            let secs = remaining.as_secs() + u64::from(remaining.subsec_nanos() > 0);
+            return Some(secs.max(1));
+        }
+        *guard = None;
+    }
+    None
+}
+
+fn set_cooldown_at(state: &Mutex<Option<Instant>>, now: Instant, secs: u64) {
+    let mut guard = lock_cooldown(state);
+    *guard = Some(now + Duration::from_secs(secs.max(1)));
+}
+
+fn clear_cooldown(state: &Mutex<Option<Instant>>) {
+    let mut guard = lock_cooldown(state);
+    *guard = None;
+}
+
+/// 若当前进程仍处于限流冷却期内，返回对应的 `[rate_limited:<remaining>]` 错误文案。
+pub fn current_rate_limit_error() -> Option<String> {
+    check_cooldown_at(&RATE_LIMIT_UNTIL, Instant::now()).map(format_rate_limited_error)
+}
+
+/// 记录进程内限流冷却时长。
+pub fn record_rate_limit_cooldown(secs: u64) {
+    set_cooldown_at(&RATE_LIMIT_UNTIL, Instant::now(), secs);
+}
+
+fn current_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 /// 查询 GitHub 最新正式 Release 并对比当前版本。
 pub fn check_latest_release(current_version: &str) -> Result<UpdateCheckResult, String> {
+    if let Some(err) = current_rate_limit_error() {
+        return Err(err);
+    }
+
     let agent = http_agent(6, 15);
     let ua = format!("Smail/{current_version}");
     let resp = agent
@@ -196,15 +354,36 @@ pub fn check_latest_release(current_version: &str) -> Result<UpdateCheckResult, 
         .header("User-Agent", &ua)
         .header("Accept", "application/vnd.github+json")
         .call()
-        .map_err(|e| format!("无法连接 GitHub 检查更新：{e}"))?;
+        .map_err(|e| format_network_error(&e.to_string()))?;
 
     let status = resp.status().as_u16();
-    if status == 403 || status == 429 {
-        return Err("GitHub 接口请求过于频繁，请稍后再试".to_string());
-    }
     if status != 200 {
-        return Err(format!("检查更新失败：GitHub 返回 HTTP {status}"));
+        let retry_after = resp
+            .headers()
+            .get("retry-after")
+            .and_then(|v| v.to_str().ok());
+        let remaining = resp
+            .headers()
+            .get("x-ratelimit-remaining")
+            .and_then(|v| v.to_str().ok());
+        let reset = resp
+            .headers()
+            .get("x-ratelimit-reset")
+            .and_then(|v| v.to_str().ok());
+        let (err_msg, cooldown_secs) = classify_github_api_error_with_cooldown(
+            status,
+            retry_after,
+            remaining,
+            reset,
+            current_epoch_secs(),
+        );
+        if let Some(secs) = cooldown_secs {
+            record_rate_limit_cooldown(secs);
+        }
+        return Err(err_msg);
     }
+
+    clear_cooldown(&RATE_LIMIT_UNTIL);
 
     let text = resp
         .into_body()
@@ -484,5 +663,106 @@ mod tests {
             select_platform_asset(&assets, "android").map(|a| a.name.as_str()),
             Some("app-universal-release.apk")
         );
+    }
+
+    #[test]
+    fn classifies_429_with_retry_after_header() {
+        let msg = classify_github_api_error(429, Some("120"), None, None, 1_000);
+        assert!(msg.starts_with("[rate_limited:120]"), "unexpected: {msg}");
+        assert!(msg.contains("约 2 分钟"), "unexpected: {msg}");
+        assert!(!msg.contains("代理"), "unexpected: {msg}");
+
+        let short_msg = classify_github_api_error(429, Some("45"), None, None, 1_000);
+        assert!(
+            short_msg.starts_with("[rate_limited:45]"),
+            "unexpected: {short_msg}"
+        );
+        assert!(short_msg.contains("约 45 秒"), "unexpected: {short_msg}");
+    }
+
+    #[test]
+    fn classifies_403_rate_limit_using_remaining_and_reset_headers() {
+        let msg = classify_github_api_error(403, None, Some("0"), Some("1180"), 1_000);
+        assert!(msg.starts_with("[rate_limited:180]"), "unexpected: {msg}");
+        assert!(msg.contains("约 3 分钟"), "unexpected: {msg}");
+
+        let min_clamped = classify_github_api_error(403, None, Some("0"), Some("1010"), 1_000);
+        assert!(
+            min_clamped.starts_with("[rate_limited:60]"),
+            "unexpected: {min_clamped}"
+        );
+
+        let max_clamped = classify_github_api_error(403, None, Some("0"), Some("9999"), 1_000);
+        assert!(
+            max_clamped.starts_with("[rate_limited:3600]"),
+            "unexpected: {max_clamped}"
+        );
+    }
+
+    #[test]
+    fn classifies_403_without_rate_limit_headers_as_forbidden() {
+        let msg = classify_github_api_error(403, None, None, None, 1_000);
+        assert!(msg.starts_with("[forbidden]"), "unexpected: {msg}");
+        assert!(!msg.contains("请求过于频繁"), "unexpected: {msg}");
+        assert!(!msg.contains("代理"), "unexpected: {msg}");
+
+        // 普通 403 若携带非零 X-RateLimit-Remaining + X-RateLimit-Reset，不应误判为限流。
+        let non_zero_remaining =
+            classify_github_api_error(403, None, Some("59"), Some("1500"), 1_000);
+        assert!(
+            non_zero_remaining.starts_with("[forbidden]"),
+            "unexpected: {non_zero_remaining}"
+        );
+    }
+
+    #[test]
+    fn classifies_429_without_headers_uses_default_cooldown() {
+        let msg = classify_github_api_error(429, None, None, None, 1_000);
+        assert!(msg.starts_with("[rate_limited:300]"), "unexpected: {msg}");
+        assert!(msg.contains("约 5 分钟"), "unexpected: {msg}");
+    }
+
+    #[test]
+    fn classifies_other_http_and_network_errors() {
+        let http_502 = classify_github_api_error(502, None, None, None, 1_000);
+        assert!(http_502.starts_with("[http:502]"), "unexpected: {http_502}");
+        let http_500 = classify_github_api_error(500, None, None, None, 1_000);
+        assert!(http_500.starts_with("[http:500]"), "unexpected: {http_500}");
+
+        let net_err = format_network_error("dns resolve failed");
+        assert!(net_err.starts_with("[network]"), "unexpected: {net_err}");
+        assert!(
+            net_err.contains("dns resolve failed"),
+            "unexpected: {net_err}"
+        );
+    }
+
+    #[test]
+    fn rate_limit_cooldown_blocks_during_window_and_recovers_after_expiry() {
+        let state = Mutex::new(None);
+        let t0 = Instant::now();
+        assert_eq!(check_cooldown_at(&state, t0), None);
+
+        set_cooldown_at(&state, t0, 120);
+        assert_eq!(check_cooldown_at(&state, t0), Some(120));
+        assert_eq!(
+            check_cooldown_at(&state, t0 + Duration::from_secs(30)),
+            Some(90)
+        );
+        assert_eq!(
+            check_cooldown_at(
+                &state,
+                t0 + Duration::from_secs(119) + Duration::from_millis(500)
+            ),
+            Some(1)
+        );
+
+        let expired = t0 + Duration::from_secs(120);
+        assert_eq!(check_cooldown_at(&state, expired), None);
+        assert_eq!(
+            check_cooldown_at(&state, expired + Duration::from_secs(1)),
+            None
+        );
+        assert_eq!(*lock_cooldown(&state), None);
     }
 }
