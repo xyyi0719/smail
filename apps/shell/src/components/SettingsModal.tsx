@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from "re
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  ArrowLeft,
   Bell,
   Check,
   ChevronDown,
@@ -15,6 +16,7 @@ import {
   LayoutGrid,
   Mail,
   Search,
+  Settings,
   ShieldCheck,
   SlidersHorizontal,
   Sparkle,
@@ -114,10 +116,17 @@ const TABS: Array<{
   {
     id: "about",
     label: "关于",
-    subtitle: "",
+    subtitle: "版本信息、在线更新、隐私说明与诊断日志",
     keywords: "关于 版本 更新 检查更新 日志 隐私 诊断",
     icon: Info,
   },
+];
+
+const MOBILE_MENU_GROUPS: Array<{ title: string; ids: SettingsTab[] }> = [
+  { title: "账号与通讯", ids: ["accounts", "contacts"] },
+  { title: "外观与智能", ids: ["general", "notifications", "ai"] },
+  { title: "连接与数据", ids: ["network", "backup", "storage"] },
+  { title: "应用信息", ids: ["about"] },
 ];
 
 const CHANGELOG_ENTRIES: Array<{ version: string; items: string[] }> = [
@@ -201,6 +210,8 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   initialTab?: SettingsTab;
   initialDetailAccountId?: string | null;
+  /** 移动端是否直达二级设置页（例如从欢迎页点「从 WebDAV 备份恢复」或直达账户详情）；false 时先落在保留底部 Dock 的一级设置菜单。 */
+  openDirectlyInDetail?: boolean;
   accounts: Account[];
   accountId: string | null;
   syncStates?: Record<string, SyncState>;
@@ -232,6 +243,7 @@ export default function SettingsModal({
   onOpenChange,
   initialTab = "accounts",
   initialDetailAccountId = null,
+  openDirectlyInDetail = false,
   accounts,
   accountId,
   syncStates,
@@ -262,6 +274,9 @@ export default function SettingsModal({
     loadVaultSyncStatus(),
   );
   const [proxyActive, setProxyActive] = useState(false);
+  const [mobileLevel, setMobileLevel] = useState<"menu" | "detail">(() =>
+    openDirectlyInDetail || Boolean(initialDetailAccountId) ? "detail" : "menu",
+  );
   const [mobileGridOpen, setMobileGridOpen] = useState(false);
   const [swipeDragX, setSwipeDragX] = useState(0);
   const [slideDir, setSlideDir] = useState<"left" | "right" | null>(null);
@@ -314,15 +329,29 @@ export default function SettingsModal({
       if (tab === "accounts" && escapeBackRef.current?.()) {
         return true;
       }
+      if (
+        typeof window !== "undefined" &&
+        window.innerWidth <= 760 &&
+        mobileLevel === "detail" &&
+        accounts.length > 0
+      ) {
+        setMobileLevel("menu");
+        return true;
+      }
       return false;
     });
     return () => onRegisterBackHandler(null);
-  }, [open, tab, mobileGridOpen, onRegisterBackHandler]);
+  }, [open, tab, mobileGridOpen, mobileLevel, accounts.length, onRegisterBackHandler]);
 
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
     setNavFilter("");
+    setMobileLevel(
+      openDirectlyInDetail || Boolean(initialDetailAccountId) || accounts.length === 0
+        ? "detail"
+        : "menu",
+    );
     setMobileGridOpen(false);
     setSwipeDragX(0);
     setSlideDir(null);
@@ -337,7 +366,7 @@ export default function SettingsModal({
     return () => {
       disposed = true;
     };
-  }, [open, initialTab]);
+  }, [open, initialTab, initialDetailAccountId, openDirectlyInDetail, accounts.length]);
 
   useEffect(() => {
     if (!open || tab !== "about") return;
@@ -371,6 +400,7 @@ export default function SettingsModal({
 
   const switchTab = (nextId: SettingsTab, direction?: "left" | "right") => {
     setMobileGridOpen(false);
+    setMobileLevel("detail");
     if (nextId === tab) return;
     if (direction) setSlideDir(direction);
     setTab(nextId);
@@ -381,7 +411,7 @@ export default function SettingsModal({
 
   const handleBodyTouchStart = (event: TouchEvent<HTMLDivElement>) => {
     if (typeof window !== "undefined" && window.innerWidth > 760) return;
-    if (mobileGridOpen || visibleTabs.length <= 1 || event.touches.length !== 1) return;
+    if (mobileLevel !== "detail" || mobileGridOpen || visibleTabs.length <= 1 || event.touches.length !== 1) return;
     const target = event.target as HTMLElement | null;
     const activeEl = document.activeElement;
     const touchingFocusedEditable =
@@ -488,6 +518,7 @@ export default function SettingsModal({
         <Dialog.Content
           className="settings-modal"
           data-platform={platform}
+          data-mob-level={mobileLevel}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
             if (typeof window !== "undefined" && window.innerWidth <= 760) {
@@ -500,7 +531,10 @@ export default function SettingsModal({
             }
           }}
           onInteractOutside={(event) => {
-            if (event.target instanceof Element && event.target.closest(".toast-stack")) {
+            if (
+              event.target instanceof Element &&
+              event.target.closest(".toast-stack, .mob-select-backdrop")
+            ) {
               event.preventDefault();
             }
           }}
@@ -691,11 +725,25 @@ export default function SettingsModal({
 
           <header className="settings-head">
             <div className="settings-head-copy">
+              {mobileLevel === "detail" && accounts.length > 0 && (
+                <button
+                  type="button"
+                  className="settings-mob-back"
+                  data-testid="settings-mob-back"
+                  aria-label="返回设置菜单"
+                  onClick={() => {
+                    setMobileGridOpen(false);
+                    setMobileLevel("menu");
+                  }}
+                >
+                  <ArrowLeft size={18} strokeWidth={2.1} aria-hidden="true" />
+                </button>
+              )}
               <span className="settings-mob-kicker" aria-hidden="true">
-                设置
+                {mobileLevel === "menu" ? "设置" : currentTab.label}
               </span>
               <Dialog.Title className="settings-title">{currentTab.label}</Dialog.Title>
-              {visibleTabs.length > 1 && (
+              {mobileLevel === "detail" && visibleTabs.length > 1 && (
                 <span
                   className="settings-mob-pager tabular"
                   data-testid="settings-mob-pager"
@@ -707,7 +755,11 @@ export default function SettingsModal({
             </div>
             {platform !== "macos" && (
               <Dialog.Close
-                className="settings-close"
+                className={
+                  mobileLevel === "menu" && accounts.length > 0
+                    ? "settings-close settings-close-hide-mob-menu"
+                    : "settings-close"
+                }
                 data-testid="settings-close"
                 aria-label="关闭设置"
               >
@@ -715,6 +767,106 @@ export default function SettingsModal({
               </Dialog.Close>
             )}
           </header>
+
+          {/* 移动端一级设置首页（保留底部 Dock，分组展示全部设置分类，点入后才隐藏 Dock 进入二级页） */}
+          <div className="settings-mob-menu" data-testid="settings-mob-menu">
+            {visibleTabs.length === 0 ? (
+              <div className="settings-nav-empty">
+                <p>未找到匹配的设置项</p>
+                <button
+                  type="button"
+                  className="vault-secondary-btn"
+                  onClick={() => setNavFilter("")}
+                >
+                  清除搜索
+                </button>
+              </div>
+            ) : (
+              MOBILE_MENU_GROUPS.map((group) => {
+                const items = group.ids
+                  .map((id) => visibleTabs.find((t) => t.id === id))
+                  .filter((item): item is (typeof TABS)[number] => Boolean(item));
+                if (items.length === 0) return null;
+                return (
+                  <section key={group.title} className="settings-mob-menu-section">
+                    <h4 className="settings-group-label">{group.title}</h4>
+                    <div className="settings-group">
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="settings-mob-menu-row"
+                            data-testid={`settings-mob-entry-${item.id}`}
+                            onClick={() => switchTab(item.id)}
+                          >
+                            <span
+                              className={`settings-mob-menu-icon settings-mob-menu-icon-${item.id}`}
+                              aria-hidden="true"
+                            >
+                              <Icon size={18} weight="duotone" />
+                            </span>
+                            <span className="settings-mob-menu-copy">
+                              <span className="settings-mob-menu-title">{item.label}</span>
+                              {item.subtitle && (
+                                <span className="settings-mob-menu-sub">{item.subtitle}</span>
+                              )}
+                            </span>
+                            <span className="settings-mob-menu-right">
+                              {item.id === "accounts" && accounts.length > 0 && (
+                                <span className="settings-mob-menu-badge tabular">
+                                  {accounts.length}
+                                </span>
+                              )}
+                              {item.id === "network" && proxyActive && (
+                                <span className="settings-mob-menu-pill">已开启</span>
+                              )}
+                              {item.id === "backup" && vaultStatus && (
+                                <span className="settings-mob-menu-pill">已连接</span>
+                              )}
+                              <ChevronRight
+                                size={16}
+                                strokeWidth={2}
+                                className="settings-mob-menu-chevron"
+                                aria-hidden="true"
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })
+            )}
+          </div>
+
+          {mobileLevel === "menu" && accounts.length > 0 && (
+            <nav
+              className="tabbar settings-mob-dock"
+              data-testid="settings-mob-dock"
+              aria-label="主导航"
+            >
+              <button
+                type="button"
+                className="tabbar-item"
+                onClick={() => onOpenChange(false)}
+              >
+                <Mail size={22} weight="regular" aria-hidden="true" />
+                <span className="tabbar-label">首页</span>
+              </button>
+              <button
+                type="button"
+                className="tabbar-item tabbar-item-active"
+                aria-current="page"
+                onClick={() => setMobileLevel("menu")}
+              >
+                <Settings size={22} weight="fill" aria-hidden="true" />
+                <span className="tabbar-label">设置</span>
+              </button>
+            </nav>
+          )}
 
           <div className="settings-main">
             {feedback && <div className="settings-feedback">{feedback}</div>}

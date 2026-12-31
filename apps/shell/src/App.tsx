@@ -29,6 +29,7 @@ import {
 } from "./components/icons";
 import FolderNav from "./components/FolderNav";
 import MobileTabBar from "./components/MobileTabBar";
+import MobileSelectSheet from "./components/MobileSelectSheet";
 import MobileSearch from "./components/MobileSearch";
 import MobileMailboxSheet from "./components/MobileMailboxSheet";
 import ComposePanel, { type ComposeSeed } from "./components/ComposePanel";
@@ -153,6 +154,7 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("accounts");
   const [settingsDetailAccountId, setSettingsDetailAccountId] = useState<string | null>(null);
+  const [settingsDirectDetail, setSettingsDirectDetail] = useState(false);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [shortcutsHoldOpen, setShortcutsHoldOpen] = useState(false);
@@ -2432,8 +2434,12 @@ function App() {
   // Android 系统返回键 / 侧滑返回手势统一拦截（由 MainActivity.kt 调用 window.__smailHandleBack）：
   // 严格按最顶层浮层 → 抽屉/搜索/多选 → 邮件详情逐级返回，仅在根收件箱列表时返回 false 交由系统退至后台。
   useEffect(() => {
-    const win = window as Window & { __smailHandleBack?: () => boolean };
+    const win = window as Window & {
+      __smailHandleBack?: () => boolean;
+      __smailCloseSelectSheet?: () => boolean;
+    };
     win.__smailHandleBack = () => {
+      if (win.__smailCloseSelectSheet?.()) return true;
       if (appLocked) return true;
       if (onboardingOpen) {
         setOnboardingOpen(false);
@@ -2546,16 +2552,20 @@ function App() {
     setComposeAccountId(accountId);
   }, [accountId]);
 
-  const openSettingsTab = useCallback((tab: SettingsTab, targetAccountId?: string) => {
-    if (targetAccountId) {
-      setAccountId(targetAccountId);
-      setSettingsDetailAccountId(targetAccountId);
-    } else {
-      setSettingsDetailAccountId(null);
-    }
-    setSettingsTab(tab);
-    setSettingsOpen(true);
-  }, []);
+  const openSettingsTab = useCallback(
+    (tab: SettingsTab, targetAccountId?: string, directDetail = true) => {
+      if (targetAccountId) {
+        setAccountId(targetAccountId);
+        setSettingsDetailAccountId(targetAccountId);
+      } else {
+        setSettingsDetailAccountId(null);
+      }
+      setSettingsDirectDetail(directDetail);
+      setSettingsTab(tab);
+      setSettingsOpen(true);
+    },
+    [],
+  );
 
   // 启动后延迟静默检查 GitHub 新版本（失败完全静默，不打扰日常使用）。
   useEffect(() => {
@@ -2970,7 +2980,10 @@ function App() {
         open={settingsOpen}
         onOpenChange={(nextOpen) => {
           setSettingsOpen(nextOpen);
-          if (!nextOpen) setSettingsDetailAccountId(null);
+          if (!nextOpen) {
+            setSettingsDetailAccountId(null);
+            setSettingsDirectDetail(false);
+          }
         }}
         onOpenOnboarding={() => setOnboardingOpen(true)}
         onOpenAttachments={() => setAttachmentsOpen(true)}
@@ -2980,6 +2993,7 @@ function App() {
         }}
         initialTab={settingsTab}
         initialDetailAccountId={settingsDetailAccountId}
+        openDirectlyInDetail={settingsDirectDetail}
         accounts={accounts ?? []}
         accountId={accountId}
         syncStates={syncStates}
@@ -3763,7 +3777,7 @@ function App() {
           {narrow && (
             <MobileTabBar
               onHome={() => setMessage(null)}
-              onSettings={() => openSettingsTab("accounts")}
+              onSettings={() => openSettingsTab("accounts", undefined, false)}
               onCompose={openCompose}
               composeDisabled={!accountId}
             />
@@ -3791,6 +3805,7 @@ function App() {
         </>
       )}
 
+      <MobileSelectSheet />
       <AppLockOverlay locked={appLocked} onUnlocked={() => triggerAppLock(false)} />
     </main>
   );

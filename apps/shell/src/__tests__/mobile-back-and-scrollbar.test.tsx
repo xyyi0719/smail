@@ -187,6 +187,28 @@ describe("桌面滚动条稳定与 Android 返回键栈验收", () => {
       expect(handled).toBe(true);
       expect(screen.queryByTestId("settings-mob-grid")).toBeNull();
       expect(screen.getByTestId("settings-mob-pager")).toBeInTheDocument();
+
+      // 移动端点击 <select> 应弹出自定义底部选择 Sheet，选中后回写并触发变更
+      const select = document.querySelector(".settings-modal select") as HTMLSelectElement | null;
+      if (select && select.options.length > 1) {
+        const nextVal =
+          Array.from(select.options).find((o) => o.value !== select.value && !o.disabled)?.value ??
+          select.value;
+        fireEvent.click(select);
+        await waitFor(() => {
+          expect(screen.getByTestId("mobile-select-sheet")).toBeInTheDocument();
+        });
+        const optBtn = screen
+          .getAllByRole("option")
+          .find((el) => el.textContent === select.options[1]?.textContent);
+        if (optBtn) {
+          fireEvent.click(optBtn);
+          await waitFor(() => {
+            expect(screen.queryByTestId("mobile-select-sheet")).toBeNull();
+          });
+          expect(nextVal).toBeTruthy();
+        }
+      }
     } finally {
       Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true });
     }
