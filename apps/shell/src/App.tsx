@@ -43,7 +43,7 @@ import { Skeleton } from "./components/ui/skeleton";
 import { useNarrow } from "./useNarrow";
 import { buildReplySeed } from "./quote";
 import { loadAttachmentLimits } from "./attachmentLimits";
-import { displayFolderName, VIRTUAL_STARRED_ID } from "./folderOrder";
+import { defaultFolderRank, displayFolderName, VIRTUAL_STARRED_ID } from "./folderOrder";
 import { groupMessagesIntoThreads } from "./threading";
 import {
   addTodoFromMessage,
@@ -196,6 +196,7 @@ function App() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [starredView, setStarredView] = useState(false);
+  const [starredCount, setStarredCount] = useState(0);
   const [unifiedInboxView, setUnifiedInboxView] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [message, setMessage] = useState<Message | null>(null);
@@ -209,6 +210,7 @@ function App() {
   const activeBodyRef = useRef<MessageBody | null>(null);
   /** 用户在阅读当前邮件期间主动标为未读时记下其 key，防止 1s 自动已读立刻翻回去。 */
   const manualUnreadKeyRef = useRef<string | null>(null);
+  const starredCountSeqRef = useRef(0);
   const activeScopeRef = useRef<{
     accountId: string | null;
     folderId: string | null;
@@ -256,10 +258,19 @@ function App() {
 
   const accountSubtitle = `${accounts?.length ?? 0} 账号 · ${unreadCount} 未读`;
 
+  const starredItemId = useMemo(() => {
+    const realStarred = folders.find((f) => defaultFolderRank(f) === 1);
+    return realStarred ? realStarred.id : VIRTUAL_STARRED_ID;
+  }, [folders]);
+
   const folderCounts = useMemo(() => {
-    if (starredView) return { [VIRTUAL_STARRED_ID]: messages.length };
-    return folderId ? { [folderId]: messages.length } : {};
-  }, [folderId, starredView, messages.length]);
+    const next: Record<string, number> = {};
+    if (!starredView && !unifiedInboxView && folderId) {
+      next[folderId] = messages.length;
+    }
+    next[starredItemId] = starredCount;
+    return next;
+  }, [folderId, starredView, unifiedInboxView, messages.length, starredItemId, starredCount]);
 
   const folderName = useMemo(() => {
     if (unifiedInboxView) return "所有收件箱";
@@ -277,35 +288,64 @@ function App() {
     }
   }, []);
 
+  const refreshStarredCount = useCallback(async (targetAccountId: string) => {
+    const seq = ++starredCountSeqRef.current;
+    try {
+      const items = await invoke<Message[]>("list_starred_messages", {
+        accountId: targetAccountId,
+      });
+      if (
+        starredCountSeqRef.current === seq &&
+        activeScopeRef.current.accountId === targetAccountId
+      ) {
+        setStarredCount(items.length);
+      }
+    } catch {
+      // 星标计数刷新失败不打断主流程
+    }
+  }, []);
+
   const reloadMessages = useCallback(
     async (targetAccountId: string, targetFolderId: string) => {
       if (unifiedInboxView) {
         const next = await invoke<Message[]>("list_unified_inbox");
-        if (!unifiedInboxView) return null;
+        if (!activeScopeRef.current.unifiedInboxView) return null;
         setMessages(next);
         return next;
       }
       if (starredView) {
+        const seq = ++starredCountSeqRef.current;
         const next = await invoke<Message[]>("list_starred_messages", {
           accountId: targetAccountId,
         });
-        if (accountId !== targetAccountId || !starredView) {
+        if (
+          activeScopeRef.current.accountId !== targetAccountId ||
+          !activeScopeRef.current.starredView
+        ) {
           return null;
         }
         setMessages(next);
+        if (starredCountSeqRef.current === seq) {
+          setStarredCount(next.length);
+        }
         return next;
       }
       const next = await invoke<Message[]>("list_messages", {
         accountId: targetAccountId,
         folderId: targetFolderId,
       });
-      if (accountId !== targetAccountId || folderId !== targetFolderId) {
+      if (
+        activeScopeRef.current.accountId !== targetAccountId ||
+        activeScopeRef.current.folderId !== targetFolderId ||
+        activeScopeRef.current.starredView ||
+        activeScopeRef.current.unifiedInboxView
+      ) {
         return null;
       }
       setMessages(next);
       return next;
     },
-    [accountId, folderId, starredView, unifiedInboxView],
+    [starredView, unifiedInboxView],
   );
 
   // 自动选中首个账户；当前账户被删除后回退到下一个账户（或置空）。
@@ -382,10 +422,17 @@ function App() {
             delete next[accId];
             return next;
           });
+          const scope = activeScopeRef.current;
+          if (scope.accountId && accId === scope.accountId) {
+            void refreshStarredCount(scope.accountId);
+          }
         }
       }
       if (!state || state === SYNC_DONE_STATE) {
         void refresh();
+        if (!accId && activeScopeRef.current.accountId) {
+          void refreshStarredCount(activeScopeRef.current.accountId);
+        }
       }
     });
 
@@ -404,10 +451,24 @@ function App() {
         void invoke<Message[]>("list_unified_inbox")
           .then(setMessages)
           .catch(() => undefined);
+        if (scope.accountId && (!accId || accId === scope.accountId)) {
+          void refreshStarredCount(scope.accountId);
+        }
       } else if (accId && accId === scope.accountId) {
         if (scope.starredView) {
+          const seq = ++starredCountSeqRef.current;
           void invoke<Message[]>("list_starred_messages", { accountId: accId })
-            .then(setMessages)
+            .then((items) => {
+              if (
+                activeScopeRef.current.accountId === accId &&
+                activeScopeRef.current.starredView
+              ) {
+                setMessages(items);
+                if (starredCountSeqRef.current === seq) {
+                  setStarredCount(items.length);
+                }
+              }
+            })
             .catch(() => undefined);
         } else if (scope.folderId) {
           void invoke<Message[]>("list_messages", {
@@ -416,6 +477,9 @@ function App() {
           })
             .then(setMessages)
             .catch(() => undefined);
+          void refreshStarredCount(accId);
+        } else {
+          void refreshStarredCount(accId);
         }
       }
     });
@@ -424,11 +488,13 @@ function App() {
       disposed = true;
       for (const unlisten of unlisteners) unlisten();
     };
-  }, [refresh]);
+  }, [refresh, refreshStarredCount]);
 
   useEffect(() => {
     setStarredView(false);
     setUnifiedInboxView(false);
+    starredCountSeqRef.current += 1;
+    setStarredCount(0);
     if (!accountId) {
       setFolders([]);
       setFolderId(null);
@@ -437,10 +503,11 @@ function App() {
       setSelectedIds(new Set());
       return;
     }
+    void refreshStarredCount(accountId);
     void invoke<Folder[]>("list_folders", { accountId })
       .then(setFolders)
       .catch((e) => setError(String(e)));
-  }, [accountId]);
+  }, [accountId, refreshStarredCount]);
 
   useEffect(() => {
     setSelectedIds(new Set());
@@ -458,8 +525,19 @@ function App() {
       return;
     }
     if (starredView) {
+      const seq = ++starredCountSeqRef.current;
       void invoke<Message[]>("list_starred_messages", { accountId })
-        .then(setMessages)
+        .then((items) => {
+          if (
+            activeScopeRef.current.accountId === accountId &&
+            activeScopeRef.current.starredView
+          ) {
+            setMessages(items);
+            if (starredCountSeqRef.current === seq) {
+              setStarredCount(items.length);
+            }
+          }
+        })
         .catch((e) => setError(String(e)));
       return;
     }
@@ -554,9 +632,22 @@ function App() {
         const nextFolders = await invoke<Folder[]>("list_folders", { accountId });
         setFolders(nextFolders);
         if (starredView) {
-          setMessages(await invoke<Message[]>("list_starred_messages", { accountId }));
+          const seq = ++starredCountSeqRef.current;
+          const items = await invoke<Message[]>("list_starred_messages", { accountId });
+          if (
+            activeScopeRef.current.accountId === accountId &&
+            activeScopeRef.current.starredView
+          ) {
+            setMessages(items);
+            if (starredCountSeqRef.current === seq) {
+              setStarredCount(items.length);
+            }
+          }
         } else if (folderId) {
           setMessages(await invoke<Message[]>("list_messages", { accountId, folderId }));
+          void refreshStarredCount(accountId);
+        } else {
+          void refreshStarredCount(accountId);
         }
       }
       showNotice({
@@ -564,7 +655,7 @@ function App() {
         text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
       });
     },
-    [accountId, folderId, starredView, showNotice],
+    [accountId, folderId, starredView, showNotice, refreshStarredCount],
   );
 
   const handleError = useCallback((msg: string) => setError(msg), []);
@@ -671,6 +762,14 @@ function App() {
         return;
       }
 
+      if (flag === "flagged" && activeScopeRef.current.accountId === target.accountId) {
+        if (isStarred(target) !== value) {
+          starredCountSeqRef.current += 1;
+          setStarredCount((prev) => Math.max(0, prev + (value ? 1 : -1)));
+        }
+        void refreshStarredCount(target.accountId);
+      }
+
       try {
         const next = await reloadMessages(target.accountId, target.folderId);
         if (!next) return;
@@ -684,7 +783,7 @@ function App() {
         }
       }
     },
-    [reloadMessages, showNotice],
+    [reloadMessages, refreshStarredCount, showNotice],
   );
 
   // 打开未读邮件停留 1 秒自动标记为已读（快速切换邮件会取消计时，手动标未读不重复翻回）。
@@ -774,11 +873,12 @@ function App() {
         }
         const next = await reloadMessages(accountId, folderId);
         if (next) advanceAfterRemoval(targets.map((item) => item.id), next);
+        await refreshStarredCount(accountId);
       } catch (e) {
         setError(String(e));
       }
     },
-    [accountId, folderId, reloadMessages, advanceAfterRemoval, showNotice],
+    [accountId, folderId, reloadMessages, advanceAfterRemoval, refreshStarredCount, showNotice],
   );
 
   const handleDeleteMessages = useCallback(
@@ -805,11 +905,12 @@ function App() {
         }
         const next = await reloadMessages(accountId, folderId);
         if (next) advanceAfterRemoval(targets.map((item) => item.id), next);
+        await refreshStarredCount(accountId);
       } catch (e) {
         setError(String(e));
       }
     },
-    [accountId, folderId, reloadMessages, advanceAfterRemoval, showNotice],
+    [accountId, folderId, reloadMessages, advanceAfterRemoval, refreshStarredCount, showNotice],
   );
 
   const handleArchiveMessages = useCallback(
@@ -857,6 +958,9 @@ function App() {
       if (next && message) {
         setMessage(next.find((m) => m.id === message.id) ?? message);
       }
+      if (flag === "flagged") {
+        await refreshStarredCount(accountId);
+      }
       const label =
         flag === "seen" ? (value ? "标为已读" : "标为未读") : value ? "加星标" : "取消星标";
       showNotice(
@@ -866,7 +970,7 @@ function App() {
       );
       setSelectedIds(new Set());
     },
-    [accountId, folderId, selectedIds, messages, message, reloadMessages, showNotice],
+    [accountId, folderId, selectedIds, messages, message, reloadMessages, refreshStarredCount, showNotice],
   );
 
   const handleMarkAllVisibleRead = useCallback(async () => {
@@ -1502,12 +1606,24 @@ function App() {
               folders={folders}
               accountId={accountId}
               folderId={folderId}
+              starredActive={starredView}
+              unifiedInboxActive={unifiedInboxView}
+              counts={folderCounts}
               onSelectAccount={(account) => {
                 setAccountId(account.id);
                 setMailboxSheetOpen(false);
               }}
               onSelectFolder={(folder) => {
+                setUnifiedInboxView(false);
+                setStarredView(false);
                 setFolderId(folder.id);
+                setFilter("all");
+                setMailboxSheetOpen(false);
+              }}
+              onSelectStarred={() => {
+                setUnifiedInboxView(false);
+                setStarredView(true);
+                setFilter("all");
                 setMailboxSheetOpen(false);
               }}
               onClose={() => setMailboxSheetOpen(false)}

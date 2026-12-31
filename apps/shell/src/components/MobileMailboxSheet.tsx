@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { buildFolderLayout } from "../folderOrder";
 import type { Account, Folder } from "../types";
 
 interface Props {
@@ -6,8 +7,12 @@ interface Props {
   folders: Folder[];
   accountId: string | null;
   folderId: string | null;
+  starredActive?: boolean;
+  unifiedInboxActive?: boolean;
+  counts?: Record<string, number>;
   onSelectAccount: (account: Account) => void;
   onSelectFolder: (folder: Folder) => void;
+  onSelectStarred?: () => void;
   onClose: () => void;
 }
 
@@ -23,10 +28,17 @@ export default function MobileMailboxSheet({
   folders,
   accountId,
   folderId,
+  starredActive = false,
+  unifiedInboxActive = false,
+  counts,
   onSelectAccount,
   onSelectFolder,
+  onSelectStarred,
   onClose,
 }: Props) {
+  const layout = buildFolderLayout(folders, null);
+  const items = [...layout.primary, ...layout.other];
+
   return (
     <div
       className="mob-sheet-backdrop"
@@ -64,19 +76,37 @@ export default function MobileMailboxSheet({
 
         <section className="mob-sheet-section">
           <p className="mob-sheet-label">文件夹</p>
-          {folders.map((folder) => (
-            <button
-              key={folder.id}
-              type="button"
-              className={
-                folder.id === folderId ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"
-              }
-              onClick={() => onSelectFolder(folder)}
-            >
-              <span className="mob-sheet-item-text">{folder.name}</span>
-              {folder.id === folderId && <Check size={16} aria-hidden="true" />}
-            </button>
-          ))}
+          {items.map((item) => {
+            const active = unifiedInboxActive
+              ? false
+              : item.kind === "starred"
+                ? starredActive
+                : !starredActive && item.folder.id === folderId;
+            const count = counts?.[item.id];
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={active ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"}
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  if (item.kind === "starred") {
+                    onSelectStarred?.();
+                  } else {
+                    onSelectFolder(item.folder);
+                  }
+                }}
+              >
+                <span className="mob-sheet-item-text">{item.label}</span>
+                <span className="mob-sheet-item-meta">
+                  {count !== undefined && count > 0 && (
+                    <span className="mob-sheet-item-count">{count}</span>
+                  )}
+                  {active && <Check size={16} aria-hidden="true" />}
+                </span>
+              </button>
+            );
+          })}
         </section>
       </div>
     </div>
