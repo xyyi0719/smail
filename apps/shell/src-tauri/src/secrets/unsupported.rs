@@ -1,6 +1,6 @@
 //! 不支持平台凭据存储的实现。
 //!
-//! 非 Windows 平台（开发机上的 Linux CI、Android、macOS）暂时没有落地钥匙串适配。
+//! 仅供尚未适配系统钥匙串的平台使用。
 //! 这里给出的是**明确的失败**，不是"假装成功"：
 //!
 //! * `get` 返回 `Ok(None)`——"没有存过"不是错误；
@@ -14,7 +14,7 @@
 //!
 //! ## 接入真正的钥匙串时
 //!
-//! 在本文件之外新增一个实现（Android Keystore / macOS Keychain），
+//! 在本文件之外新增一个实现，
 //! 然后改 [`super::platform_store`](super::platform_store) 的分发即可。
 //! 契约是 [`smail_api::SecretStore`]，**不**要改它。
 
