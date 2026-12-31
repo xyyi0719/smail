@@ -72,7 +72,7 @@ describe("文件夹顺序、INBOX 中文名与折叠分组", () => {
     expect(reloaded2.other.some((i) => i.id === VIRTUAL_STARRED_ID)).toBe(true);
   });
 
-  it("侧栏渲染「写信」「收信」双按钮与可折叠「其他 N 个文件夹」", async () => {
+  it("侧栏仅保留「写信」单按钮、移除「收信」大按钮，并渲染可折叠「其他 N 个文件夹」", async () => {
     const user = userEvent.setup();
     const onCompose = vi.fn();
     const onSync = vi.fn();
@@ -100,8 +100,7 @@ describe("文件夹顺序、INBOX 中文名与折叠分组", () => {
     await user.click(screen.getByRole("button", { name: "写信" }));
     expect(onCompose).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByRole("button", { name: "收信" }));
-    expect(onSync).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /^收信/ })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "星标邮件" }));
     expect(onSelectStarred).toHaveBeenCalledTimes(1);

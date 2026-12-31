@@ -950,6 +950,11 @@
   border-color: var(--brand);
   box-shadow: 0 0 0 2px var(--brand-soft);
 }
+.settings-select-wide {
+  width: auto;
+  min-width: 164px;
+  max-width: 240px;
+}
 .settings-switch {
   position: relative;
   flex: none;
