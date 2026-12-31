@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Search, X } from "lucide-react";
+import { Search, X } from "./icons";
 import SenderAvatar from "./SenderAvatar";
 import { formatRowTime } from "../time";
 import type { SearchHit } from "./HeaderSearch";

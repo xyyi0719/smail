@@ -1,6 +1,6 @@
 import { useState, type RefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { KeyRound, RefreshCw } from "lucide-react";
+import { KeyRound, RefreshCw } from "./icons";
 import type { Account, Notice, SyncResult } from "../types";
 
 interface Props {

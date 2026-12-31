@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openPath } from "@tauri-apps/plugin-opener";
-import { Download, ExternalLink, File as FileIcon, Paperclip, Search, X } from "lucide-react";
+import { Download, ExternalLink, File as FileIcon, Paperclip, Search, X } from "./icons";
 import { formatAttachmentSize } from "./AttachmentPanel";
 import { detectPlatform } from "./SettingsModal";
 import { formatRowTime } from "../time";

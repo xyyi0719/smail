@@ -1,4 +1,4 @@
-import { Mail, Settings, SquarePen } from "lucide-react";
+import { Mail, Settings, SquarePen } from "./icons";
 
 /**
  * 移动端底部悬浮 dock（首页 / 设置）+ 右下角圆形写邮件按钮。
@@ -28,11 +28,11 @@ export default function MobileTabBar({
           aria-current="page"
           onClick={onHome}
         >
-          <Mail size={22} strokeWidth={1.9} aria-hidden="true" />
+          <Mail size={22} weight="fill" aria-hidden="true" />
           <span className="tabbar-label">首页</span>
         </button>
         <button type="button" className="tabbar-item" onClick={onSettings}>
-          <Settings size={22} strokeWidth={1.9} aria-hidden="true" />
+          <Settings size={22} weight="regular" aria-hidden="true" />
           <span className="tabbar-label">设置</span>
         </button>
       </nav>
@@ -45,7 +45,7 @@ export default function MobileTabBar({
         aria-label="写邮件"
         title={composeDisabled ? "先添加一个账户" : "写邮件"}
       >
-        <SquarePen size={20} strokeWidth={1.9} />
+        <SquarePen size={20} weight="duotone" />
       </button>
     </>
   );

@@ -6,7 +6,7 @@ import {
   CloudUpload,
   Lock,
   ShieldCheck,
-} from "lucide-react";
+} from "./icons";
 
 const JIANGUO_BASE = "https://dav.jianguoyun.com/dav/";
 const VAULT_STATUS_KEY = "smail.vault.status";

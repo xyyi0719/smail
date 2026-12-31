@@ -9,7 +9,7 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
-} from "lucide-react";
+} from "./icons";
 import type { Attachment, AttachmentDownload, Message } from "../types";
 
 interface Props {

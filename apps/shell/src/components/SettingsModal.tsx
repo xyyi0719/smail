@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
   Users,
   X,
-} from "lucide-react";
+} from "./icons";
 import type { Account, Notice, ProxySettings, SyncResult, SyncState } from "../types";
 import AccountList from "./AccountList";
 import ContactsPanel from "./ContactsPanel";
@@ -361,7 +361,12 @@ export default function SettingsModal({
                     aria-current={active ? "page" : undefined}
                     onClick={() => setTab(item.id)}
                   >
-                    <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+                    <Icon
+                      size={16}
+                      active={active}
+                      activeWeight="duotone"
+                      aria-hidden="true"
+                    />
                     <span className="settings-nav-label">{item.label}</span>
                     {item.id === "accounts" && accounts.length > 0 && (
                       <span className="settings-nav-badge tabular" aria-hidden="true">

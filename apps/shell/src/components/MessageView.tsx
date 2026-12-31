@@ -22,7 +22,7 @@ import {
   ShieldCheck,
   Star,
   Trash2,
-} from "lucide-react";
+} from "./icons";
 import AttachmentPanel from "./AttachmentPanel";
 import MoveFolderMenu from "./MoveFolderMenu";
 import { Skeleton } from "./ui/skeleton";

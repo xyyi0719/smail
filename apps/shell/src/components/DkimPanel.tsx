@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, ChevronRight, Copy, FileKey2 } from "lucide-react";
+import { Check, ChevronRight, Copy, FileKey2 } from "./icons";
 import type { Account, DkimConfig, Notice } from "../types";
 import "./DkimPanel.css";
 

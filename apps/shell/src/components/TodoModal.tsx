@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRef } from "react";
-import { CheckSquare, ExternalLink, Square, Trash2, X } from "lucide-react";
+import { CheckSquare, ExternalLink, Square, Trash2, X } from "./icons";
 import { detectPlatform } from "./SettingsModal";
 import type { MailTodo } from "../todoAndContacts";
 

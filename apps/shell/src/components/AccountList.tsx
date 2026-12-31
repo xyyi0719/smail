@@ -17,7 +17,7 @@ import {
   SlidersHorizontal,
   Trash2,
   UserRound,
-} from "lucide-react";
+} from "./icons";
 import type { Account, Notice, SyncResult, SyncState } from "../types";
 import { PROVIDER_LABELS, TLS_LABELS } from "../types";
 import { avatarHue, avatarInitial } from "../avatar";

@@ -7,7 +7,7 @@ import {
   PlugZap,
   Save,
   ShieldCheck,
-} from "lucide-react";
+} from "./icons";
 import type {
   ProviderKind,
   ProxyRouteMode,

@@ -8,7 +8,7 @@ import {
   Download,
   ExternalLink,
   RefreshCw,
-} from "lucide-react";
+} from "./icons";
 
 const AUTO_CHECK_KEY = "smail:auto-check-update";
 

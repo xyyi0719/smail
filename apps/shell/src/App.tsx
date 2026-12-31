@@ -25,7 +25,7 @@ import {
   Star,
   Trash2,
   X,
-} from "lucide-react";
+} from "./components/icons";
 import FolderNav from "./components/FolderNav";
 import MobileTabBar from "./components/MobileTabBar";
 import MobileSearch from "./components/MobileSearch";

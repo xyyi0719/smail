@@ -32,7 +32,7 @@ import {
   ListOrdered,
   RemoveFormatting,
   Underline,
-} from "lucide-react";
+} from "./icons";
 
 /** 允许出现在正文里的标签。 */
 const ALLOWED_TAGS = new Set([

@@ -1,4 +1,4 @@
-import { Check, CheckSquare, Folder as FolderIcon, Layers, Paperclip } from "lucide-react";
+import { Check, CheckSquare, Folder as FolderIcon, Layers, Paperclip } from "./icons";
 import {
   buildFolderLayout,
   buildMyFolderTree,

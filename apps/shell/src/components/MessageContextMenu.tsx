@@ -17,7 +17,7 @@ import {
   Square,
   Star,
   Trash2,
-} from "lucide-react";
+} from "./icons";
 import type { FlagTarget, Folder, Message } from "../types";
 import { isStarred, isUnread } from "../types";
 

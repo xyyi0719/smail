@@ -21,7 +21,7 @@ import {
   ShieldAlert,
   Star,
   Trash2,
-} from "lucide-react";
+} from "./icons";
 import type { Account, Folder, SyncState } from "../types";
 import { PROVIDER_SHORT_LABELS } from "../types";
 import { avatarHue } from "../avatar";
@@ -460,7 +460,12 @@ export default function FolderNav({
           }
         }}
       >
-        <Icon size={16} strokeWidth={active ? 2.15 : 1.75} aria-hidden="true" />
+        <Icon
+          size={16}
+          active={active}
+          activeWeight={collapsed ? "fill" : "duotone"}
+          aria-hidden="true"
+        />
         <span className="folder-link-label">{displayLabel}</span>
         {showSpinner ? (
           <RefreshCw
@@ -561,7 +566,8 @@ export default function FolderNav({
           >
             <Layers
               size={16}
-              strokeWidth={unifiedInboxActive ? 2.15 : 1.75}
+              active={unifiedInboxActive}
+              activeWeight={collapsed ? "fill" : "duotone"}
               aria-hidden="true"
             />
             <span className="folder-link-label">所有收件箱</span>

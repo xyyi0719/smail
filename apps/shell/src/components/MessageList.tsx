@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, Check, Mail, MailOpen, Paperclip, Star, Trash2 } from "lucide-react";
+import { Archive, Check, Mail, MailOpen, Paperclip, Star, Trash2 } from "./icons";
 import { formatRowTime, pickTime } from "../time";
 import VirtualList, { ROW_HEIGHT } from "./VirtualList";
 import { useNarrow } from "../useNarrow";
