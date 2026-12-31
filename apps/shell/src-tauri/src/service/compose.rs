@@ -656,7 +656,7 @@ impl ComposeService {
             body_html: input
                 .body_html
                 .as_deref()
-                .map(smail_core::html::sanitize_html)
+                .map(|html| smail_core::html::sanitize_html_for_display(html, false).html)
                 .filter(|html| !html.is_empty()),
             attachments,
             in_reply_to: None,

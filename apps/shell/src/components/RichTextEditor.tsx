@@ -21,7 +21,18 @@
  *   一旦后端的白名单漏了一项，前端就会变成执行点。
  */
 import { useEffect, useRef, useState } from "react";
-import { Bold, Italic, Link2, List, ListOrdered, Underline } from "lucide-react";
+import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+  RemoveFormatting,
+  Underline,
+} from "lucide-react";
 
 /** 允许出现在正文里的标签。 */
 const ALLOWED_TAGS = new Set([
@@ -94,7 +105,39 @@ function normalizeUrl(raw: string): string | null {
   return safeHref(withScheme);
 }
 
-/** 把一个节点洗成白名单里的 HTML。 */
+const FONT_SIZE_MAP: Record<string, string> = {
+  "1": "12px",
+  "2": "13px",
+  "3": "14px",
+  "4": "16px",
+  "5": "18px",
+  "6": "22px",
+  "7": "26px",
+};
+
+const SAFE_COLOR_RE = /^(#[0-9a-f]{3,8}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|[a-z]{3,20})$/i;
+const SAFE_SIZE_RE = /^\d{1,2}(\.\d+)?(px|pt|em|rem|%)$/i;
+const SAFE_ALIGN_SET = new Set(["left", "center", "right", "justify"]);
+
+function sanitizeInlineStyle(raw: string): string {
+  const kept: string[] = [];
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf(":");
+    if (idx <= 0) continue;
+    const prop = part.slice(0, idx).trim().toLowerCase();
+    const val = part.slice(idx + 1).trim();
+    if (prop === "color" && SAFE_COLOR_RE.test(val)) {
+      kept.push(`color:${val}`);
+    } else if (prop === "font-size" && SAFE_SIZE_RE.test(val)) {
+      kept.push(`font-size:${val}`);
+    } else if (prop === "text-align" && SAFE_ALIGN_SET.has(val.toLowerCase())) {
+      kept.push(`text-align:${val.toLowerCase()}`);
+    }
+  }
+  return kept.join(";");
+}
+
+/** 把一个节点洗成白名单里的 HTML（保留安全字号、颜色与段落对齐样式）。 */
 function sanitizeNode(node: Node): string {
   if (node.nodeType === 3 /* TEXT_NODE */) {
     return escapeHtml(node.textContent ?? "");
@@ -110,6 +153,20 @@ function sanitizeNode(node: Node): string {
   const children = Array.from(element.childNodes)
     .map(sanitizeNode)
     .join("");
+
+  // 兼容 execCommand("foreColor" / "fontSize") 生成的 <font color size>
+  if (tag === "FONT") {
+    const styles: string[] = [];
+    const color = (element.getAttribute("color") ?? "").trim();
+    if (SAFE_COLOR_RE.test(color)) styles.push(`color:${color}`);
+    const size = (element.getAttribute("size") ?? "").trim();
+    if (FONT_SIZE_MAP[size]) styles.push(`font-size:${FONT_SIZE_MAP[size]}`);
+    const extra = sanitizeInlineStyle(element.getAttribute("style") ?? "");
+    if (extra) styles.push(extra);
+    if (styles.length === 0) return children;
+    return `<span style="${escapeHtml(styles.join(";"))}">${children}</span>`;
+  }
+
   if (!ALLOWED_TAGS.has(tag)) {
     // 不认识的标签：丢掉标签本身，留住里面的文字。
     return children;
@@ -125,7 +182,15 @@ function sanitizeNode(node: Node): string {
     return `<a href="${escapeHtml(href)}">${children}</a>`;
   }
   const lower = tag.toLowerCase();
-  return `<${lower}>${children}</${lower}>`;
+  const styles: string[] = [];
+  const cleanStyle = sanitizeInlineStyle(element.getAttribute("style") ?? "");
+  if (cleanStyle) styles.push(cleanStyle);
+  const alignAttr = (element.getAttribute("align") ?? "").trim().toLowerCase();
+  if (SAFE_ALIGN_SET.has(alignAttr) && !cleanStyle.includes("text-align:")) {
+    styles.push(`text-align:${alignAttr}`);
+  }
+  const styleAttr = styles.length > 0 ? ` style="${escapeHtml(styles.join(";"))}"` : "";
+  return `<${lower}${styleAttr}>${children}</${lower}>`;
 }
 
 /**
@@ -414,6 +479,86 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
           }}
         >
           <Link2 size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+
+        <span className="compose-rich-sep" aria-hidden="true" />
+
+        <select
+          className="compose-rich-select"
+          aria-label="字号"
+          title="字号"
+          defaultValue="3"
+          onChange={(e) => runCommand("fontSize", e.target.value)}
+        >
+          <option value="2">小号</option>
+          <option value="3">标准</option>
+          <option value="4">大号</option>
+          <option value="5">特大</option>
+        </select>
+
+        {(
+          [
+            ["#0f172a", "默认黑色"],
+            ["#2563eb", "蓝色文字"],
+            ["#dc2626", "红色文字"],
+            ["#16a34a", "绿色文字"],
+            ["#d97706", "橙色文字"],
+          ] as const
+        ).map(([hex, label]) => (
+          <button
+            key={hex}
+            type="button"
+            className="compose-rich-color"
+            aria-label={label}
+            title={label}
+            onMouseDown={keepSelection}
+            onClick={() => runCommand("foreColor", hex)}
+          >
+            <span className="compose-rich-color-dot" style={{ background: hex }} aria-hidden="true" />
+          </button>
+        ))}
+
+        <span className="compose-rich-sep" aria-hidden="true" />
+
+        <button
+          type="button"
+          className="compose-rich-tool"
+          aria-label="左对齐"
+          title="左对齐"
+          onMouseDown={keepSelection}
+          onClick={() => runCommand("justifyLeft")}
+        >
+          <AlignLeft size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="compose-rich-tool"
+          aria-label="居中对齐"
+          title="居中对齐"
+          onMouseDown={keepSelection}
+          onClick={() => runCommand("justifyCenter")}
+        >
+          <AlignCenter size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="compose-rich-tool"
+          aria-label="右对齐"
+          title="右对齐"
+          onMouseDown={keepSelection}
+          onClick={() => runCommand("justifyRight")}
+        >
+          <AlignRight size={15} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="compose-rich-tool"
+          aria-label="清除格式"
+          title="清除格式"
+          onMouseDown={keepSelection}
+          onClick={() => runCommand("removeFormat")}
+        >
+          <RemoveFormatting size={15} strokeWidth={2} aria-hidden="true" />
         </button>
       </div>
 

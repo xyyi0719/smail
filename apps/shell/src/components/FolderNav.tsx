@@ -8,6 +8,8 @@ import {
   Folder as FolderIcon,
   Inbox,
   Keyboard,
+  PanelLeftClose,
+  PanelLeftOpen,
   PenLine,
   RefreshCw,
   RotateCcw,
@@ -66,6 +68,8 @@ export default function FolderNav({
   onOpenSettings,
   onOpenAccountSettings,
   onOpenShortcuts,
+  collapsed = false,
+  onToggleCollapse,
 }: {
   title: string;
   subtitle: string;
@@ -88,6 +92,8 @@ export default function FolderNav({
   onOpenSettings: () => void;
   onOpenAccountSettings?: (account: Account) => void;
   onOpenShortcuts?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }) {
   const activeSyncState = accountId ? syncStates?.[accountId] : undefined;
   const activeAccount = accounts.find((one) => one.id === accountId) ?? null;
@@ -281,10 +287,34 @@ export default function FolderNav({
   };
 
   return (
-    <aside className="sidebar">
+    <aside
+      className={collapsed ? "sidebar sidebar-collapsed" : "sidebar"}
+      data-collapsed={collapsed ? "true" : undefined}
+    >
       <div className="sidebar-head">
-        <h1 className="sidebar-title">{title}</h1>
-        <p className="sidebar-sub">{subtitle}</p>
+        {!collapsed && (
+          <div className="sidebar-head-copy">
+            <h1 className="sidebar-title">{title}</h1>
+            <p className="sidebar-sub">{subtitle}</p>
+          </div>
+        )}
+        {onToggleCollapse && (
+          <button
+            type="button"
+            className="sidebar-collapse-btn"
+            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            title={collapsed ? "展开侧栏（⌘\\ / Ctrl+\\）" : "收起侧栏（⌘\\ / Ctrl+\\）"}
+            aria-pressed={collapsed}
+            data-testid="sidebar-collapse-btn"
+            onClick={onToggleCollapse}
+          >
+            {collapsed ? (
+              <PanelLeftOpen size={16} strokeWidth={1.9} aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={16} strokeWidth={1.9} aria-hidden="true" />
+            )}
+          </button>
+        )}
       </div>
 
       <div className="sidebar-primary-actions">

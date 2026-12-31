@@ -1,17 +1,24 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertCircle, CheckCircle2, Image as ImageIcon, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Image as ImageIcon, Trash2 } from "lucide-react";
 import {
   clearClientAvatarCache,
   isDomainAvatarEnabled,
   setDomainAvatarEnabled,
 } from "../avatar";
+import {
+  getSendDelaySeconds,
+  SEND_DELAY_OPTIONS,
+  setSendDelaySeconds,
+  type SendDelaySeconds,
+} from "../composeGuards";
 
 /**
  * 通用与显示设置面板：控制品牌域名 Logo 头像开关与本地图标缓存清理。
  */
 export default function GeneralPanel() {
   const [domainAvatar, setDomainAvatar] = useState<boolean>(() => isDomainAvatarEnabled());
+  const [sendDelay, setSendDelay] = useState<SendDelaySeconds>(() => getSendDelaySeconds());
   const [clearing, setClearing] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
@@ -89,6 +96,40 @@ export default function GeneralPanel() {
               <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
               {clearing ? "清理中…" : "清除图标缓存"}
             </button>
+          </div>
+        </section>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-group-label">写信与发送</h4>
+        <section className="settings-group">
+          <div className="settings-action-row">
+            <span className="settings-row-icon settings-row-icon-neutral" aria-hidden="true">
+              <Clock size={15} strokeWidth={1.9} />
+            </span>
+            <div className="settings-row-copy">
+              <div className="settings-row-title">延迟发送（可取消）</div>
+              <div className="settings-row-desc">
+                点击发送后短暂等待，倒计时内可随时取消回到草稿编辑，未到时不会提交服务器。
+              </div>
+            </div>
+            <select
+              aria-label="延迟发送时长"
+              data-testid="send-delay-select"
+              style={{ width: 112, flex: "none" }}
+              value={String(sendDelay)}
+              onChange={(e) => {
+                const next = Number(e.target.value) as SendDelaySeconds;
+                setSendDelay(next);
+                setSendDelaySeconds(next);
+              }}
+            >
+              {SEND_DELAY_OPTIONS.map((sec) => (
+                <option key={sec} value={String(sec)}>
+                  {sec === 0 ? "关闭" : `${sec} 秒`}
+                </option>
+              ))}
+            </select>
           </div>
         </section>
       </div>
