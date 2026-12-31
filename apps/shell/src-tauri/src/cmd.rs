@@ -143,6 +143,43 @@ pub async fn delete_account<R: Runtime>(
     Ok(deleted)
 }
 
+/// 更新已添加账户的自动收信间隔（秒）。
+///
+/// * `0` 表示手动模式（仅点击收件箱或快捷键触发同步，停止后台定时轮询）；
+/// * `60..=86_400` 表示后台轮询间隔（秒），立即重启调度器使其生效。
+#[tauri::command]
+pub async fn update_account_sync_interval<R: Runtime>(
+    state: State<'_, AppState>,
+    app: AppHandle<R>,
+    id: String,
+    poll_interval_secs: i32,
+) -> Result<Account, String> {
+    let updated = state
+        .accounts
+        .update_poll_interval(&id, poll_interval_secs)
+        .await
+        .map_err(|e| user_error(&e))?;
+
+    let _ = state.scheduler.stop(&id);
+    if crate::service::account::should_auto_schedule(&updated)
+        && (state.credential(&id).is_some() || updated.secret_ref.is_some())
+        && let Err(error) = state.scheduler.start(updated.clone())
+    {
+        tracing::warn!(
+            account = %updated.email,
+            %error,
+            "更新收信间隔后重启后台同步失败"
+        );
+    }
+
+    let event = AppEvent::AccountUpdated {
+        account: updated.clone(),
+    };
+    app.emit(event.name(), &event).map_err(|e| e.to_string())?;
+
+    Ok(updated)
+}
+
 /// 同步结果（给前端看的）。
 ///
 /// Command 层定义自己的响应形状，不让 `smail-sync` 依赖 serde。
@@ -1062,6 +1099,9 @@ async fn flush_transfer_intents(
 /// 失败只记日志：**后台同步起不来不该让「本次手动同步」失败**——
 /// 用户点的是「现在同步一下」，那件事已经做完了。
 fn ensure_scheduled(state: &AppState, account: &Account) {
+    if !crate::service::account::should_auto_schedule(account) {
+        return;
+    }
     if state.scheduler.is_running(&account.id) {
         return;
     }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   AlertCircle,
   Archive,
@@ -63,8 +63,9 @@ interface PointerDragState {
 }
 
 /**
- * 桌面左侧导航栏（240px）：当前账户头部、写信/收信双按钮、
+ * 桌面左侧导航栏（240px）：当前账户头部、写信单按钮、
  * 可自定义指针拖拽排序的文件夹列表（「其他 N 个文件夹」默认折叠，无原生残影）、
+ * 点击收件箱/所有收件箱即触发增量刷新、右键其他文件夹刷新、
  * 账户快速切换与设置 / 快捷键入口。
  */
 export default function FolderNav({
@@ -75,6 +76,7 @@ export default function FolderNav({
   starredActive = false,
   unifiedInboxActive = false,
   unifiedInboxCount = 0,
+  unifiedInboxSyncing = false,
   counts,
   onSelect,
   onSelectStarred,
@@ -105,6 +107,7 @@ export default function FolderNav({
   starredActive?: boolean;
   unifiedInboxActive?: boolean;
   unifiedInboxCount?: number;
+  unifiedInboxSyncing?: boolean;
   counts?: Record<string, number>;
   onSelect: (folder: Folder) => void;
   onSelectStarred?: () => void;
@@ -130,6 +133,11 @@ export default function FolderNav({
 }) {
   const activeSyncState = accountId ? syncStates?.[accountId] : undefined;
   const activeAccount = accounts.find((one) => one.id === accountId) ?? null;
+  const isInboxSyncing =
+    syncing ||
+    activeSyncState === "connecting" ||
+    activeSyncState === "authenticating" ||
+    activeSyncState === "syncing";
 
   const [savedOrder, setSavedOrder] = useState<FolderOrderState | null>(() =>
     loadFolderOrder(accountId),
@@ -138,9 +146,42 @@ export default function FolderNav({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropOtherHeader, setDropOtherHeader] = useState(false);
+  const [folderMenu, setFolderMenu] = useState<{
+    folder: Folder;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const dragRef = useRef<PointerDragState | null>(null);
   const suppressClickRef = useRef(false);
+  const folderMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!folderMenu) return;
+    const onPointerDown = (event: globalThis.MouseEvent) => {
+      if (folderMenuRef.current && folderMenuRef.current.contains(event.target as Node)) {
+        return;
+      }
+      setFolderMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setFolderMenu(null);
+      }
+    };
+    const onDismiss = () => setFolderMenu(null);
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onDismiss, true);
+    window.addEventListener("resize", onDismiss);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onDismiss, true);
+      window.removeEventListener("resize", onDismiss);
+    };
+  }, [folderMenu]);
 
   useEffect(() => {
     setSavedOrder(loadFolderOrder(accountId));
@@ -275,9 +316,28 @@ export default function FolderNav({
     if (accountId) clearFolderOrder(accountId);
   };
 
+  const handleFolderContextMenu = (
+    event: ReactMouseEvent<HTMLButtonElement>,
+    item: NavFolderItem,
+  ) => {
+    if (item.kind !== "folder" || defaultFolderRank(item.folder) === 0 || !onSync) {
+      return;
+    }
+    event.preventDefault();
+    const maxX = Math.max(8, window.innerWidth - 168);
+    const maxY = Math.max(8, window.innerHeight - 52);
+    setFolderMenu({
+      folder: item.folder,
+      x: Math.min(Math.max(8, event.clientX), maxX),
+      y: Math.min(Math.max(8, event.clientY), maxY),
+    });
+  };
+
   const renderFolderItem = (item: NavFolderItem, bucket: NavFolderBucket) => {
     const Icon = iconForLabel(item.label);
     const tone = badgeToneForItem(item);
+    const isInbox = item.kind === "folder" && defaultFolderRank(item.folder) === 0;
+    const showSpinner = isInbox && isInboxSyncing;
     const active = unifiedInboxActive
       ? false
       : item.kind === "starred"
@@ -294,6 +354,14 @@ export default function FolderNav({
       .filter(Boolean)
       .join(" ");
 
+    const titleText = isInbox
+      ? hasCount
+        ? `${item.label}（${count}，点击刷新，按住拖动可调整顺序）`
+        : `${item.label}（点击刷新，按住拖动可调整顺序）`
+      : hasCount
+        ? `${item.label}（${count}，按住拖动可调整顺序）`
+        : `${item.label}（按住拖动可调整顺序）`;
+
     return (
       <button
         key={item.id}
@@ -303,14 +371,11 @@ export default function FolderNav({
         data-folder-id={item.id}
         data-folder-bucket={bucket}
         data-badge-tone={tone}
-        data-has-count={hasCount ? "true" : undefined}
+        data-has-count={hasCount || showSpinner ? "true" : undefined}
         aria-current={active ? "page" : undefined}
-        title={
-          hasCount
-            ? `${item.label}（${count}，按住拖动可调整顺序）`
-            : `${item.label}（按住拖动可调整顺序）`
-        }
+        title={titleText}
         onPointerDown={(event) => handleItemPointerDown(event, item.id)}
+        onContextMenu={(event) => handleFolderContextMenu(event, item)}
         onClick={() => {
           if (suppressClickRef.current) return;
           if (item.kind === "starred") {
@@ -322,22 +387,31 @@ export default function FolderNav({
       >
         <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
         <span className="folder-link-label">{item.label}</span>
-        {hasCount && (
-          <>
-            <span
-              className={`folder-link-count folder-link-count-${tone}`}
-              data-badge-tone={tone}
-              aria-label={`${count} 封`}
-            >
-              {formatBadgeCount(count)}
-            </span>
-            {collapsed && (
+        {showSpinner ? (
+          <RefreshCw
+            size={13}
+            strokeWidth={2}
+            className="spin folder-link-sync-spin"
+            aria-label="同步中"
+          />
+        ) : (
+          hasCount && (
+            <>
               <span
-                className={`folder-link-dot folder-link-dot-${tone}`}
-                aria-hidden="true"
-              />
-            )}
-          </>
+                className={`folder-link-count folder-link-count-${tone}`}
+                data-badge-tone={tone}
+                aria-label={`${count} 封`}
+              >
+                {formatBadgeCount(count)}
+              </span>
+              {collapsed && (
+                <span
+                  className={`folder-link-dot folder-link-dot-${tone}`}
+                  aria-hidden="true"
+                />
+              )}
+            </>
+          )
         )}
       </button>
     );
@@ -385,21 +459,6 @@ export default function FolderNav({
           <PenLine size={15} strokeWidth={2} aria-hidden="true" />
           <span>写信</span>
         </button>
-        <button
-          type="button"
-          className="receive-button"
-          onClick={onSync}
-          disabled={syncDisabled || syncing || !onSync}
-          title="收信（同步当前账户）"
-        >
-          <RefreshCw
-            size={15}
-            strokeWidth={2}
-            className={syncing ? "spin" : undefined}
-            aria-hidden="true"
-          />
-          <span>{syncing ? "收信中" : "收信"}</span>
-        </button>
       </div>
 
       <nav
@@ -414,33 +473,44 @@ export default function FolderNav({
             }
             data-testid="unified-inbox-btn"
             data-badge-tone="inbox"
-            data-has-count={unifiedInboxCount > 0 ? "true" : undefined}
+            data-has-count={
+              unifiedInboxCount > 0 || unifiedInboxSyncing ? "true" : undefined
+            }
             aria-current={unifiedInboxActive ? "page" : undefined}
             title={
               unifiedInboxCount > 0
-                ? `所有账号的收件箱汇总（${unifiedInboxCount}）`
-                : "所有账号的收件箱汇总"
+                ? `所有账号的收件箱汇总（${unifiedInboxCount}，点击刷新）`
+                : "所有账号的收件箱汇总（点击刷新）"
             }
             onClick={onSelectUnifiedInbox}
           >
             <Layers size={16} strokeWidth={1.9} aria-hidden="true" />
             <span className="folder-link-label">所有收件箱</span>
-            {unifiedInboxCount > 0 && (
-              <>
-                <span
-                  className="folder-link-count folder-link-count-inbox"
-                  data-badge-tone="inbox"
-                  aria-label={`${unifiedInboxCount} 封`}
-                >
-                  {formatBadgeCount(unifiedInboxCount)}
-                </span>
-                {collapsed && (
+            {unifiedInboxSyncing ? (
+              <RefreshCw
+                size={13}
+                strokeWidth={2}
+                className="spin folder-link-sync-spin"
+                aria-label="同步中"
+              />
+            ) : (
+              unifiedInboxCount > 0 && (
+                <>
                   <span
-                    className="folder-link-dot folder-link-dot-inbox"
-                    aria-hidden="true"
-                  />
-                )}
-              </>
+                    className="folder-link-count folder-link-count-inbox"
+                    data-badge-tone="inbox"
+                    aria-label={`${unifiedInboxCount} 封`}
+                  >
+                    {formatBadgeCount(unifiedInboxCount)}
+                  </span>
+                  {collapsed && (
+                    <span
+                      className="folder-link-dot folder-link-dot-inbox"
+                      aria-hidden="true"
+                    />
+                  )}
+                </>
+              )
             )}
           </button>
         )}
@@ -643,6 +713,31 @@ export default function FolderNav({
           )}
         </div>
       </div>
+
+      {folderMenu && (
+        <div
+          ref={folderMenuRef}
+          className="ctx-menu folder-ctx-menu"
+          role="menu"
+          aria-label="文件夹操作"
+          data-testid="folder-context-menu"
+          style={{ left: folderMenu.x, top: folderMenu.y }}
+        >
+          <button
+            type="button"
+            className="ctx-menu-item"
+            role="menuitem"
+            disabled={syncDisabled || !onSync}
+            onClick={() => {
+              setFolderMenu(null);
+              onSync?.();
+            }}
+          >
+            <RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />
+            <span className="ctx-menu-label">刷新此文件夹</span>
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

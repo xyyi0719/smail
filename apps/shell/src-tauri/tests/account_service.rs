@@ -177,3 +177,85 @@ async fn account_survives_a_database_reopen() {
     assert_eq!(accounts.len(), 1);
     assert_eq!(accounts[0].id, id);
 }
+
+#[tokio::test]
+async fn update_poll_interval_persists_manual_and_preset_values() {
+    use smail_shell_lib::service::account::{
+        ManualSyncStore, should_auto_schedule, validate_poll_interval_secs,
+    };
+
+    let dir = tempfile::tempdir().expect("创建临时目录失败");
+    let path = dir.path().join("smail-interval.db");
+
+    let id = {
+        let pool = smail_store::open_pool_path(&path, &smail_store::PoolConfig::default())
+            .await
+            .expect("打开文件库失败");
+        smail_store::migrate(&pool).await.expect("应用迁移失败");
+        let service = AccountService::new(pool)
+            .with_manual_store(ManualSyncStore::load(dir.path().to_path_buf()));
+        let created = service.create(request("user@163.com")).await.unwrap();
+        assert!(should_auto_schedule(&created));
+
+        // 切到手动模式（0）
+        let manual = service.update_poll_interval(&created.id, 0).await.unwrap();
+        assert_eq!(manual.poll_interval_secs, 0);
+        assert!(!should_auto_schedule(&manual));
+
+        // 验证手动模式下走 get → 改字段 → update 不会触发 SQLite CHECK 约束失败
+        let mut with_ref = service.get(&created.id).await.unwrap().unwrap();
+        assert_eq!(with_ref.poll_interval_secs, 0);
+        with_ref.secret_ref = Some("keyring://acc".to_string());
+        let saved = service.update(with_ref).await.unwrap();
+        assert_eq!(saved.poll_interval_secs, 0);
+        assert_eq!(saved.secret_ref.as_deref(), Some("keyring://acc"));
+
+        // 实时推送（IDLE）模式即使间隔为 0 也应保持后台调度
+        let mut idle_account = manual.clone();
+        idle_account.sync_mode = SyncMode::Idle;
+        assert!(should_auto_schedule(&idle_account));
+
+        // 切到 15 分钟（900 秒）
+        let quarter = service
+            .update_poll_interval(&created.id, 900)
+            .await
+            .unwrap();
+        assert_eq!(quarter.poll_interval_secs, 900);
+        assert!(should_auto_schedule(&quarter));
+
+        // 非法间隔必须被拒绝，且不改动已持久化值
+        assert!(service.update_poll_interval(&created.id, -1).await.is_err());
+        assert!(service.update_poll_interval(&created.id, 30).await.is_err());
+        assert!(
+            service
+                .update_poll_interval(&created.id, 86_401)
+                .await
+                .is_err()
+        );
+        assert!(
+            service
+                .update_poll_interval("no-such-id", 300)
+                .await
+                .is_err()
+        );
+
+        // 边界值校验
+        assert_eq!(validate_poll_interval_secs(0).unwrap(), 0);
+        assert_eq!(validate_poll_interval_secs(60).unwrap(), 60);
+        assert_eq!(validate_poll_interval_secs(86_400).unwrap(), 86_400);
+        assert!(validate_poll_interval_secs(59).is_err());
+
+        // 切回手动模式验证重启持久化
+        service.update_poll_interval(&created.id, 0).await.unwrap();
+        created.id
+    };
+
+    let pool = smail_store::open_pool_path(&path, &smail_store::PoolConfig::default())
+        .await
+        .expect("重新打开文件库失败");
+    let service = AccountService::new(pool)
+        .with_manual_store(ManualSyncStore::load(dir.path().to_path_buf()));
+    let loaded = service.get(&id).await.unwrap().unwrap();
+    assert_eq!(loaded.poll_interval_secs, 0);
+    assert!(!should_auto_schedule(&loaded));
+}

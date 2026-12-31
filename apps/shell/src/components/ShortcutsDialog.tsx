@@ -28,6 +28,7 @@ const GROUPS: Array<{ title: string; items: Array<{ keys: string; label: string 
     title: "写信与全局",
     items: [
       { keys: "c", label: "写新邮件" },
+      { keys: "Shift+R", label: "刷新收件箱" },
       { keys: "⌘K / Ctrl+K", label: "聚焦搜索" },
       { keys: "?", label: "快捷键速查" },
     ],

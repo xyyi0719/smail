@@ -453,6 +453,24 @@ export function createBackend(options: BackendOptions = {}): Backend {
       backend.accounts = backend.accounts.filter((a) => a.id !== id);
       return backend.accounts.length < before;
     },
+    update_account_sync_interval: (args) => {
+      const id = String(args.id ?? "");
+      const pollIntervalSecs = Number(args.pollIntervalSecs);
+      if (
+        !Number.isInteger(pollIntervalSecs) ||
+        (pollIntervalSecs !== 0 && (pollIntervalSecs < 60 || pollIntervalSecs > 86_400))
+      ) {
+        throw new Error(
+          "自动收信间隔仅支持手动（0）或 1 分钟至 24 小时（60–86400 秒）",
+        );
+      }
+      const target = backend.accounts.find((a) => a.id === id);
+      if (!target) {
+        throw new Error(`账户 ${id} 不存在`);
+      }
+      target.pollIntervalSecs = pollIntervalSecs;
+      return { ...target };
+    },
     forget_credential: () => {
       if (backend.forgetError) {
         throw backend.forgetError;
