@@ -125,6 +125,7 @@ pub fn run() {
             cmd::list_accounts,
             cmd::create_account,
             cmd::delete_account,
+            cmd::update_account_sync_interval,
             cmd::sync_account,
             cmd::list_folders,
             cmd::list_messages,
@@ -234,6 +235,15 @@ fn start_actors_for(state: &AppState, accounts: Vec<smail_core::model::Account>)
             continue;
         }
 
+        // 手动轮询模式（poll + 0）重启后保持停止，不自动拉起后台轮询。
+        if !crate::service::account::should_auto_schedule(&account) {
+            tracing::debug!(
+                account = %account.email,
+                "手动收信模式，跳过后台自动调度"
+            );
+            continue;
+        }
+
         if let Err(error) = state.scheduler.start(account.clone()) {
             tracing::warn!(
                 account = %account.email,
@@ -330,8 +340,10 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
     let credentials = Arc::new(Credentials::default());
     // 代理配置仓库：所有收发连接共享，保存后立刻对后续连接生效。
     let proxy = ProxyStore::load(data_dir.clone());
+    // 手动收信标记仓库（零迁移支持 poll_interval_secs == 0）。
+    let manual_sync = crate::service::account::ManualSyncStore::load(data_dir.clone());
 
-    let accounts = AccountService::new(pool.clone());
+    let accounts = AccountService::new(pool.clone()).with_manual_store(manual_sync.clone());
     let sync = SyncService::with_proxy(pool.clone(), proxy.clone());
 
     // 调度器：一个账户一个 actor，`poll_interval_secs` 决定节奏。
@@ -365,7 +377,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
             sync,
             compose: ComposeService::with_proxy(
                 pool.clone(),
-                AccountService::new(pool.clone()),
+                AccountService::new(pool.clone()).with_manual_store(manual_sync),
                 proxy.clone(),
             ),
             attachments,

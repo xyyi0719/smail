@@ -84,6 +84,7 @@ export function getShortcutGroups(mac: boolean): ShortcutGroup[] {
       title: "写信与全局",
       items: [
         { keys: "c", label: "写新邮件" },
+        { keys: "Shift+R", label: "刷新收件箱" },
         { keys: mac ? "⌘K" : "Ctrl+K", label: "搜索" },
         { keys: mac ? "⌘\\" : "Ctrl+\\", label: "收起 / 展开侧栏" },
         { keys: "?", label: "常驻快捷键速查" },

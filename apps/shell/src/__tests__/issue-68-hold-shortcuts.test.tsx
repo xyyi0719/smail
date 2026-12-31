@@ -130,6 +130,7 @@ describe("shortcutsPlatform 纯函数", () => {
 
   it("getShortcutGroups 只返回当前平台键帽", () => {
     const macKeys = getShortcutGroups(true).flatMap((g) => g.items.map((i) => i.keys));
+    expect(macKeys).toContain("Shift+R");
     expect(macKeys).toContain("⌘K");
     expect(macKeys).toContain("⌘\\");
     expect(macKeys).toContain("# / ⌫");
@@ -138,6 +139,7 @@ describe("shortcutsPlatform 纯函数", () => {
     expect(macKeys).not.toContain("# / Del");
 
     const winKeys = getShortcutGroups(false).flatMap((g) => g.items.map((i) => i.keys));
+    expect(winKeys).toContain("Shift+R");
     expect(winKeys).toContain("Ctrl+K");
     expect(winKeys).toContain("Ctrl+\\");
     expect(winKeys).toContain("# / Del");

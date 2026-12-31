@@ -135,6 +135,22 @@ interface AppInfo {
   dataDir: string | null;
 }
 
+export type SettingsPlatform = "macos" | "windows" | "linux";
+
+/**
+ * 识别当前运行平台，用于呈现平台原生的设置弹窗控件与布局节奏。
+ */
+export function detectPlatform(): SettingsPlatform {
+  if (typeof navigator === "undefined") return "linux";
+  const uaPlatform = (
+    navigator as Navigator & { userAgentData?: { platform?: string } }
+  ).userAgentData?.platform;
+  const raw = uaPlatform || navigator.platform || navigator.userAgent || "";
+  if (/mac/i.test(raw)) return "macos";
+  if (/win/i.test(raw)) return "windows";
+  return "linux";
+}
+
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -171,6 +187,7 @@ export default function SettingsModal({
   onAddAccount,
   feedback,
 }: Props) {
+  const platform = detectPlatform();
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [navFilter, setNavFilter] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -236,12 +253,38 @@ export default function SettingsModal({
     }
   };
 
+  const handleNavKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target || target.tagName !== "BUTTON") return;
+    const buttons = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("button.settings-nav-item"),
+    );
+    const idx = buttons.indexOf(target as HTMLButtonElement);
+    if (idx < 0 || buttons.length === 0) return;
+
+    let nextIdx = -1;
+    if (event.key === "ArrowDown") {
+      nextIdx = (idx + 1) % buttons.length;
+    } else if (event.key === "ArrowUp") {
+      nextIdx = (idx - 1 + buttons.length) % buttons.length;
+    } else if (event.key === "Home") {
+      nextIdx = 0;
+    } else if (event.key === "End") {
+      nextIdx = buttons.length - 1;
+    }
+    if (nextIdx >= 0) {
+      event.preventDefault();
+      buttons[nextIdx]?.focus();
+    }
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="settings-overlay" />
         <Dialog.Content
           className="settings-modal"
+          data-platform={platform}
           aria-describedby={undefined}
           onInteractOutside={(event) => {
             if (event.target instanceof Element && event.target.closest(".toast-stack")) {
@@ -250,15 +293,17 @@ export default function SettingsModal({
           }}
         >
           <nav className="settings-nav" aria-label="设置">
-            <div className="settings-brand">
-              <span className="settings-brand-mark" aria-hidden="true">
-                <Mail size={15} strokeWidth={2.1} />
-              </span>
-              <span className="settings-brand-text">
-                <span className="settings-brand-name">偏好设置</span>
-                <span className="settings-brand-sub">Smail</span>
-              </span>
-            </div>
+            {platform === "macos" && (
+              <div className="settings-mac-controls">
+                <Dialog.Close
+                  className="settings-mac-close"
+                  data-testid="settings-mac-close"
+                  aria-label="关闭设置"
+                >
+                  <X size={8} strokeWidth={3} aria-hidden="true" />
+                </Dialog.Close>
+              </div>
+            )}
 
             <div className="settings-nav-search">
               <Search size={13} strokeWidth={2} aria-hidden="true" />
@@ -271,7 +316,7 @@ export default function SettingsModal({
               />
             </div>
 
-            <div className="settings-nav-list">
+            <div className="settings-nav-list" onKeyDown={handleNavKeyDown}>
               {visibleTabs.map((item) => {
                 const Icon = item.icon;
                 const active = item.id === tab;
@@ -320,19 +365,25 @@ export default function SettingsModal({
             </div>
           </nav>
 
-          <div className="settings-main">
-            <header className="settings-head">
-              <div className="settings-head-copy">
-                <Dialog.Title className="settings-title">{currentTab.label}</Dialog.Title>
-                {currentTab.subtitle && (
-                  <p className="settings-subtitle">{currentTab.subtitle}</p>
-                )}
-              </div>
-              <Dialog.Close className="settings-close" aria-label="关闭设置">
+          <header className="settings-head">
+            <div className="settings-head-copy">
+              <span className="settings-mob-kicker" aria-hidden="true">
+                设置
+              </span>
+              <Dialog.Title className="settings-title">{currentTab.label}</Dialog.Title>
+            </div>
+            {platform !== "macos" && (
+              <Dialog.Close
+                className="settings-close"
+                data-testid="settings-close"
+                aria-label="关闭设置"
+              >
                 <X size={16} strokeWidth={2} aria-hidden="true" />
               </Dialog.Close>
-            </header>
+            )}
+          </header>
 
+          <div className="settings-main">
             {feedback && <div className="settings-feedback">{feedback}</div>}
 
             <div className="settings-body">
@@ -351,7 +402,9 @@ export default function SettingsModal({
                   />
                 )}
 
-                {tab === "general" && <GeneralPanel />}
+                {tab === "general" && (
+                  <GeneralPanel accounts={accounts} onChanged={onChanged} />
+                )}
 
                 {tab === "contacts" && <ContactsPanel />}
 

@@ -1,5 +1,5 @@
 /* ===========================================================================
-   偏好设置模态（macOS Sequoia × Linear Inset-Grouped 风格）与添加账户弹窗
+   偏好设置模态（跨端原生风格：macOS / Windows WinUI 3 / Linux / 移动端）与添加账户弹窗
    兼容约束：Android WebView 83 安全（无 flex gap / 无 inset / 无 :has() / 无 color-mix）
    =========================================================================== */
 
@@ -32,46 +32,83 @@
   outline: none;
 }
 
+/* ---- 跨端原生设置布局（仅作用于挂载 data-platform 的 SettingsModal） ---- */
+.settings-modal[data-platform] {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.settings-modal[data-platform] > .settings-nav {
+  grid-column: 1;
+  grid-row: 1 / 3;
+}
+.settings-modal[data-platform] > .settings-head {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 16px 16px 12px 26px;
+}
+.settings-modal[data-platform] > .settings-main {
+  grid-column: 2;
+  grid-row: 2;
+}
+.settings-mob-kicker {
+  display: none;
+}
+
+/* ---- macOS 左上角原生关闭圆钮 ---- */
+.settings-mac-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 2px 4px 14px;
+}
+.settings-mac-close {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0.5px solid var(--mac-close-border);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--mac-close-bg);
+  color: var(--mac-close-ink);
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.settings-mac-close::after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  bottom: -6px;
+  left: -6px;
+}
+.settings-mac-close svg {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.settings-mac-close:hover {
+  background: var(--mac-close-bg-hover);
+}
+.settings-mac-close:hover svg,
+.settings-mac-close:focus-visible svg {
+  opacity: 1;
+}
+.settings-mac-close:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
 /* ---- 左侧导航栏 ---- */
 .settings-nav {
   display: flex;
   flex-direction: column;
-  padding: 16px 12px 14px;
+  padding: 14px 10px 12px;
   background: var(--surface-frame);
   border-right: 1px solid var(--line);
 }
-.settings-brand {
-  display: flex;
-  align-items: center;
-  padding: 2px 8px 16px;
-}
-.settings-brand-mark {
-  flex: none;
-  width: 30px;
-  height: 30px;
-  margin-right: 10px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-.settings-brand-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.settings-brand-name {
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.25;
-  color: var(--text-primary);
-  letter-spacing: -0.01em;
-}
-.settings-brand-sub {
-  margin-top: 1px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+.settings-modal[data-platform="macos"] > .settings-nav {
+  padding: 12px 10px 12px;
 }
 
 .settings-nav-list {
@@ -79,22 +116,23 @@
   flex-direction: column;
 }
 .settings-nav-list > * + * {
-  margin-top: 3px;
+  margin-top: 2px;
 }
 .settings-nav-item {
+  position: relative;
   display: flex;
   align-items: center;
-  height: 36px;
+  height: 34px;
   padding: 0 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-secondary);
   font-size: 13.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s, color 0.12s, box-shadow 0.12s;
+  transition: background-color 0.12s, color 0.12s;
 }
 .settings-nav-item svg {
   flex: none;
@@ -112,17 +150,18 @@
 .settings-nav-badge {
   flex: none;
   margin-left: 6px;
-  min-width: 20px;
+  min-width: 18px;
   height: 18px;
-  padding: 0 6px;
+  padding: 0 4px;
   border-radius: var(--radius-pill);
-  background: var(--wash-strong);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
+  background: transparent;
+  color: var(--nav-count-muted);
+  font-size: 12px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-variant-numeric: tabular-nums;
 }
 .settings-nav-dot {
   flex: none;
@@ -141,18 +180,32 @@
 }
 .settings-nav-item-active,
 .settings-nav-item-active:hover {
-  background: var(--surface-elevated);
-  color: var(--text-primary);
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
   font-weight: 600;
-  box-shadow: var(--shadow-card);
+  box-shadow: none;
 }
 .settings-nav-item-active svg,
 .settings-nav-item-active:hover svg {
-  color: var(--brand);
+  color: var(--nav-active-icon);
 }
 .settings-nav-item-active .settings-nav-badge {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: transparent;
+  color: var(--nav-active-ink);
+  font-weight: 600;
+}
+/* Windows / Linux WinUI 3 极细左侧指示竖条 */
+.settings-modal[data-platform="windows"] .settings-nav-item-active::before,
+.settings-modal[data-platform="linux"] .settings-nav-item-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: var(--radius-pill);
+  background: var(--brand);
 }
 
 .settings-nav-foot {
@@ -896,6 +949,11 @@
   outline: 0;
   border-color: var(--brand);
   box-shadow: 0 0 0 2px var(--brand-soft);
+}
+.settings-select-wide {
+  width: auto;
+  min-width: 164px;
+  max-width: 240px;
 }
 .settings-switch {
   position: relative;
@@ -1725,33 +1783,129 @@
     border: 0;
     border-radius: 0;
   }
-  .settings-brand,
+  .settings-modal[data-platform] {
+    display: flex;
+    flex-direction: column;
+  }
+  .settings-modal[data-platform] > .settings-head {
+    order: 1;
+    flex: none;
+    padding: calc(var(--statusbar-h, 28px) + 8px) 12px 10px 16px;
+    border-bottom: 0;
+    background: var(--surface-canvas);
+  }
+  .settings-modal[data-platform="macos"] > .settings-head {
+    padding-right: 60px;
+  }
+  .settings-modal[data-platform] > .settings-head .settings-head-copy {
+    display: flex;
+    align-items: baseline;
+    min-width: 0;
+  }
+  .settings-modal[data-platform] .settings-mob-kicker {
+    display: inline;
+    flex: none;
+    margin-right: 8px;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+  .settings-modal[data-platform] .settings-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .settings-modal[data-platform] > .settings-nav {
+    order: 2;
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0 16px 10px;
+    background: var(--surface-canvas);
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .settings-modal[data-platform] > .settings-main {
+    order: 3;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .settings-modal[data-platform="macos"] .settings-mac-controls {
+    position: absolute;
+    top: calc(var(--statusbar-h, 28px) + 10px);
+    right: 12px;
+    z-index: 2;
+    padding: 0;
+  }
+  .settings-modal[data-platform="macos"] .settings-mac-close {
+    width: 40px;
+    height: 40px;
+    border: 0;
+    background: var(--wash);
+    color: var(--text-secondary);
+  }
+  .settings-modal[data-platform="macos"] .settings-mac-close::after {
+    display: none;
+  }
+  .settings-modal[data-platform="macos"] .settings-mac-close svg {
+    width: 16px;
+    height: 16px;
+    opacity: 1;
+  }
+  .settings-modal[data-platform="windows"] .settings-nav-item-active::before,
+  .settings-modal[data-platform="linux"] .settings-nav-item-active::before {
+    display: none;
+  }
   .settings-nav-foot {
     display: none;
   }
   .settings-nav {
-    flex-direction: row;
-    align-items: center;
-    padding: calc(var(--statusbar-h, 28px) + 6px) 12px 8px;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0 16px 10px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+  .settings-nav-search {
+    margin: 0 0 10px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border-color: transparent;
+    background: var(--wash);
   }
   .settings-nav-list {
     flex-direction: row;
     width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .settings-nav-list::-webkit-scrollbar {
+    display: none;
   }
   .proxy-mode-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .settings-nav-list > * + * {
     margin-top: 0;
-    margin-left: 4px;
+    margin-left: 6px;
   }
   .settings-nav-item {
     flex: none;
-    height: 40px;
+    height: 36px;
     padding: 0 12px;
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+  }
+  .settings-nav-item svg {
+    margin-right: 5px;
   }
   .settings-head {
     padding: 12px 8px 12px 16px;
@@ -1763,11 +1917,14 @@
     padding: 10px 16px 0;
   }
   .settings-body {
-    padding: 16px 16px 28px;
+    padding: 16px 16px calc(28px + env(safe-area-inset-bottom, 0px));
   }
   .settings-close {
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--wash);
+    color: var(--text-secondary);
   }
   .settings-add-btn {
     min-height: 40px;
@@ -1878,11 +2035,11 @@
 .settings-nav-search {
   display: flex;
   align-items: center;
-  margin: 0 10px 8px;
-  padding: 0 8px;
+  margin: 0 2px 10px;
+  padding: 0 9px;
   height: 30px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--surface-paper);
   color: var(--text-tertiary);
   transition: border-color 0.12s, box-shadow 0.12s;
@@ -2200,6 +2357,17 @@
 }
 
 @media (forced-colors: active) {
+  .settings-nav-item-active {
+    outline: 1px solid Highlight;
+  }
+  .settings-modal[data-platform="windows"] .settings-nav-item-active::before,
+  .settings-modal[data-platform="linux"] .settings-nav-item-active::before {
+    background: Highlight;
+  }
+  .settings-mac-close,
+  .settings-close {
+    border: 1px solid ButtonText;
+  }
   .settings-nav-search:focus-within,
   .att-center-search:focus-within,
   .contacts-search-row:focus-within,
