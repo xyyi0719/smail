@@ -1323,7 +1323,12 @@ fn sanitize_font_family(raw: &str) -> Option<String> {
     Some(s.to_string())
 }
 
-/// 判断元素是否是隐藏块（`hidden`、`display: none`、`mso-hide: all` 或零高裁切预读摘要）。
+/// 判断元素是否是隐藏块（`hidden`、`display: none`、`mso-hide: all`、`visibility: hidden`
+/// 或零高裁切/全透明预读摘要）。
+///
+/// 注意：外层排版容器（如 Steam 等响应式邮件的 `<td style="font-size:0;line-height:0">`）
+/// 常把外层字号与行高归零以消除行内间隙，再在内层 `<p>` 重新设置可见字号，
+/// 因此仅 `font-size:0; line-height:0` 本身不得视为隐藏块跳过整棵子树。
 fn is_hidden_element(attrs: &[(String, String)]) -> bool {
     if attrs.iter().any(|(n, _)| n == "hidden") {
         return true;
@@ -1333,9 +1338,10 @@ fn is_hidden_element(attrs: &[(String, String)]) -> bool {
     };
     let decoded = decode_entities(raw_style);
     let mut max_height_zero = false;
+    let mut height_zero = false;
     let mut overflow_hidden = false;
     let mut font_size_zero = false;
-    let mut line_height_zero = false;
+    let mut opacity_zero = false;
 
     for decl in decoded.split(';') {
         let Some((prop, val)) = decl.split_once(':') else {
@@ -1350,15 +1356,18 @@ fn is_hidden_element(attrs: &[(String, String)]) -> bool {
         match prop.as_str() {
             "display" if val == "none" => return true,
             "mso-hide" if val == "all" => return true,
+            "visibility" if val == "hidden" => return true,
             "max-height" if is_zero_css_length(&val) => max_height_zero = true,
+            "height" if is_zero_css_length(&val) => height_zero = true,
             "overflow" if val == "hidden" => overflow_hidden = true,
             "font-size" if is_zero_css_length(&val) => font_size_zero = true,
-            "line-height" if is_zero_css_length(&val) => line_height_zero = true,
+            "opacity" if val == "0" || val == "0.0" => opacity_zero = true,
             _ => {}
         }
     }
 
-    (max_height_zero && overflow_hidden) || (font_size_zero && line_height_zero)
+    ((max_height_zero || height_zero) && overflow_hidden)
+        || (opacity_zero && (max_height_zero || height_zero || overflow_hidden || font_size_zero))
 }
 
 fn is_zero_css_length(val: &str) -> bool {
@@ -2711,6 +2720,27 @@ mod tests {
             res.html
         );
         assert!(!res.html.contains("evil.example"), "{}", res.html);
+    }
+
+    #[test]
+    fn display_mode_keeps_zero_font_size_layout_wrapper_but_hides_real_preheaders() {
+        // 复现 Issue #1：外层排版单元格使用 font-size:0;line-height:0 消除行内空隙，
+        // 内层段落重新指定可见字号与行高，必须完整保留正文；真正隐藏的预读摘要仍须过滤。
+        let input = concat!(
+            r#"<div style="display:none;max-height:0;overflow:hidden">隐藏摘要A</div>"#,
+            r#"<div style="max-height:0px;overflow:hidden;font-size:1px">隐藏摘要B</div>"#,
+            r#"<div style="font-size:0;line-height:0;opacity:0;overflow:hidden">隐藏摘要C</div>"#,
+            r#"<table><tr><td style="font-size:0;line-height:0">"#,
+            r#"<p style="font-size:16px;line-height:24px">正文内容</p>"#,
+            r#"</td></tr></table>"#,
+            r#"<p>页脚</p>"#,
+        );
+        let res = sanitize_html_for_display(input, false);
+        assert!(res.html.contains("正文内容"), "{}", res.html);
+        assert!(res.html.contains("页脚"), "{}", res.html);
+        assert!(!res.html.contains("隐藏摘要A"), "{}", res.html);
+        assert!(!res.html.contains("隐藏摘要B"), "{}", res.html);
+        assert!(!res.html.contains("隐藏摘要C"), "{}", res.html);
     }
 
     #[test]

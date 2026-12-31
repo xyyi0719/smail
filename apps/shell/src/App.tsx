@@ -102,7 +102,8 @@ function App() {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mailboxSheetOpen, setMailboxSheetOpen] = useState(false);
   const [filter, setFilter] = useState<MailFilter>("all");
-  const [selectedUids, setSelectedUids] = useState<Set<number>>(() => new Set());
+  /** 多选批量态：已勾选的唯一消息 id 集合（跨文件夹星标列表下避免同 UID 误伤）。 */
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [batchMoveOpen, setBatchMoveOpen] = useState(false);
 
   const [layout, setLayout] = useState<"3col" | "2col">(() => {
@@ -358,7 +359,7 @@ function App() {
       setFolderId(null);
       setMessages([]);
       setMessage(null);
-      setSelectedUids(new Set());
+      setSelectedIds(new Set());
       return;
     }
     void invoke<Folder[]>("list_folders", { accountId })
@@ -367,7 +368,7 @@ function App() {
   }, [accountId]);
 
   useEffect(() => {
-    setSelectedUids(new Set());
+    setSelectedIds(new Set());
     setBatchMoveOpen(false);
     if (!accountId) {
       setMessages([]);
@@ -590,93 +591,121 @@ function App() {
 
   /** 移除某批邮件后的选中态衔接：三栏模式下自动切到下一封，两栏/窄屏返回列表。 */
   const advanceAfterRemoval = useCallback(
-    (removedUids: number[], nextList: Message[]) => {
-      if (message && removedUids.includes(message.uid)) {
+    (removedIds: string[], nextList: Message[]) => {
+      if (message && removedIds.includes(message.id)) {
         if (narrow || layout === "2col") {
           setMessage(null);
         } else {
-          const prevIdx = ordered.findIndex((item) => item.uid === message.uid);
+          const prevIdx = ordered.findIndex((item) => item.id === message.id);
           const candidate =
-            ordered.slice(prevIdx + 1).find((item) => !removedUids.includes(item.uid)) ??
+            ordered.slice(prevIdx + 1).find((item) => !removedIds.includes(item.id)) ??
             ordered
               .slice(0, Math.max(0, prevIdx))
               .reverse()
-              .find((item) => !removedUids.includes(item.uid));
+              .find((item) => !removedIds.includes(item.id));
           setMessage(
-            candidate ? (nextList.find((item) => item.uid === candidate.uid) ?? null) : null,
+            candidate ? (nextList.find((item) => item.id === candidate.id) ?? null) : null,
           );
         }
       }
-      setSelectedUids((prev) => {
+      setSelectedIds((prev) => {
         if (prev.size === 0) return prev;
         const next = new Set(prev);
-        for (const uid of removedUids) next.delete(uid);
+        for (const id of removedIds) next.delete(id);
         return next;
       });
     },
     [message, narrow, layout, ordered],
   );
 
-  const handleMoveUids = useCallback(
-    async (targetAccountId: string, sourceFolderId: string, uids: number[], destination: Folder) => {
-      if (uids.length === 0) return;
+  const handleMoveMessages = useCallback(
+    async (targets: Message[], destination: Folder) => {
+      if (targets.length === 0 || !accountId || !folderId) return;
+      const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
+      for (const item of targets) {
+        const key = `${item.accountId}\0${item.folderId}`;
+        const existing = groups.get(key);
+        if (existing) existing.uids.push(item.uid);
+        else groups.set(key, { accountId: item.accountId, folderId: item.folderId, uids: [item.uid] });
+      }
       try {
-        const result = await invoke<TransferIntentResult>("move_messages", {
-          accountId: targetAccountId,
-          folderId: sourceFolderId,
-          uids,
-          destinationFolderId: destination.id,
-        });
-        showNotice(describeTransferIntent(result, `移动到「${destination.name}」`));
-        const next = await reloadMessages(targetAccountId, sourceFolderId);
-        if (next) advanceAfterRemoval(uids, next);
+        let lastResult: TransferIntentResult | null = null;
+        for (const group of groups.values()) {
+          lastResult = await invoke<TransferIntentResult>("move_messages", {
+            accountId: group.accountId,
+            folderId: group.folderId,
+            uids: group.uids,
+            destinationFolderId: destination.id,
+          });
+        }
+        if (lastResult) {
+          showNotice(describeTransferIntent(lastResult, `移动到「${destination.name}」`));
+        }
+        const next = await reloadMessages(accountId, folderId);
+        if (next) advanceAfterRemoval(targets.map((item) => item.id), next);
       } catch (e) {
         setError(String(e));
       }
     },
-    [reloadMessages, advanceAfterRemoval, showNotice],
+    [accountId, folderId, reloadMessages, advanceAfterRemoval, showNotice],
   );
 
-  const handleDeleteUids = useCallback(
-    async (targetAccountId: string, sourceFolderId: string, uids: number[]) => {
-      if (uids.length === 0) return;
+  const handleDeleteMessages = useCallback(
+    async (targets: Message[]) => {
+      if (targets.length === 0 || !accountId || !folderId) return;
+      const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
+      for (const item of targets) {
+        const key = `${item.accountId}\0${item.folderId}`;
+        const existing = groups.get(key);
+        if (existing) existing.uids.push(item.uid);
+        else groups.set(key, { accountId: item.accountId, folderId: item.folderId, uids: [item.uid] });
+      }
       try {
-        const result = await invoke<TransferIntentResult>("delete_messages", {
-          accountId: targetAccountId,
-          folderId: sourceFolderId,
-          uids,
-        });
-        showNotice(describeTransferIntent(result, "删除"));
-        const next = await reloadMessages(targetAccountId, sourceFolderId);
-        if (next) advanceAfterRemoval(uids, next);
+        let lastResult: TransferIntentResult | null = null;
+        for (const group of groups.values()) {
+          lastResult = await invoke<TransferIntentResult>("delete_messages", {
+            accountId: group.accountId,
+            folderId: group.folderId,
+            uids: group.uids,
+          });
+        }
+        if (lastResult) {
+          showNotice(describeTransferIntent(lastResult, "删除"));
+        }
+        const next = await reloadMessages(accountId, folderId);
+        if (next) advanceAfterRemoval(targets.map((item) => item.id), next);
       } catch (e) {
         setError(String(e));
       }
     },
-    [reloadMessages, advanceAfterRemoval, showNotice],
+    [accountId, folderId, reloadMessages, advanceAfterRemoval, showNotice],
   );
 
-  const handleArchiveUids = useCallback(
-    async (targetAccountId: string, sourceFolderId: string, uids: number[]) => {
+  const handleArchiveMessages = useCallback(
+    async (targets: Message[]) => {
       const archiveFolder = findArchiveFolder(folders);
-      if (archiveFolder && archiveFolder.id !== sourceFolderId) {
-        await handleMoveUids(targetAccountId, sourceFolderId, uids, archiveFolder);
+      const movable = archiveFolder
+        ? targets.filter((item) => item.folderId !== archiveFolder.id)
+        : [];
+      if (archiveFolder && movable.length > 0) {
+        await handleMoveMessages(movable, archiveFolder);
       } else {
         showNotice({
           kind: "info",
           text: "当前账户未识别到「归档」文件夹，请使用「移动到」选择目标文件夹",
         });
-        if (selectedUids.size > 0) setBatchMoveOpen(true);
+        if (selectedIds.size > 0) setBatchMoveOpen(true);
       }
     },
-    [folders, handleMoveUids, showNotice, selectedUids.size],
+    [folders, handleMoveMessages, showNotice, selectedIds.size],
   );
 
   const handleBatchFlag = useCallback(
     async (flag: FlagTarget, value: boolean) => {
-      if (!accountId || !folderId || selectedUids.size === 0) return;
-      const targets = messages.filter((m) => selectedUids.has(m.uid));
-      if (flag === "seen" && !value && message && selectedUids.has(message.uid)) {
+      if (!accountId || !folderId || selectedIds.size === 0) return;
+      const targets = messages.filter((m) => selectedIds.has(m.id));
+      if (targets.length === 0) return;
+      if (flag === "seen" && !value && message && selectedIds.has(message.id)) {
         manualUnreadKeyRef.current = `${message.accountId}:${message.folderId}:${message.uid}`;
       }
       let failed = 0;
@@ -695,7 +724,7 @@ function App() {
       }
       const next = await reloadMessages(accountId, folderId).catch(() => null);
       if (next && message) {
-        setMessage(next.find((m) => m.uid === message.uid) ?? message);
+        setMessage(next.find((m) => m.id === message.id) ?? message);
       }
       const label =
         flag === "seen" ? (value ? "标为已读" : "标为未读") : value ? "加星标" : "取消星标";
@@ -704,26 +733,26 @@ function App() {
           ? { kind: "warn", text: `${label}：${targets.length - failed} 封成功，${failed} 封失败` }
           : { kind: "ok", text: `已将 ${targets.length} 封邮件${label}` },
       );
-      setSelectedUids(new Set());
+      setSelectedIds(new Set());
     },
-    [accountId, folderId, selectedUids, messages, message, reloadMessages, showNotice],
+    [accountId, folderId, selectedIds, messages, message, reloadMessages, showNotice],
   );
 
-  const handleToggleCheck = useCallback((uid: number) => {
-    setSelectedUids((prev) => {
+  const handleToggleCheck = useCallback((id: string) => {
+    setSelectedIds((prev) => {
       const next = new Set(prev);
-      if (next.has(uid)) next.delete(uid);
-      else next.add(uid);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   }, []);
 
   const handleToggleAllChecks = useCallback(() => {
-    setSelectedUids((prev) => {
+    setSelectedIds((prev) => {
       if (prev.size > 0 && prev.size === ordered.length) {
         return new Set();
       }
-      return new Set(ordered.map((item) => item.uid));
+      return new Set(ordered.map((item) => item.id));
     });
   }, [ordered]);
 
@@ -860,7 +889,7 @@ function App() {
         case "x": {
           if (message !== null) {
             event.preventDefault();
-            handleToggleCheck(message.uid);
+            handleToggleCheck(message.id);
           }
           return;
         }
@@ -901,15 +930,15 @@ function App() {
         }
         case "e": {
           if (accountId && folderId) {
-            const uids =
-              selectedUids.size > 0
-                ? [...selectedUids]
+            const targets =
+              selectedIds.size > 0
+                ? messages.filter((item) => selectedIds.has(item.id))
                 : message
-                  ? [message.uid]
+                  ? [message]
                   : [];
-            if (uids.length > 0) {
+            if (targets.length > 0) {
               event.preventDefault();
-              void handleArchiveUids(accountId, folderId, uids);
+              void handleArchiveMessages(targets);
             }
           }
           return;
@@ -917,15 +946,15 @@ function App() {
         case "#":
         case "Delete": {
           if (accountId && folderId) {
-            const uids =
-              selectedUids.size > 0
-                ? [...selectedUids]
+            const targets =
+              selectedIds.size > 0
+                ? messages.filter((item) => selectedIds.has(item.id))
                 : message
-                  ? [message.uid]
+                  ? [message]
                   : [];
-            if (uids.length > 0) {
+            if (targets.length > 0) {
               event.preventDefault();
-              void handleDeleteUids(accountId, folderId, uids);
+              void handleDeleteMessages(targets);
             }
           }
           return;
@@ -950,9 +979,9 @@ function App() {
           } else if (composeAccountId !== null) {
             event.preventDefault();
             setComposeAccountId(null);
-          } else if (selectedUids.size > 0) {
+          } else if (selectedIds.size > 0) {
             event.preventDefault();
-            setSelectedUids(new Set());
+            setSelectedIds(new Set());
           } else if (message !== null) {
             event.preventDefault();
             setMessage(null);
@@ -967,10 +996,11 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     ordered,
+    messages,
     message,
     accountId,
     folderId,
-    selectedUids,
+    selectedIds,
     batchMoveOpen,
     composeAccountId,
     settingsOpen,
@@ -980,8 +1010,8 @@ function App() {
     handleToggleStar,
     handleToggleSeen,
     handleReply,
-    handleArchiveUids,
-    handleDeleteUids,
+    handleArchiveMessages,
+    handleDeleteMessages,
   ]);
 
   const composeAccount = useMemo(
@@ -989,9 +1019,12 @@ function App() {
     [accounts, composeAccountId],
   );
 
-  const selectedCount = selectedUids.size;
+  const batchTargetMessages = useMemo(
+    () => messages.filter((item) => selectedIds.has(item.id)),
+    [messages, selectedIds],
+  );
+  const selectedCount = batchTargetMessages.length;
   const allChecked = ordered.length > 0 && selectedCount === ordered.length;
-  const batchTargetUids = useMemo(() => [...selectedUids], [selectedUids]);
 
   const noticeIcon =
     notice?.kind === "ok"
@@ -1350,7 +1383,7 @@ function App() {
                       className="tool-btn tool-btn-sm"
                       title="批量归档"
                       aria-label="批量归档"
-                      onClick={() => void handleArchiveUids(accountId, folderId, batchTargetUids)}
+                      onClick={() => void handleArchiveMessages(batchTargetMessages)}
                     >
                       <Archive size={14} strokeWidth={1.9} />
                     </button>
@@ -1371,7 +1404,7 @@ function App() {
                           currentFolderId={folderId}
                           align="right"
                           onSelect={(dest) =>
-                            void handleMoveUids(accountId, folderId, batchTargetUids, dest)
+                            void handleMoveMessages(batchTargetMessages, dest)
                           }
                           onClose={() => setBatchMoveOpen(false)}
                         />
@@ -1409,14 +1442,14 @@ function App() {
                       className="tool-btn tool-btn-sm tool-btn-danger"
                       title="批量删除"
                       aria-label="批量删除"
-                      onClick={() => void handleDeleteUids(accountId, folderId, batchTargetUids)}
+                      onClick={() => void handleDeleteMessages(batchTargetMessages)}
                     >
                       <Trash2 size={14} strokeWidth={1.9} />
                     </button>
                     <button
                       type="button"
                       className="batch-cancel"
-                      onClick={() => setSelectedUids(new Set())}
+                      onClick={() => setSelectedIds(new Set())}
                     >
                       取消
                     </button>
@@ -1464,28 +1497,21 @@ function App() {
                 <MessageList
                   ordered={ordered}
                   selectedUid={message?.uid ?? null}
+                  selectedId={message?.id ?? null}
                   onSelect={setMessage}
                   onToggleStar={handleToggleStar}
                   onQuickToggleSeen={handleToggleSeen}
-                  onQuickArchive={(item) =>
-                    handleArchiveUids(item.accountId, item.folderId, [item.uid])
-                  }
-                  onQuickDelete={(item) =>
-                    handleDeleteUids(item.accountId, item.folderId, [item.uid])
-                  }
+                  onQuickArchive={(item) => handleArchiveMessages([item])}
+                  onQuickDelete={(item) => handleDeleteMessages([item])}
                   folders={folders}
                   currentFolderId={folderId}
-                  onMove={(item, dest) =>
-                    handleMoveUids(item.accountId, item.folderId, [item.uid], dest)
-                  }
+                  onMove={(item, dest) => handleMoveMessages([item], dest)}
                   onReply={handleQuickReply}
                   onBatchFlag={handleBatchFlag}
-                  onBatchArchive={() => handleArchiveUids(accountId, folderId, batchTargetUids)}
-                  onBatchMove={(dest) =>
-                    handleMoveUids(accountId, folderId, batchTargetUids, dest)
-                  }
-                  onBatchDelete={() => handleDeleteUids(accountId, folderId, batchTargetUids)}
-                  selectedUids={selectedUids}
+                  onBatchArchive={() => handleArchiveMessages(batchTargetMessages)}
+                  onBatchMove={(dest) => handleMoveMessages(batchTargetMessages, dest)}
+                  onBatchDelete={() => handleDeleteMessages(batchTargetMessages)}
+                  selectedIds={selectedIds}
                   onToggleCheck={handleToggleCheck}
                   filter={filter}
                   onClearFilter={() => setFilter("all")}
@@ -1534,15 +1560,9 @@ function App() {
                   onBack={() => setMessage(null)}
                   accountEmail={accountEmail}
                   onToggleStar={() => void handleToggleStar(message)}
-                  onArchive={(item) =>
-                    handleArchiveUids(item.accountId, item.folderId, [item.uid])
-                  }
-                  onMove={(item, dest) =>
-                    handleMoveUids(item.accountId, item.folderId, [item.uid], dest)
-                  }
-                  onDelete={(item) =>
-                    handleDeleteUids(item.accountId, item.folderId, [item.uid])
-                  }
+                  onArchive={(item) => handleArchiveMessages([item])}
+                  onMove={(item, dest) => handleMoveMessages([item], dest)}
+                  onDelete={(item) => handleDeleteMessages([item])}
                   onReply={handleReply}
                   onBodyChange={handleBodyChange}
                 />
@@ -1573,6 +1593,12 @@ function App() {
               accountEmail={composeAccount.email}
               seed={composeSeed}
               onClose={() => setComposeAccountId(null)}
+              onSent={(text, options) => {
+                showNotice({ kind: "ok", text });
+                if (!options?.keepOpen) {
+                  setComposeAccountId(null);
+                }
+              }}
             />
           )}
         </>

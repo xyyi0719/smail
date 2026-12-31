@@ -80,7 +80,7 @@ describe("写信界面", () => {
     expect(draft.attachments).toEqual([]);
   });
 
-  it("发送成功时显示「已发送」", async () => {
+  it("发送成功后自动收起写信浮窗并提示「已发送」", async () => {
     const backend = backendWithAccount();
     const { user } = await renderApp(backend);
     await openCompose(user);
@@ -89,7 +89,65 @@ describe("写信界面", () => {
     await user.click(screen.getByRole("button", { name: "发送" }));
     await settle();
 
-    expect(screen.getByTestId("compose-send-result")).toHaveTextContent("已发送");
+    // 发送成功后自动收起浮窗，并通过全局气泡提示「已发送」。
+    expect(screen.queryByRole("region", { name: "写信面板" })).toBeNull();
+    expect(screen.getByTestId("app-notice")).toHaveTextContent("已发送");
+  });
+
+  it("慢网发送等待期间补写新内容：不关浮窗且保留为新草稿并受关闭确认保护", async () => {
+    const backend = backendWithAccount();
+    const { setInvokeImpl } = await import("../test/tauriState");
+    const { user } = await renderApp(backend);
+    await openCompose(user);
+
+    let resolveSend!: (val: unknown) => void;
+    const baseHandler = backend.impl;
+    setInvokeImpl((cmd, args) => {
+      if (cmd === "send_message") {
+        backend.calls.push({ cmd, args: args ?? {} });
+        return new Promise((resolve) => {
+          resolveSend = resolve;
+        });
+      }
+      return baseHandler(cmd, args);
+    });
+
+    try {
+      await user.type(screen.getByLabelText("收件人"), "to@example.com");
+      await user.type(screen.getByLabelText("正文"), "第一句");
+      await user.click(screen.getByRole("button", { name: "发送" }));
+
+      // 模拟慢网等待回执期间用户又补写了一句话。
+      await user.type(screen.getByLabelText("正文"), "，补充内容");
+
+      await act(async () => {
+        resolveSend({
+          entryId: "entry-slow",
+          state: "sent",
+          detail: "OK",
+          messageId: "<slow-1@example.com>",
+        });
+      });
+      await settle();
+
+      // 浮窗不能被直接关掉，且补充内容仍保留在编辑框中。
+      expect(screen.getByRole("region", { name: "写信面板" })).toBeInTheDocument();
+      expect(screen.getByLabelText("正文")).toHaveValue("第一句，补充内容");
+      expect(screen.getByTestId("app-notice")).toHaveTextContent("保留为新草稿");
+
+      // 等待自动保存：补充内容会作为新草稿落盘。
+      await waitForAutosave();
+      const savedDrafts = backend.callsTo("save_draft");
+      expect(savedDrafts.length).toBeGreaterThanOrEqual(1);
+      expect(draftOf(savedDrafts[savedDrafts.length - 1]).bodyText).toBe("第一句，补充内容");
+
+      // 关闭时仍会弹出未发送改动确认框，不会静默丢弃。
+      await user.click(screen.getByRole("button", { name: "关闭" }));
+      await settle();
+      expect(screen.getByTestId("compose-close-confirm")).toBeInTheDocument();
+    } finally {
+      setInvokeImpl(baseHandler);
+    }
   });
 
   it("改动之后会自动存草稿，并显示保存时间", async () => {

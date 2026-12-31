@@ -288,7 +288,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
       backend.messages
         .filter((message) => {
           if (args.accountId && message.accountId !== args.accountId) return false;
-          return (message.flags & 2) !== 0;
+          return (message.flags & FLAG_FLAGGED) !== 0;
         })
         .map((message) => ({ ...message })),
     // 每次都返回**新的对象**：按账户与文件夹过滤，与真后端一致。

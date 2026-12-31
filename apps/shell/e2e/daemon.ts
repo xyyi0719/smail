@@ -94,7 +94,7 @@ export function installDaemon(config: TauriDaemonConfig): void {
       config.messages
         .filter((one) => {
           const flags = "flags" in one && typeof one.flags === "number" ? one.flags : 0;
-          return (flags & 2) !== 0;
+          return (flags & 4) !== 0;
         })
         .map((one) => ({ ...one })),
     // 每次都返回新的对象：按文件夹过滤（与真后端一致）。

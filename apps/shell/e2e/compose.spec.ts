@@ -75,9 +75,8 @@ test("写信面板：收件人和主题填好后点发送，显示已发送", as
 
   await page.getByRole("button", { name: "发送", exact: true }).click();
 
-  const result = page.getByTestId("compose-send-result");
-  await expect(result).toContainText("已发送");
-  await expect(result).toContainText("Message-ID：<sent-1@example.com>");
+  await expect(page.getByRole("region", { name: "写信面板" })).toBeHidden();
+  await expect(page.getByTestId("app-notice")).toContainText("已发送");
 
   const daemon = await app.daemon();
   expect(daemon.sent).toHaveLength(1);
@@ -87,6 +86,4 @@ test("写信面板：收件人和主题填好后点发送，显示已发送", as
     bodyText: "没问题的话我按时到。",
     bodyHtml: null,
   });
-  // 发出去之后发送按钮停用，防止连点发出两封。
-  await expect(page.getByRole("button", { name: "发送", exact: true })).toBeDisabled();
 });

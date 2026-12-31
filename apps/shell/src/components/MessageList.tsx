@@ -11,6 +11,8 @@ import MessageContextMenu, { type ContextMenuState } from "./MessageContextMenu"
 interface Props {
   ordered: Message[];
   selectedUid: number | null;
+  /** 唯一消息 ID 选中态（跨文件夹星标视图下避免同 UID 多行高亮）。 */
+  selectedId?: string | null;
   onSelect: (message: Message) => void;
   onToggleStar: (message: Message) => void | Promise<void>;
   onQuickToggleSeen?: (message: Message) => void | Promise<void>;
@@ -25,9 +27,9 @@ interface Props {
   onBatchArchive?: () => void | Promise<void>;
   onBatchMove?: (destination: Folder) => void | Promise<void>;
   onBatchDelete?: () => void | Promise<void>;
-  /** 多选批量态：已勾选的 uid 集合。 */
-  selectedUids?: Set<number>;
-  onToggleCheck?: (uid: number) => void;
+  /** 多选批量态：已勾选的唯一消息 ID 集合。 */
+  selectedIds?: Set<string>;
+  onToggleCheck?: (id: string) => void;
   /** 当前筛选（用于空态文案与「清除筛选」快捷按钮）。 */
   filter?: MailFilter;
   onClearFilter?: () => void;
@@ -50,6 +52,7 @@ const MOBILE_ROW_HEIGHT = 86;
 function MessageList({
   ordered,
   selectedUid,
+  selectedId = null,
   onSelect,
   onToggleStar,
   onQuickToggleSeen,
@@ -63,16 +66,16 @@ function MessageList({
   onBatchArchive,
   onBatchMove,
   onBatchDelete,
-  selectedUids,
+  selectedIds,
   onToggleCheck,
   filter = "all",
   onClearFilter,
   accountEmail = null,
 }: Props) {
-  const [pendingUid, setPendingUid] = useState<number | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const narrow = useNarrow();
-  const selecting = (selectedUids?.size ?? 0) > 0;
+  const selecting = (selectedIds?.size ?? 0) > 0;
 
   if (ordered.length === 0) {
     if (filter !== "all") {
@@ -98,24 +101,24 @@ function MessageList({
   }
 
   const toggleStar = async (message: Message) => {
-    setPendingUid(message.uid);
+    setPendingId(message.id);
     try {
       await onToggleStar(message);
     } finally {
-      setPendingUid(null);
+      setPendingId(null);
     }
   };
 
   const renderRow = (message: Message) => {
     const starred = isStarred(message);
     const unread = isUnread(message);
-    const active = message.uid === selectedUid;
-    const checked = selectedUids?.has(message.uid) ?? false;
+    const active = selectedId !== null ? message.id === selectedId : message.uid === selectedUid;
+    const checked = selectedIds?.has(message.id) ?? false;
     const sender = message.from[0] ?? null;
     const senderName = sender ? shortName(sender) : "（未知发件人）";
     const rowTime = formatRowTime(pickTime(message.dateSent, message.internalDate));
 
-    const contextActive = contextMenu?.message.uid === message.uid;
+    const contextActive = contextMenu?.message.id === message.id;
 
     const rowClass = [
       "message-row",
@@ -168,7 +171,7 @@ function MessageList({
             aria-pressed={checked}
             onClick={(event) => {
               event.stopPropagation();
-              onToggleCheck(message.uid);
+              onToggleCheck(message.id);
             }}
           >
             <span className={checked ? "row-checkbox-box row-checkbox-box-on" : "row-checkbox-box"} aria-hidden="true">
@@ -186,7 +189,7 @@ function MessageList({
                 event.stopPropagation();
                 void toggleStar(message);
               }}
-              disabled={pendingUid === message.uid}
+              disabled={pendingId === message.id}
               aria-pressed={starred}
               aria-label={starred ? "取消星标" : "加星标"}
               title={starred ? "取消星标" : "加星标"}
@@ -258,7 +261,7 @@ function MessageList({
                 title={starred ? "取消星标（s）" : "加星标（s）"}
                 aria-label={starred ? "取消星标（快捷）" : "加星标（快捷）"}
                 aria-pressed={starred}
-                disabled={pendingUid === message.uid}
+                disabled={pendingId === message.id}
                 onClick={(event) => {
                   event.stopPropagation();
                   void toggleStar(message);
@@ -298,8 +301,8 @@ function MessageList({
       {!narrow && liveContextMenu && (
         <MessageContextMenu
           state={liveContextMenu}
-          batchCount={selectedUids?.size ?? 0}
-          checked={selectedUids?.has(liveContextMenu.message.uid) ?? false}
+          batchCount={selectedIds?.size ?? 0}
+          checked={selectedIds?.has(liveContextMenu.message.id) ?? false}
           folders={folders}
           currentFolderId={currentFolderId}
           onClose={() => setContextMenu(null)}

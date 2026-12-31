@@ -35,7 +35,7 @@ interface Props {
   onClose: () => void;
   onToggleSeen?: (message: Message) => void | Promise<void>;
   onToggleStar: (message: Message) => void | Promise<void>;
-  onToggleCheck?: (uid: number) => void;
+  onToggleCheck?: (id: string) => void;
   onReply?: (message: Message, kind: "reply" | "reply_all" | "forward") => void | Promise<void>;
   onArchive?: (message: Message) => void | Promise<void>;
   onMove?: (message: Message, destination: Folder) => void | Promise<void>;
@@ -241,7 +241,7 @@ export default function MessageContextMenu({
               type="button"
               className="ctx-menu-item"
               role="menuitem"
-              onClick={() => runAndClose(() => onToggleCheck(state.message.uid))}
+              onClick={() => runAndClose(() => onToggleCheck(state.message.id))}
             >
               {checked ? (
                 <CheckSquare size={14} strokeWidth={1.9} aria-hidden="true" />

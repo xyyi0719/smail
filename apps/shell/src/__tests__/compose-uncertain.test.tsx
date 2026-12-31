@@ -82,11 +82,9 @@ describe("发送结果不确定时的二次确认", () => {
     expect(backend.callsTo("send_message")).toHaveLength(1);
     expect(backend.sentDrafts).toHaveLength(1);
 
-    // 结果改成「已发送」，且 Message-ID 就是原来那封的。
-    const result = screen.getByTestId("compose-send-result");
-    expect(result).toHaveTextContent("已发送");
-    expect(result).toHaveTextContent("<sent-1@example.com>");
-    // 名单里没有了，也没有「另外还有 N 封」的提示。
+    // 发送成功后自动收起浮窗并提示「已发送」，不再残留未确认提示。
+    expect(screen.queryByRole("region", { name: "写信面板" })).toBeNull();
+    expect(screen.getByTestId("app-notice")).toHaveTextContent("已发送");
     expect(
       screen.queryByTestId("compose-uncertain-pending"),
     ).not.toBeInTheDocument();
