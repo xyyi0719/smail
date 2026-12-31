@@ -1,3 +1,5 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { makeAccount, makeFolder } from "../test/fixtures";
@@ -213,5 +215,112 @@ describe("侧栏语义气泡与移动端文件夹本地化（#45）", () => {
     expect(screen.getByRole("button", { name: "工作" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "INBOX" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Drafts" })).toBeNull();
+  });
+
+  it("Gmail 极简侧栏样式契约：无彩色胶囊、浅深色 Token 齐全且兼容 WebView 83", () => {
+    const tokensCss: string = readFileSync("src/styles/tokens.css", "utf8");
+    const shellCss: string = readFileSync("src/styles/shell.css", "utf8");
+    const tokensClean = tokensCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    const shellClean = shellCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    const navTokens = [
+      "--nav-active-bg",
+      "--nav-active-ink",
+      "--nav-count-emphasis",
+      "--nav-count-muted",
+      "--nav-count-alert",
+    ];
+    const lightRootMatch = tokensClean.match(/:root\s*\{([\s\S]*?)\}/);
+    const darkAttrMatch = tokensClean.match(/:root\[data-theme="dark"\]\s*\{([\s\S]*?)\}/);
+    const darkMediaMatch = tokensClean.match(
+      /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root:not\(\[data-theme="light"\]\)\s*\{([\s\S]*?)\}\s*\}/,
+    );
+
+    expect(lightRootMatch).not.toBeNull();
+    expect(darkAttrMatch).not.toBeNull();
+    expect(darkMediaMatch).not.toBeNull();
+    for (const token of navTokens) {
+      expect(lightRootMatch?.[1]).toContain(`${token}:`);
+      expect(darkAttrMatch?.[1]).toContain(`${token}:`);
+      expect(darkMediaMatch?.[1]).toContain(`${token}:`);
+    }
+
+    const extractBlock = (selector: RegExp): string => {
+      const m = shellClean.match(selector);
+      expect(m, `未找到样式规则 ${selector}`).not.toBeNull();
+      return m?.[1] ?? "";
+    };
+
+    const folderLinkBlock = extractBlock(/(?:^|\n)\.folder-link\s*\{([^}]*)\}/);
+    expect(folderLinkBlock).toContain("border-radius: var(--radius-pill)");
+    expect(folderLinkBlock).toContain("padding: 0 12px");
+
+    const collapsedLinkBlock = extractBlock(/\.sidebar-collapsed\s+\.folder-link\s*\{([^}]*)\}/);
+    expect(collapsedLinkBlock).toContain("border-radius: 10px");
+
+    const folderActiveBlock = extractBlock(
+      /\.folder-link-active,\s*\.folder-link-active:hover\s*\{([^}]*)\}/,
+    );
+    expect(folderActiveBlock).toContain("background: var(--nav-active-bg)");
+    expect(folderActiveBlock).toContain("color: var(--nav-active-ink)");
+    expect(folderActiveBlock).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
+
+    const folderCountBlock = extractBlock(/(?:^|\n)\.folder-link-count\s*\{([^}]*)\}/);
+    expect(folderCountBlock).toContain("background: transparent");
+    expect(folderCountBlock).toContain("border: 0");
+    expect(folderCountBlock).toContain("padding: 0");
+    expect(folderCountBlock).toContain("min-width: 0");
+    expect(folderCountBlock).toContain("height: auto");
+    expect(folderCountBlock).toContain("font-variant-numeric: tabular-nums");
+    expect(folderCountBlock).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
+
+    const folderActiveCountBlock = extractBlock(
+      /\.folder-link-active\s+\.folder-link-count\s*\{([^}]*)\}/,
+    );
+    expect(folderActiveCountBlock).toContain("color: var(--nav-active-ink)");
+    expect(folderActiveCountBlock).toContain("background: transparent");
+
+    for (const tone of ["inbox", "starred", "alert", "neutral"]) {
+      const toneBlock = extractBlock(
+        new RegExp(`\\.folder-link-count-${tone}\\s*\\{([^}]*)\\}`),
+      );
+      expect(toneBlock).not.toContain("background:");
+      expect(toneBlock).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
+    }
+
+    const mobActiveBlock = extractBlock(/\.mob-sheet-item-active\s*\{([^}]*)\}/);
+    expect(mobActiveBlock).toContain("background: var(--nav-active-bg)");
+    expect(mobActiveBlock).toContain("color: var(--nav-active-ink)");
+    expect(mobActiveBlock).not.toMatch(/#[0-9a-fA-F]{3,8}|rgb\(/);
+
+    const mobCountBlock = extractBlock(/\.mob-sheet-item-count\s*\{([^}]*)\}/);
+    expect(mobCountBlock).toContain("background: transparent");
+    expect(mobCountBlock).toContain("border: 0");
+    expect(mobCountBlock).toContain("font-variant-numeric: tabular-nums");
+
+    const mobActiveCountBlock = extractBlock(
+      /\.mob-sheet-item-active\s+\.mob-sheet-item-count,\s*\.mob-sheet-item-active\s+\.folder-link-count\s*\{([^}]*)\}/,
+    );
+    expect(mobActiveCountBlock).toContain("color: var(--nav-active-ink)");
+    expect(mobActiveCountBlock).toContain("background: transparent");
+
+    const mobUnreadBadgeBlock = extractBlock(/\.mob-unread-badge\s*\{([^}]*)\}/);
+    expect(mobUnreadBadgeBlock).toContain("background: var(--nav-active-bg)");
+    expect(mobUnreadBadgeBlock).toContain("color: var(--nav-active-ink)");
+
+    const forcedColorsBlock = extractBlock(
+      /@media\s*\(forced-colors:\s*active\)\s*\{([\s\S]*?\n)\}/,
+    );
+    expect(forcedColorsBlock).toContain(".folder-link-active");
+    expect(forcedColorsBlock).toContain(".mob-sheet-item-active");
+    expect(forcedColorsBlock).toContain("outline: 1px solid Highlight");
+    expect(forcedColorsBlock).toContain(".folder-link-dot");
+    expect(forcedColorsBlock).toContain("border: 1px solid CanvasText");
+
+    for (const css of [tokensClean, shellClean]) {
+      expect(css).not.toContain("color-mix(");
+      expect(css).not.toContain(":has(");
+      expect(css).not.toMatch(/\binset\s*:/);
+    }
   });
 });
