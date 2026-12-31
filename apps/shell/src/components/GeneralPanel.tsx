@@ -80,6 +80,9 @@ export default function GeneralPanel({
     isAutoCloseOnAccountSwitchEnabled(),
   );
   const [clearing, setClearing] = useState(false);
+  const isMobileOs =
+    typeof navigator !== "undefined" &&
+    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
 
   useEffect(() => {
     if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
@@ -562,46 +565,50 @@ export default function GeneralPanel({
             </div>
           )}
 
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">关闭主窗口后行为</div>
-              <div className="settings-row-desc">
-                可选择隐藏到系统托盘继续后台收信，或直接完全退出应用。
+          {!isMobileOs && (
+            <>
+              <div className="settings-action-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">关闭主窗口后行为</div>
+                  <div className="settings-row-desc">
+                    可选择隐藏到系统托盘继续后台收信，或直接完全退出应用。
+                  </div>
+                </div>
+                <select
+                  className="settings-select"
+                  aria-label="关闭主窗口后行为"
+                  data-testid="close-behavior-select"
+                  value={desktopPrefs.closeBehavior}
+                  onChange={(e) =>
+                    updateDesktopPref("closeBehavior", e.target.value as CloseBehavior)
+                  }
+                >
+                  <option value="tray">最小化到托盘（保持收信）</option>
+                  <option value="quit">直接退出应用</option>
+                </select>
               </div>
-            </div>
-            <select
-              className="settings-select"
-              aria-label="关闭主窗口后行为"
-              data-testid="close-behavior-select"
-              value={desktopPrefs.closeBehavior}
-              onChange={(e) =>
-                updateDesktopPref("closeBehavior", e.target.value as CloseBehavior)
-              }
-            >
-              <option value="tray">最小化到托盘（保持收信）</option>
-              <option value="quit">直接退出应用</option>
-            </select>
-          </div>
 
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">开机自动启动</div>
-              <div className="settings-row-desc">
-                登录桌面系统后自动启动 Smail 并恢复后台同步。
+              <div className="settings-switch-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">开机自动启动</div>
+                  <div className="settings-row-desc">
+                    登录桌面系统后自动启动 Smail 并恢复后台同步。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autostart}
+                  aria-label="开机自动启动"
+                  data-testid="autostart-switch"
+                  className={autostart ? "settings-switch settings-switch-on" : "settings-switch"}
+                  onClick={() => void handleToggleAutostart()}
+                >
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
               </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autostart}
-              aria-label="开机自动启动"
-              data-testid="autostart-switch"
-              className={autostart ? "settings-switch settings-switch-on" : "settings-switch"}
-              onClick={() => void handleToggleAutostart()}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
-          </div>
+            </>
+          )}
 
           <div className="settings-action-row">
             <div className="settings-row-copy">

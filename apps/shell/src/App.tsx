@@ -195,6 +195,7 @@ function App() {
   const [appLocked, setAppLocked] = useState(false);
   const [desktopPrefs, setDesktopPrefs] = useState(() => loadDesktopPrefs());
   const startupAppliedRef = useRef(false);
+  const settingsBackRef = useRef<(() => boolean) | null>(null);
 
   useEffect(() => {
     const syncClose = (b: string) => {
@@ -2428,6 +2429,96 @@ function App() {
     [message, accountEmail, accountEmailsById],
   );
 
+  // Android 系统返回键 / 侧滑返回手势统一拦截（由 MainActivity.kt 调用 window.__smailHandleBack）：
+  // 严格按最顶层浮层 → 抽屉/搜索/多选 → 邮件详情逐级返回，仅在根收件箱列表时返回 false 交由系统退至后台。
+  useEffect(() => {
+    const win = window as Window & { __smailHandleBack?: () => boolean };
+    win.__smailHandleBack = () => {
+      if (appLocked) return true;
+      if (onboardingOpen) {
+        setOnboardingOpen(false);
+        return true;
+      }
+      if (addAccountOpen) {
+        setAddAccountOpen(false);
+        return true;
+      }
+      if (settingsOpen) {
+        if (settingsBackRef.current?.()) return true;
+        setSettingsOpen(false);
+        setSettingsDetailAccountId(null);
+        return true;
+      }
+      if (attachmentsOpen) {
+        setAttachmentsOpen(false);
+        return true;
+      }
+      if (todosOpen) {
+        setTodosOpen(false);
+        return true;
+      }
+      if (briefingOpen) {
+        setBriefingOpen(false);
+        return true;
+      }
+      if (subscriptionsOpen) {
+        setSubscriptionsOpen(false);
+        return true;
+      }
+      if (shortcutsOpen) {
+        setShortcutsOpen(false);
+        return true;
+      }
+      if (composeAccountId) {
+        setComposeAccountId(null);
+        setComposeInitialDraftId(null);
+        return true;
+      }
+      if (aiSidebarOpen) {
+        setAiSidebarOpen(false);
+        return true;
+      }
+      if (mobileSearchOpen) {
+        setMobileSearchOpen(false);
+        return true;
+      }
+      if (mailboxSheetOpen) {
+        setMailboxSheetOpen(false);
+        return true;
+      }
+      if (selectionMode || selectedIds.size > 0) {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+        return true;
+      }
+      if (message !== null) {
+        setMessage(null);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete win.__smailHandleBack;
+    };
+  }, [
+    appLocked,
+    onboardingOpen,
+    addAccountOpen,
+    settingsOpen,
+    attachmentsOpen,
+    todosOpen,
+    briefingOpen,
+    subscriptionsOpen,
+    shortcutsOpen,
+    composeAccountId,
+    aiSidebarOpen,
+    mobileSearchOpen,
+    mailboxSheetOpen,
+    selectionMode,
+    selectedIds.size,
+    message,
+  ]);
+
   // #20 首次加载账号后按用户自定义启动页定位（目标账号被删或 AI 停用时自动回退）
   useEffect(() => {
     if (startupAppliedRef.current || !accounts || accounts.length === 0) return;
@@ -2884,6 +2975,9 @@ function App() {
         onOpenOnboarding={() => setOnboardingOpen(true)}
         onOpenAttachments={() => setAttachmentsOpen(true)}
         onLockNow={() => triggerAppLock(true)}
+        onRegisterBackHandler={(handler) => {
+          settingsBackRef.current = handler;
+        }}
         initialTab={settingsTab}
         initialDetailAccountId={settingsDetailAccountId}
         accounts={accounts ?? []}

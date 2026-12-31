@@ -2309,18 +2309,26 @@
     text-align: left;
   }
   .settings-action-row {
-    flex-wrap: wrap;
+    flex-direction: column;
+    align-items: stretch;
   }
   .settings-action-row .settings-row-copy {
-    flex: 1 1 140px;
+    flex: 0 0 auto;
+    width: 100%;
     min-width: 0;
-    margin-right: 12px;
+    margin-right: 0;
+    margin-bottom: 10px;
   }
   .settings-action-row select,
+  .settings-action-row .settings-select,
   .settings-select {
-    min-height: 36px;
-    height: 36px;
+    width: 100%;
+    min-height: 38px;
+    height: 38px;
     max-width: 100%;
+  }
+  .settings-action-row > button {
+    align-self: flex-start;
   }
   .settings-body .btn-primary,
   .settings-body .btn-ghost,
@@ -2717,6 +2725,10 @@
     grid-template-rows: minmax(0, 1fr);
     border: 0;
     border-radius: 0;
+  }
+  .att-center-modal .settings-head,
+  .todo-modal .settings-head {
+    padding-top: calc(var(--statusbar-h, 28px) + 12px);
   }
   .att-center-toolbar {
     padding: 10px 14px;

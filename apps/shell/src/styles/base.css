@@ -38,6 +38,28 @@ body[data-scroll-locked] {
   overflow: hidden !important;
 }
 
+/* 桌面端统一轻量自定义滚动条：接管 Linux WebKitGTK 原生 GTK Overlay 滚动条，
+   彻底消除打开设置/全部附件/待办/写信等二级弹窗时一级页面滚动条闪现再淡出的现象。 */
+@media (pointer: fine) {
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 999px;
+  }
+  *:hover::-webkit-scrollbar-thumb {
+    background: var(--line-strong);
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--text-tertiary);
+  }
+}
+
 button,
 input,
 textarea,
@@ -229,6 +251,15 @@ select:focus-visible {
   flex-direction: column;
   max-width: min(400px, calc(100vw - 32px));
   pointer-events: none;
+}
+@media (max-width: 760px) {
+  .toast-stack {
+    top: calc(var(--statusbar-h, 0px) + 10px);
+    right: 12px;
+    bottom: auto;
+    left: 12px;
+    max-width: none;
+  }
 }
 .toast-stack > * + * {
   margin-top: 8px;

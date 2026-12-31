@@ -18,13 +18,31 @@
 已经在里面就跳过——重复执行不会插两遍。
 """
 import io
+import os
+import shutil
 import sys
 
 MARK = "smail-release-signing"
+MAIN_ACTIVITY_SRC = "apps/shell/src-tauri/android-overrides/MainActivity.kt"
+MAIN_ACTIVITY_DST = (
+    "apps/shell/src-tauri/gen/android/app/src/main/java/com/smail/app/MainActivity.kt"
+)
+
+
+def sync_main_activity() -> None:
+    """把仓库维护的 MainActivity.kt（原生返回栈 + WindowInsets）覆盖到生成目录。"""
+    if not os.path.exists(MAIN_ACTIVITY_SRC):
+        return
+    os.makedirs(os.path.dirname(MAIN_ACTIVITY_DST), exist_ok=True)
+    shutil.copyfile(MAIN_ACTIVITY_SRC, MAIN_ACTIVITY_DST)
+    print(f"已注入自定义 MainActivity 到 {MAIN_ACTIVITY_DST}")
 
 
 def main() -> int:
-    path = sys.argv[1] if len(sys.argv) > 1 else "apps/shell/src-tauri/gen/android/app/build.gradle.kts"
+    custom_path = len(sys.argv) > 1
+    path = sys.argv[1] if custom_path else "apps/shell/src-tauri/gen/android/app/build.gradle.kts"
+    if not custom_path:
+        sync_main_activity()
     s = io.open(path, encoding="utf-8").read()
 
     if MARK in s:

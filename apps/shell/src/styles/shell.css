@@ -2008,6 +2008,9 @@
   :root {
     --statusbar-h: 28px;
   }
+  :root[data-native-insets="true"] {
+    --statusbar-h: 0px;
+  }
 
   .app-shell {
     height: 100vh;
@@ -2176,7 +2179,11 @@
     display: none;
   }
   .message-item {
-    grid-template-columns: 10px 36px minmax(0, 1fr) auto;
+    grid-template-columns: 8px 36px minmax(0, 1fr);
+    grid-template-areas:
+      "dot avatar from"
+      "dot avatar subject"
+      "dot avatar snippet";
     column-gap: 10px;
     padding: 12px 16px 10px 12px;
     border-radius: 12px;
@@ -2195,7 +2202,7 @@
     font-size: 14px;
   }
   .row-from {
-    padding-right: 92px;
+    padding-right: 84px;
     font-size: 15.5px;
     line-height: 22px;
     font-weight: 600;
@@ -2215,15 +2222,7 @@
     color: var(--text-secondary);
   }
   .row-account {
-    display: block;
-    max-width: 44vw;
-    font-size: 11px;
-    line-height: 21px;
-    color: var(--text-tertiary);
-    text-align: right;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: none;
   }
   .row-side {
     top: 11px;

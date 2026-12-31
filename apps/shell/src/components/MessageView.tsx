@@ -289,7 +289,7 @@ function MessageView({
                 )}
                 {unread ? "标记为已读" : "标记为未读"}
               </button>
-              {onArchive && (
+              {onArchive && canDirectArchive && (
                 <button
                   type="button"
                   role="menuitem"
@@ -299,7 +299,7 @@ function MessageView({
                   }}
                 >
                   <Archive size={16} strokeWidth={1.9} aria-hidden="true" />
-                  {canDirectArchive ? "归档" : "移动到…"}
+                  归档
                 </button>
               )}
               {isJunk
@@ -343,26 +343,30 @@ function MessageView({
                 </button>
               )}
               {onAddTodo && (
-          <button
-            type="button"
-            className="tool-btn"
-            title="加入待办"
-            aria-label="加入待办"
-            onClick={() => onAddTodo(message)}
-          >
-            <ListTodo size={17} strokeWidth={1.9} />
-          </button>
-        )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onAddTodo(message);
+                  }}
+                >
+                  <ListTodo size={16} strokeWidth={1.9} aria-hidden="true" />
+                  加入待办
+                </button>
+              )}
 
-        <button
-          type="button"
-          className="tool-btn"
-          title="导出 .eml 原文"
-          aria-label="导出邮件"
-          onClick={() => void handleExportEml()}
-        >
-          <Download size={17} strokeWidth={1.9} />
-        </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void handleExportEml();
+                }}
+              >
+                <Download size={16} strokeWidth={1.9} aria-hidden="true" />
+                导出邮件 (.eml)
+              </button>
 
         {onDelete && (
                 <button

@@ -176,6 +176,11 @@ export default function TodoModal({
           className="settings-modal todo-modal"
           aria-describedby={undefined}
           data-testid="todo-modal"
+          onOpenAutoFocus={(event) => {
+            if (typeof window !== "undefined" && window.innerWidth <= 760) {
+              event.preventDefault();
+            }
+          }}
           onCloseAutoFocus={(event) => {
             const skip = skipReturnFocusRef.current;
             skipReturnFocusRef.current = false;
