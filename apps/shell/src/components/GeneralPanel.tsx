@@ -1,11 +1,19 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertCircle, CheckCircle2, Clock, Image as ImageIcon, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock, Image as ImageIcon, Palette, Trash2 } from "lucide-react";
 import {
   clearClientAvatarCache,
   isDomainAvatarEnabled,
   setDomainAvatarEnabled,
 } from "../avatar";
+import {
+  loadAppearance,
+  saveAppearance,
+  type AppearancePrefs,
+  type ListDensity,
+  type ReaderFontScale,
+  type ThemeMode,
+} from "../appearance";
 import {
   getSendDelaySeconds,
   SEND_DELAY_OPTIONS,
@@ -19,7 +27,19 @@ import {
 export default function GeneralPanel() {
   const [domainAvatar, setDomainAvatar] = useState<boolean>(() => isDomainAvatarEnabled());
   const [sendDelay, setSendDelay] = useState<SendDelaySeconds>(() => getSendDelaySeconds());
+  const [appearance, setAppearance] = useState<AppearancePrefs>(() => loadAppearance());
   const [clearing, setClearing] = useState(false);
+
+  const updateAppearance = <K extends keyof AppearancePrefs>(
+    key: K,
+    value: AppearancePrefs[K],
+  ) => {
+    setAppearance((prev) => {
+      const next = { ...prev, [key]: value };
+      saveAppearance(next);
+      return next;
+    });
+  };
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const handleToggle = () => {
@@ -51,6 +71,69 @@ export default function GeneralPanel() {
 
   return (
     <div className="settings-stack" data-testid="general-settings-panel">
+      <div className="settings-block">
+        <h4 className="settings-group-label">外观与阅读</h4>
+        <section className="settings-group">
+          <div className="settings-action-row">
+            <span className="settings-row-icon settings-row-icon-brand" aria-hidden="true">
+              <Palette size={15} strokeWidth={1.9} />
+            </span>
+            <div className="settings-row-copy">
+              <div className="settings-row-title">主题外观</div>
+              <div className="settings-row-desc">跟随系统浅/深色，或手动固定主题。</div>
+            </div>
+            <select
+              aria-label="主题外观"
+              data-testid="theme-mode-select"
+              style={{ width: 120, flex: "none" }}
+              value={appearance.theme}
+              onChange={(e) => updateAppearance("theme", e.target.value as ThemeMode)}
+            >
+              <option value="system">跟随系统</option>
+              <option value="light">浅色</option>
+              <option value="dark">深色</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">阅读正文字号</div>
+              <div className="settings-row-desc">调整邮件阅读区默认文字大小。</div>
+            </div>
+            <select
+              aria-label="阅读正文字号"
+              data-testid="reader-font-select"
+              style={{ width: 120, flex: "none" }}
+              value={appearance.readerFont}
+              onChange={(e) =>
+                updateAppearance("readerFont", e.target.value as ReaderFontScale)
+              }
+            >
+              <option value="sm">偏小</option>
+              <option value="md">标准</option>
+              <option value="lg">偏大</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">列表密度</div>
+              <div className="settings-row-desc">紧凑模式可在同屏展示更多邮件条目。</div>
+            </div>
+            <select
+              aria-label="列表密度"
+              data-testid="list-density-select"
+              style={{ width: 120, flex: "none" }}
+              value={appearance.density}
+              onChange={(e) => updateAppearance("density", e.target.value as ListDensity)}
+            >
+              <option value="comfortable">舒适</option>
+              <option value="compact">紧凑</option>
+            </select>
+          </div>
+        </section>
+      </div>
+
       <div className="settings-block">
         <h4 className="settings-group-label">发件人头像</h4>
         <section className="settings-group">

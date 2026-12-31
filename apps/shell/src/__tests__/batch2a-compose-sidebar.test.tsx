@@ -110,4 +110,26 @@ describe("第二批A：富文本格式（#3）、发送前防护与延迟取消�
     expect(screen.getByTestId("mail-layout")).not.toHaveClass("workspace-sidebar-collapsed");
     expect(window.localStorage.getItem("smail.sidebarCollapsed")).toBe("false");
   });
+
+  it("#21：在通用设置切换深色主题、大字号与紧凑密度立即写入 documentElement 并持久化", async () => {
+    const backend = createBackend({
+      accounts: [makeAccount({ id: "acc-1", email: ACCOUNT_EMAIL })],
+    });
+    const { user } = await renderApp(backend);
+    await settle();
+
+    await user.click(screen.getByRole("button", { name: "账户与设置" }));
+    await settle();
+    await user.click(screen.getByRole("button", { name: "通用" }));
+    await settle();
+
+    await user.selectOptions(screen.getByTestId("theme-mode-select"), "dark");
+    await user.selectOptions(screen.getByTestId("reader-font-select"), "lg");
+    await user.selectOptions(screen.getByTestId("list-density-select"), "compact");
+
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.dataset.readerFont).toBe("lg");
+    expect(document.documentElement.dataset.density).toBe("compact");
+    expect(window.localStorage.getItem("smail.appearance")).toContain('"theme":"dark"');
+  });
 });
