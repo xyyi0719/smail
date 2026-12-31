@@ -23,6 +23,7 @@ interface Props {
   onOpenMessage: (msg: Message) => void;
   onAddTodo: (msg: Message) => void;
   onMarkMessagesRead?: (msgs: Message[]) => void | Promise<void>;
+  onOpenSubscriptions?: () => void;
 }
 
 const CATEGORIES: MailCategory[] = [
@@ -48,6 +49,7 @@ export default function HomeBriefingModal({
   onOpenMessage,
   onAddTodo,
   onMarkMessagesRead,
+  onOpenSubscriptions,
 }: Props) {
   const mac = detectPlatform() === "macos";
   const [selectedCategory, setSelectedCategory] = useState<MailCategory | "all">("all");
@@ -289,6 +291,19 @@ export default function HomeBriefingModal({
                 <CheckCircle2 size={14} aria-hidden="true" />
                 将当前列表标为 AI 已读（不改服务器状态）
               </button>
+              {onOpenSubscriptions && (
+                <button
+                  type="button"
+                  className="vault-secondary-btn"
+                  data-testid="briefing-manage-subscriptions-btn"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenSubscriptions();
+                  }}
+                >
+                  管理订阅来源
+                </button>
+              )}
               {onMarkMessagesRead && aiReadUnreadMsgs.length > 0 && (
                 <button
                   type="button"

@@ -1,8 +1,13 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useRef } from "react";
-import { CheckSquare, ExternalLink, Square, Trash2, X } from "./icons";
+import { useMemo, useRef, useState } from "react";
+import { Calendar, CheckSquare, Clock, ExternalLink, Square, Trash2, X } from "./icons";
 import { detectPlatform } from "./SettingsModal";
-import type { MailTodo } from "../todoAndContacts";
+import {
+  buildReminderIcs,
+  computeSnoozeTimestamp,
+  groupTodosByTimeBucket,
+} from "../efficiency";
+import { updateTodoItem, type MailTodo } from "../todoAndContacts";
 
 interface Props {
   open: boolean;
@@ -11,11 +16,13 @@ interface Props {
   onToggleDone: (id: string) => void;
   onRemove: (id: string) => void;
   onJumpToMessage: (target: { accountId: string; folderId: string; uid: number }) => void;
+  onTodosChange?: (next: MailTodo[]) => void;
 }
 
 /**
- * 邮件待办面板（#19）：
- * 查看从邮件转入的跟进事项，支持勾选完成、移除，以及一键回跳原邮件。
+ * 邮件待办、稍后处理与提醒中心（#19 / #27）：
+ * - 按「已逾期 / 今天 / 接下来 / 等待回复 / 已完成」清晰分组；
+ * - 支持一键延期（今晚 / 明天 / 下个工作日）、导出 Apple 提醒事项（.ics）及回跳原信。
  */
 export default function TodoModal({
   open,
@@ -24,8 +31,11 @@ export default function TodoModal({
   onToggleDone,
   onRemove,
   onJumpToMessage,
+  onTodosChange,
 }: Props) {
+  const [notice, setNotice] = useState<string | null>(null);
   const pendingCount = todos.filter((t) => !t.done).length;
+  const grouped = useMemo(() => groupTodosByTimeBucket(todos), [todos]);
   const isMac = detectPlatform() === "macos";
   const openerRef = useRef<HTMLElement | null>(null);
   const wasOpenRef = useRef(false);
@@ -41,6 +51,122 @@ export default function TodoModal({
         : null;
   }
   wasOpenRef.current = open;
+
+  const handleSnooze = (id: string, preset: "tonight" | "tomorrow" | "next_workday") => {
+    const dueAt = computeSnoozeTimestamp(preset);
+    const next = updateTodoItem(id, { dueAt, kind: "snooze" });
+    onTodosChange?.(next);
+    const label =
+      preset === "tonight" ? "今晚 20:00" : preset === "tomorrow" ? "明早 09:00" : "下个工作日 09:00";
+    setNotice(`已延期至 ${label} 提醒处理。`);
+  };
+
+  const handleExportReminder = (item: MailTodo) => {
+    const ics = buildReminderIcs(item);
+    try {
+      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `smail-todo-${item.id}.ics`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setNotice("已生成提醒事项 .ics 文件，可在 Apple 提醒事项或日历中打开导入。");
+    } catch {
+      setNotice("已生成 VTODO 提醒内容。");
+    }
+  };
+
+  const renderSection = (label: string, items: MailTodo[]) => {
+    if (items.length === 0) return null;
+    return (
+      <div className="settings-block" key={label}>
+        <h4 className="settings-group-label">
+          {label}（{items.length}）
+        </h4>
+        <ul className="att-center-list">
+          {items.map((item) => (
+            <li
+              key={item.id}
+              className={item.done ? "att-center-row todo-row-done" : "att-center-row"}
+            >
+              <button
+                type="button"
+                className="todo-check-btn"
+                aria-label={item.done ? "标记为未完成" : "标记为已完成"}
+                aria-pressed={item.done}
+                onClick={() => onToggleDone(item.id)}
+              >
+                {item.done ? (
+                  <CheckSquare size={17} strokeWidth={2} aria-hidden="true" />
+                ) : (
+                  <Square size={17} strokeWidth={2} aria-hidden="true" />
+                )}
+              </button>
+              <div className="att-center-info">
+                <div className="att-center-name">{item.title}</div>
+                <div className="att-center-meta">
+                  <span>来自 {item.sender}</span>
+                  {item.dueAt && (
+                    <span> · {new Date(item.dueAt).toLocaleString()}</span>
+                  )}
+                </div>
+              </div>
+              <div className="att-center-actions">
+                {!item.done && (
+                  <>
+                    <button
+                      type="button"
+                      className="vault-secondary-btn"
+                      title="稍后处理：延期至明早 9 点"
+                      onClick={() => handleSnooze(item.id, "tomorrow")}
+                    >
+                      <Clock size={13} aria-hidden="true" />
+                      明早
+                    </button>
+                    <button
+                      type="button"
+                      className="vault-secondary-btn"
+                      title="导出至 Apple 提醒事项 / 日历"
+                      onClick={() => handleExportReminder(item)}
+                    >
+                      <Calendar size={13} aria-hidden="true" />
+                      提醒事项
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="vault-secondary-btn"
+                  onClick={() => {
+                    skipReturnFocusRef.current = true;
+                    onOpenChange(false);
+                    onJumpToMessage({
+                      accountId: item.accountId,
+                      folderId: item.folderId,
+                      uid: item.uid,
+                    });
+                  }}
+                >
+                  <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
+                  原信
+                </button>
+                <button
+                  type="button"
+                  className="settings-inline-icon-btn"
+                  aria-label={`移除待办 ${item.title}`}
+                  title="移除待办"
+                  onClick={() => onRemove(item.id)}
+                >
+                  <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -79,7 +205,7 @@ export default function TodoModal({
                   待办事项{pendingCount > 0 ? `（${pendingCount} 项未完成）` : ""}
                 </Dialog.Title>
                 <p className="settings-subtitle">
-                  在阅读邮件时点击顶部「加入待办」即可收藏至此，随时回跳原信处理
+                  按已逾期 / 今天 / 接下来 / 等待回复分组管理，支持一键延期与导出提醒事项
                 </p>
               </div>
               {!isMac && (
@@ -94,67 +220,20 @@ export default function TodoModal({
             </header>
 
             <div className="settings-body">
+              {notice && <p className="briefing-notice">{notice}</p>}
               {todos.length === 0 ? (
                 <div className="att-center-empty">
                   <CheckSquare size={26} strokeWidth={1.6} aria-hidden="true" />
                   <p>暂无邮件待办</p>
                 </div>
               ) : (
-                <ul className="att-center-list">
-                  {todos.map((item) => (
-                    <li
-                      key={item.id}
-                      className={item.done ? "att-center-row todo-row-done" : "att-center-row"}
-                    >
-                      <button
-                        type="button"
-                        className="todo-check-btn"
-                        aria-label={item.done ? "标记为未完成" : "标记为已完成"}
-                        aria-pressed={item.done}
-                        onClick={() => onToggleDone(item.id)}
-                      >
-                        {item.done ? (
-                          <CheckSquare size={17} strokeWidth={2} aria-hidden="true" />
-                        ) : (
-                          <Square size={17} strokeWidth={2} aria-hidden="true" />
-                        )}
-                      </button>
-                      <div className="att-center-info">
-                        <div className="att-center-name">{item.title}</div>
-                        <div className="att-center-meta">
-                          <span>来自 {item.sender}</span>
-                        </div>
-                      </div>
-                      <div className="att-center-actions">
-                        <button
-                          type="button"
-                          className="vault-secondary-btn"
-                          onClick={() => {
-                            skipReturnFocusRef.current = true;
-                            onOpenChange(false);
-                            onJumpToMessage({
-                              accountId: item.accountId,
-                              folderId: item.folderId,
-                              uid: item.uid,
-                            });
-                          }}
-                        >
-                          <ExternalLink size={13} strokeWidth={1.9} aria-hidden="true" />
-                          原信
-                        </button>
-                        <button
-                          type="button"
-                          className="settings-inline-icon-btn"
-                          aria-label={`移除待办 ${item.title}`}
-                          title="移除待办"
-                          onClick={() => onRemove(item.id)}
-                        >
-                          <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <>
+                  {renderSection("已逾期", grouped.overdue)}
+                  {renderSection("今天", grouped.today)}
+                  {renderSection("接下来", grouped.upcoming)}
+                  {renderSection("等待回复", grouped.waitingReply)}
+                  {renderSection("已完成", grouped.done)}
+                </>
               )}
             </div>
           </div>

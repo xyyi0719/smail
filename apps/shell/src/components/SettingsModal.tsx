@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  Bell,
   Check,
   ChevronDown,
   ChevronRight,
@@ -24,6 +25,7 @@ import AccountList from "./AccountList";
 import ContactsPanel from "./ContactsPanel";
 import AiSettingsPanel from "./AiSettingsPanel";
 import GeneralPanel from "./GeneralPanel";
+import NotificationsPanel from "./NotificationsPanel";
 import ProxyPanel from "./ProxyPanel";
 import StoragePanel from "./StoragePanel";
 import UpdatePanel from "./UpdatePanel";
@@ -35,6 +37,7 @@ import VaultSyncPanel, {
 export type SettingsTab =
   | "accounts"
   | "general"
+  | "notifications"
   | "ai"
   | "contacts"
   | "network"
@@ -62,6 +65,13 @@ const TABS: Array<{
     subtitle: "外观主题、字体、密度、延迟发送与发件人图标",
     keywords: "通用 外观 主题 深色 浅色 字体 密度 延迟发送 撤回 头像 logo",
     icon: SlidersHorizontal,
+  },
+  {
+    id: "notifications",
+    label: "通知",
+    subtitle: "按账号提醒、VIP 重要联系人、跨夜勿扰与锁屏隐私",
+    keywords: "通知 提醒 vip 勿扰 dnd 角标 锁屏 摘要",
+    icon: Bell,
   },
   {
     id: "ai",
@@ -456,6 +466,10 @@ export default function SettingsModal({
 
                 {tab === "general" && (
                   <GeneralPanel accounts={accounts} onChanged={onChanged} />
+                )}
+
+                {tab === "notifications" && (
+                  <NotificationsPanel accounts={accounts} />
                 )}
 
                 {tab === "ai" && <AiSettingsPanel accounts={accounts} />}

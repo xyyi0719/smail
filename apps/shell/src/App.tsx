@@ -40,6 +40,7 @@ import MoveFolderMenu from "./components/MoveFolderMenu";
 import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
 import AttachmentCenterModal from "./components/AttachmentCenterModal";
 import TodoModal from "./components/TodoModal";
+import SubscriptionsModal from "./components/SubscriptionsModal";
 import AiSidebar from "./components/AiSidebar";
 import HomeBriefingModal from "./components/HomeBriefingModal";
 import { getSearchShortcutKeycap } from "./shortcutsPlatform";
@@ -162,6 +163,7 @@ function App() {
   }, [clearHoldShortcutTimer]);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [todosOpen, setTodosOpen] = useState(false);
+  const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [aiSidebarOpen, setAiSidebarOpen] = useState(false);
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
@@ -2761,6 +2763,13 @@ function App() {
         onToggleDone={(id) => setTodos(toggleTodoDone(id))}
         onRemove={(id) => setTodos(removeTodo(id))}
         onJumpToMessage={handleJumpToMessage}
+        onTodosChange={setTodos}
+      />
+
+      <SubscriptionsModal
+        open={subscriptionsOpen}
+        onOpenChange={setSubscriptionsOpen}
+        messages={messages}
       />
 
       <HomeBriefingModal
@@ -2770,6 +2779,7 @@ function App() {
         messages={messages}
         onOpenMessage={(msg) => setMessage(msg)}
         onAddTodo={handleAddTodo}
+        onOpenSubscriptions={() => setSubscriptionsOpen(true)}
         onMarkMessagesRead={async (msgs) => {
           for (const m of msgs) {
             await handleSetFlag(m, "seen", true, { silent: true });

@@ -1,8 +1,12 @@
 /**
  * 本机轻量持久化模块：
- * - #19 邮件转待办（保留原信定位信息，随时回跳）
- * - #32 通讯录联系人与分组（供写信快速填入）
+ * - #19 / #27 邮件转待办、稍后处理（Snooze）、等待回复追踪与提醒渠道
+ * - #32 通讯录联系人、备注与分组展开去重
  */
+
+export type TodoKind = "todo" | "snooze" | "waiting_reply";
+export type TodoPriority = "low" | "normal" | "high";
+export type TodoReminderChannel = "local" | "apple_reminders" | "self_email";
 
 export interface MailTodo {
   id: string;
@@ -14,6 +18,11 @@ export interface MailTodo {
   sender: string;
   done: boolean;
   createdAt: number;
+  kind?: TodoKind;
+  dueAt?: number | null;
+  priority?: TodoPriority;
+  note?: string;
+  reminderChannel?: TodoReminderChannel;
 }
 
 export interface ContactItem {
@@ -21,6 +30,7 @@ export interface ContactItem {
   name: string;
   email: string;
   group: string;
+  note?: string;
 }
 
 const TODOS_KEY = "smail.todos";
@@ -45,20 +55,34 @@ export function saveTodos(todos: MailTodo[]): void {
   }
 }
 
-export function addTodoFromMessage(item: Omit<MailTodo, "id" | "done" | "createdAt">): MailTodo[] {
+export function addTodoFromMessage(
+  item: Omit<MailTodo, "id" | "done" | "createdAt">,
+): MailTodo[] {
   const current = loadTodos();
-  if (current.some((t) => t.messageId === item.messageId)) {
+  if (current.some((t) => t.messageId === item.messageId && (t.kind ?? "todo") === (item.kind ?? "todo"))) {
     return current;
   }
   const next: MailTodo[] = [
     {
       ...item,
+      kind: item.kind ?? "todo",
+      priority: item.priority ?? "normal",
+      reminderChannel: item.reminderChannel ?? "local",
       id: `todo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       done: false,
       createdAt: Date.now(),
     },
     ...current,
   ];
+  saveTodos(next);
+  return next;
+}
+
+export function updateTodoItem(
+  id: string,
+  patch: Partial<Pick<MailTodo, "title" | "dueAt" | "priority" | "note" | "reminderChannel" | "done" | "kind">>,
+): MailTodo[] {
+  const next = loadTodos().map((t) => (t.id === id ? { ...t, ...patch } : t));
   saveTodos(next);
   return next;
 }
@@ -94,22 +118,29 @@ export function saveContacts(contacts: ContactItem[]): void {
   }
 }
 
-export function upsertContact(input: { name: string; email: string; group?: string }): ContactItem[] {
+export function upsertContact(input: {
+  name: string;
+  email: string;
+  group?: string;
+  note?: string;
+}): ContactItem[] {
   const email = input.email.trim().toLowerCase();
   if (!email.includes("@")) return loadContacts();
   const name = input.name.trim() || email.split("@")[0] || email;
   const group = (input.group ?? "").trim() || "默认";
+  const note = (input.note ?? "").trim() || undefined;
   const current = loadContacts();
   const idx = current.findIndex((c) => c.email.toLowerCase() === email);
   const next = [...current];
   if (idx >= 0) {
-    next[idx] = { ...next[idx]!, name, group };
+    next[idx] = { ...next[idx]!, name, group, note };
   } else {
     next.unshift({
       id: `ct-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       name,
       email,
       group,
+      note,
     });
   }
   saveContacts(next);
@@ -120,4 +151,27 @@ export function deleteContact(id: string): ContactItem[] {
   const next = loadContacts().filter((c) => c.id !== id);
   saveContacts(next);
   return next;
+}
+
+/**
+ * 展开指定分组的全部成员邮箱，并与已有收件人严格按邮箱去重（#32）：
+ * - 同一邮箱不会重复投递；
+ * - 同名不同邮箱各自独立保留，不自动合并。
+ */
+export function expandGroupRecipients(
+  groupName: string,
+  existingEmails: string[],
+  contacts: ContactItem[] = loadContacts(),
+): string[] {
+  const seen = new Set(existingEmails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const result = existingEmails.map((e) => e.trim()).filter(Boolean);
+  const target = groupName.trim().toLowerCase();
+  for (const c of contacts) {
+    if (c.group.trim().toLowerCase() !== target) continue;
+    const lower = c.email.trim().toLowerCase();
+    if (!lower || seen.has(lower)) continue;
+    seen.add(lower);
+    result.push(c.email.trim());
+  }
+  return result;
 }
