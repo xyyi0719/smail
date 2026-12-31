@@ -27,6 +27,12 @@
   grid-template-columns: var(--sidebar-w) clamp(350px, 31vw, 460px) minmax(0, 1fr);
   background: var(--surface-frame);
 }
+.workspace-sidebar-collapsed {
+  grid-template-columns: 64px clamp(350px, 31vw, 460px) minmax(0, 1fr);
+}
+.workspace-sidebar-collapsed.workspace-2col {
+  grid-template-columns: 64px minmax(0, 1fr);
+}
 
 /* ---- 左侧导航栏（240px） ---- */
 .sidebar {
@@ -41,9 +47,102 @@
   flex: none;
   height: 54px;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 0 8px;
+}
+.sidebar-head-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.sidebar-collapse-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+.sidebar-collapse-btn:hover {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+/* 图标态收起侧栏（#31）：释放宽度给阅读区，同时保留全部核心图标入口 */
+.sidebar-collapsed {
+  padding: 0 8px 12px;
+  align-items: center;
+}
+.sidebar-collapsed .sidebar-head {
+  width: 100%;
   justify-content: center;
-  padding: 0 8px;
+  padding: 0;
+}
+.sidebar-collapsed .sidebar-primary-actions {
+  grid-template-columns: 1fr;
+  row-gap: 6px;
+  width: 100%;
+}
+.sidebar-collapsed .compose-button,
+.sidebar-collapsed .receive-button {
+  width: 100%;
+  padding: 0;
+}
+.sidebar-collapsed .compose-button span,
+.sidebar-collapsed .receive-button span,
+.sidebar-collapsed .folder-link-label,
+.sidebar-collapsed .folder-link-count,
+.sidebar-collapsed .folder-reset-btn span,
+.sidebar-collapsed .sidebar-account-label,
+.sidebar-collapsed .sidebar-settings span {
+  display: none;
+}
+.sidebar-collapsed .compose-button svg,
+.sidebar-collapsed .receive-button svg,
+.sidebar-collapsed .folder-link svg {
+  margin-right: 0;
+}
+.sidebar-collapsed .folder-nav {
+  width: 100%;
+  align-items: center;
+}
+.sidebar-collapsed .folder-link {
+  width: 40px;
+  justify-content: center;
+  padding: 0;
+}
+.sidebar-collapsed .folder-group {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sidebar-collapsed .folder-group-body {
+  padding-left: 0;
+  align-items: center;
+}
+.sidebar-collapsed .sidebar-foot {
+  width: 100%;
+  align-items: center;
+}
+.sidebar-collapsed .sidebar-account-row {
+  justify-content: center;
+  padding: 6px 0;
+}
+.sidebar-collapsed .sidebar-account-dot {
+  margin-right: 0;
+}
+.sidebar-collapsed .sidebar-foot-actions {
+  justify-content: center;
+}
+.sidebar-collapsed .sidebar-settings {
+  width: 40px;
+  justify-content: center;
+  padding: 0;
 }
 .sidebar-title {
   margin: 0;

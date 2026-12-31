@@ -123,6 +123,25 @@ function App() {
     }
   }, [layout]);
 
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("smail.sidebarCollapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebarCollapsed = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("smail.sidebarCollapsed", String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -913,6 +932,11 @@ function App() {
       if (editable) return;
       if (settingsOpen || addAccountOpen || shortcutsOpen) return;
 
+      if ((event.ctrlKey || event.metaKey) && event.key === "\\") {
+        event.preventDefault();
+        toggleSidebarCollapsed();
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         document.querySelector<HTMLInputElement>(".topbar-search-form input")?.focus();
@@ -1361,7 +1385,7 @@ function App() {
           )}
 
           <div
-            className="workspace"
+            className={sidebarCollapsed ? "workspace workspace-sidebar-collapsed" : "workspace"}
             data-testid="mail-layout"
             data-mobile-view={message !== null ? "detail" : "list"}
             data-layout={layout}
@@ -1396,6 +1420,8 @@ function App() {
                 onOpenSettings={() => openSettingsTab("accounts")}
                 onOpenAccountSettings={(account) => openSettingsTab("accounts", account.id)}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
+                collapsed={sidebarCollapsed}
+                onToggleCollapse={toggleSidebarCollapsed}
               />
             )}
 

@@ -128,7 +128,9 @@ describe("HTML 白名单（纯函数）", () => {
     expect(sanitizeHtml('<img src="x" onerror="alert(1)">')).toBe("");
     expect(sanitizeHtml("<script>alert(1)</script>")).toBe("");
     expect(sanitizeHtml("<style>p{}</style><p>x</p>")).toBe("<p>x</p>");
-    expect(sanitizeHtml('<span style="color:red">红</span>')).toBe("<span>红</span>");
+    expect(sanitizeHtml('<span style="color:red;position:fixed">红</span>')).toBe(
+      '<span style="color:red">红</span>',
+    );
   });
 
   it("链接只放行 http/https/mailto", () => {

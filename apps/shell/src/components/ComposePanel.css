@@ -739,3 +739,63 @@
     display: none;
   }
 }
+
+/* ---- #3 富文本字号/颜色/对齐与 #23 延迟发送条 ---- */
+.compose-rich-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--line);
+}
+.compose-rich-select {
+  height: 26px;
+  width: 68px;
+  padding: 0 20px 0 6px;
+  font-size: 12px;
+  border-radius: 6px;
+  margin-right: 4px;
+}
+.compose-rich-color {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+.compose-rich-color:hover {
+  background: var(--wash);
+}
+.compose-rich-color-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 15%);
+}
+.compose-format-active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.compose-delay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--brand);
+  background: var(--brand-soft);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+.compose-delay-actions {
+  display: inline-flex;
+  align-items: center;
+}
+.compose-delay-actions > * + * {
+  margin-left: 6px;
+}

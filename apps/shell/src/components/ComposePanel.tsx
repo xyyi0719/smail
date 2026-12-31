@@ -7,11 +7,13 @@ import {
   Minus,
   Paperclip,
   Send,
+  Type,
   X,
 } from "lucide-react";
 import "./ComposePanel.css";
 import ConfirmDialog from "./ConfirmDialog";
 import RichTextEditor, { htmlToPlainText, textToHtml } from "./RichTextEditor";
+import { detectMissingAttachment, getSendDelaySeconds } from "../composeGuards";
 import type {
   DraftAttachment,
   DraftDetail,
@@ -288,6 +290,8 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [sending, setSending] = useState(false);
+  const [missingAttKeyword, setMissingAttKeyword] = useState<string | null>(null);
+  const [pendingDelayLeft, setPendingDelayLeft] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<SendOutcome | null>(null);
   const [pendingUncertain, setPendingUncertain] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
@@ -305,6 +309,17 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
   const lastEditedRef = useRef<EditorMode>("plain");
   /** 每次用户编辑或增删附件递增，用于识别「发送请求在途期间用户又补写了新内容」。 */
   const editRevisionRef = useRef(0);
+  const delayTimerRef = useRef<number | null>(null);
+
+  const cancelDelayedSend = useCallback(() => {
+    if (delayTimerRef.current !== null) {
+      window.clearInterval(delayTimerRef.current);
+      delayTimerRef.current = null;
+    }
+    setPendingDelayLeft(null);
+  }, []);
+
+  useEffect(() => () => cancelDelayedSend(), [cancelDelayedSend]);
 
   const refreshDrafts = useCallback(async () => {
     setDraftsLoading(true);
@@ -525,8 +540,9 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
     }));
   }, []);
 
-  const handleSend = useCallback(
+  const executeSend = useCallback(
     async (options: { fresh?: boolean } = {}) => {
+      cancelDelayedSend();
       const fresh = options.fresh === true;
       const draft = buildDraft(accountId, form, mode, fresh ? null : draftIdRef.current);
       if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
@@ -586,7 +602,52 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
         setSending(false);
       }
     },
-    [accountId, form, mode, refreshDrafts, onSent, onClose],
+    [accountId, form, mode, refreshDrafts, onSent, onClose, cancelDelayedSend],
+  );
+
+  const handleSend = useCallback(
+    (options: { fresh?: boolean; skipAttachmentCheck?: boolean; skipDelay?: boolean } = {}) => {
+      const draft = buildDraft(accountId, form, mode, options.fresh ? null : draftIdRef.current);
+      if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
+        setFormError("至少要一个收件人");
+        setOutcome(null);
+        return;
+      }
+
+      if (!options.skipAttachmentCheck) {
+        const plainBody =
+          mode === "rich" ? htmlToPlainText(form.bodyHtml) : form.bodyText;
+        const missing = detectMissingAttachment(
+          form.subject,
+          plainBody,
+          form.attachments.length,
+        );
+        if (missing) {
+          setMissingAttKeyword(missing);
+          return;
+        }
+      }
+
+      const delay = getSendDelaySeconds();
+      if (delay > 0 && !options.skipDelay) {
+        cancelDelayedSend();
+        setPendingDelayLeft(delay);
+        let left = delay;
+        delayTimerRef.current = window.setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            cancelDelayedSend();
+            void executeSend(options);
+          } else {
+            setPendingDelayLeft(left);
+          }
+        }, 1000);
+        return;
+      }
+
+      void executeSend(options);
+    },
+    [accountId, form, mode, cancelDelayedSend, executeSend],
   );
 
   const confirmWithdraw = useCallback(
@@ -706,7 +767,7 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
     onClose();
   };
 
-  const sendBlocked = sending || sent || outcome?.kind === "uncertain";
+  const sendBlocked = sending || sent || pendingDelayLeft !== null || outcome?.kind === "uncertain";
   const toWarnings = addressWarnings(form.to);
   const ccWarnings = addressWarnings(form.cc);
   const bccWarnings = addressWarnings(form.bcc);
@@ -1021,6 +1082,29 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                 </p>
               )}
 
+              {pendingDelayLeft !== null && (
+                <div className="compose-delay-bar" role="status" data-testid="compose-delay-bar">
+                  <span>等待发送（{pendingDelayLeft} 秒）· 尚未提交服务器</span>
+                  <div className="compose-delay-actions">
+                    <button
+                      type="button"
+                      className="compose-uncertain-button"
+                      data-testid="cancel-delayed-send"
+                      onClick={cancelDelayedSend}
+                    >
+                      取消发送
+                    </button>
+                    <button
+                      type="button"
+                      className="compose-uncertain-button"
+                      onClick={() => void executeSend()}
+                    >
+                      立即发送
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {formError && (
                 <p className="compose-error" role="alert" data-testid="compose-error">
                   {formError}
@@ -1174,6 +1258,22 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
 
               <button
                 type="button"
+                className={
+                  mode === "rich"
+                    ? "compose-attach-button compose-format-active"
+                    : "compose-attach-button"
+                }
+                aria-label="格式 Aa"
+                aria-pressed={mode === "rich"}
+                title={mode === "rich" ? "切换回纯文本" : "切换到富文本并展开格式工具栏"}
+                onClick={() => switchMode(mode === "rich" ? "plain" : "rich")}
+              >
+                <Type size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>格式 Aa</span>
+              </button>
+
+              <button
+                type="button"
                 className="compose-attach-button"
                 aria-label="添加附件"
                 title={attachmentHintText()}
@@ -1194,6 +1294,22 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
           </>
         )}
       </section>
+
+      <ConfirmDialog
+        open={missingAttKeyword !== null}
+        onOpenChange={(open) => {
+          if (!open) setMissingAttKeyword(null);
+        }}
+        title="可能忘记添加附件"
+        description={`内容里提到了「${missingAttKeyword ?? "附件"}」，但还没有添加任何文件。确定要直接发送吗？`}
+        confirmLabel="仍然发送"
+        cancelLabel="返回添加附件"
+        testId="compose-missing-attachment-confirm"
+        onConfirm={() => {
+          setMissingAttKeyword(null);
+          handleSend({ skipAttachmentCheck: true });
+        }}
+      />
 
       <ConfirmDialog
         open={closeConfirmOpen}
