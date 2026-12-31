@@ -187,13 +187,382 @@ fn select_platform_asset<'a>(assets: &'a [GithubAsset], os: &str) -> Option<&'a 
 }
 
 fn http_agent(connect_secs: u64, global_secs: u64) -> ureq::Agent {
-    let config = ureq::Agent::config_builder()
+    let mut builder = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(connect_secs)))
         .timeout_global(Some(Duration::from_secs(global_secs)))
         .max_redirects(5)
-        .http_status_as_error(false)
-        .build();
-    ureq::Agent::new_with_config(config)
+        .http_status_as_error(false);
+
+    if let Some(proxy_url) = resolve_system_proxy_url() {
+        match ureq::Proxy::new(&proxy_url) {
+            Ok(proxy) => {
+                builder = builder.proxy(Some(proxy));
+            }
+            Err(err) => {
+                tracing::warn!(%err, "系统代理地址解析失败，更新请求回退为直连");
+                builder = builder.proxy(None);
+            }
+        }
+    } else {
+        builder = builder.proxy(None);
+    }
+
+    ureq::Agent::new_with_config(builder.build())
+}
+
+/// 判断给定绕过列表（`NO_PROXY` / Windows `ProxyOverride` / GNOME `ignore-hosts` 等）是否对 GitHub 生效。
+fn is_github_bypassed(raw_list: &str) -> bool {
+    const TARGET_HOSTS: &[&str] = &[
+        "api.github.com",
+        "github.com",
+        "objects.githubusercontent.com",
+    ];
+
+    for token in raw_list.split([',', ';', '\n']) {
+        let entry = token
+            .trim()
+            .trim_matches(['\'', '"', '[', ']'])
+            .trim()
+            .to_ascii_lowercase();
+        if entry.is_empty() {
+            continue;
+        }
+        if entry == "*" {
+            return true;
+        }
+        let pattern = entry
+            .split(':')
+            .next()
+            .unwrap_or(&entry)
+            .trim_start_matches("*.")
+            .trim_start_matches('.');
+        if pattern.is_empty() {
+            continue;
+        }
+        for host in TARGET_HOSTS {
+            if *host == pattern || host.ends_with(&format!(".{pattern}")) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 归一化代理 URL：缺省协议时自动补齐 `http://`，拒绝空白或含控制字符的值。
+fn normalize_proxy_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches(['\'', '"']).trim();
+    if trimmed.is_empty() || trimmed.bytes().any(|b| b.is_ascii_control()) {
+        return None;
+    }
+    let normalized = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{trimmed}")
+    };
+    let lower = normalized.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        Some(normalized)
+    } else {
+        None
+    }
+}
+
+/// 从环境变量读取系统代理（遵循 `NO_PROXY` / `no_proxy`）。
+pub fn resolve_env_proxy_url() -> Option<String> {
+    let no_proxy = std::env::var("NO_PROXY")
+        .or_else(|_| std::env::var("no_proxy"))
+        .unwrap_or_default();
+    if is_github_bypassed(&no_proxy) {
+        return None;
+    }
+    for key in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+    ] {
+        if let Ok(val) = std::env::var(key)
+            && let Some(url) = normalize_proxy_url(&val)
+        {
+            return Some(url);
+        }
+    }
+    None
+}
+
+/// 解析 Windows 注册表 `ProxyServer` 值（支持 `127.0.0.1:7890` 与 `http=...;https=...` 分协议格式）。
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn parse_windows_proxy_server(raw: &str, proxy_override: Option<&str>) -> Option<String> {
+    if proxy_override.is_some_and(is_github_bypassed) {
+        return None;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if !trimmed.contains('=') {
+        return normalize_proxy_url(trimmed);
+    }
+
+    let mut https_val = None;
+    let mut http_val = None;
+    for part in trimmed.split(';') {
+        let Some((scheme, addr)) = part.split_once('=') else {
+            continue;
+        };
+        let key = scheme.trim().to_ascii_lowercase();
+        let val = addr.trim();
+        if val.is_empty() {
+            continue;
+        }
+        if key == "https" {
+            https_val = normalize_proxy_url(val);
+        } else if key == "http" {
+            http_val = normalize_proxy_url(val);
+        }
+    }
+    https_val.or(http_val)
+}
+
+/// 解析 macOS `scutil --proxy` 输出，优先使用 HTTPS 代理，其次 HTTP 代理，并尊重例外列表。
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn parse_macos_scutil_proxy(output: &str) -> Option<String> {
+    let mut https_enabled = false;
+    let mut https_host = String::new();
+    let mut https_port = String::new();
+    let mut http_enabled = false;
+    let mut http_host = String::new();
+    let mut http_port = String::new();
+    let mut in_exceptions = false;
+    let mut exceptions = Vec::new();
+
+    for line in output.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("ExceptionsList") && trimmed.contains('{') {
+            in_exceptions = true;
+            continue;
+        }
+        if in_exceptions {
+            if trimmed == "}" {
+                in_exceptions = false;
+                continue;
+            }
+            if let Some((_, val)) = trimmed.split_once(':') {
+                exceptions.push(val.trim().to_string());
+            }
+            continue;
+        }
+        let Some((key, val)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let k = key.trim();
+        let v = val.trim();
+        match k {
+            "HTTPSEnable" => https_enabled = v == "1",
+            "HTTPSProxy" => https_host = v.to_string(),
+            "HTTPSPort" => https_port = v.to_string(),
+            "HTTPEnable" => http_enabled = v == "1",
+            "HTTPProxy" => http_host = v.to_string(),
+            "HTTPPort" => http_port = v.to_string(),
+            _ => {}
+        }
+    }
+
+    if !exceptions.is_empty() && is_github_bypassed(&exceptions.join(",")) {
+        return None;
+    }
+    if https_enabled && !https_host.is_empty() && !https_port.is_empty() && https_port != "0" {
+        return normalize_proxy_url(&format!("http://{https_host}:{https_port}"));
+    }
+    if http_enabled && !http_host.is_empty() && !http_port.is_empty() && http_port != "0" {
+        return normalize_proxy_url(&format!("http://{http_host}:{http_port}"));
+    }
+    None
+}
+
+/// 解析 GNOME `gsettings org.gnome.system.proxy` 配置。
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+fn parse_gnome_proxy(
+    mode: &str,
+    https_host: &str,
+    https_port: &str,
+    http_host: &str,
+    http_port: &str,
+    ignore_hosts: &str,
+) -> Option<String> {
+    if mode.trim().trim_matches('\'') != "manual" {
+        return None;
+    }
+    if is_github_bypassed(ignore_hosts) {
+        return None;
+    }
+    let clean = |s: &str| s.trim().trim_matches(['\'', '"']).trim().to_string();
+    let hs_host = clean(https_host);
+    let hs_port = clean(https_port);
+    if !hs_host.is_empty() && !hs_port.is_empty() && hs_port != "0" {
+        return normalize_proxy_url(&format!("http://{hs_host}:{hs_port}"));
+    }
+    let h_host = clean(http_host);
+    let h_port = clean(http_port);
+    if !h_host.is_empty() && !h_port.is_empty() && h_port != "0" {
+        return normalize_proxy_url(&format!("http://{h_host}:{h_port}"));
+    }
+    None
+}
+
+/// 解析 KDE `~/.config/kioslaverc` 的 `[Proxy Settings]` 段落。
+#[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+fn parse_kde_kioslaverc(content: &str) -> Option<String> {
+    let mut in_section = false;
+    let mut proxy_type = None;
+    let mut https_proxy = None;
+    let mut http_proxy = None;
+    let mut no_proxy = String::new();
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') {
+            in_section = trimmed.eq_ignore_ascii_case("[Proxy Settings]");
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        let Some((key, val)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let k = key.trim();
+        let v = val.trim();
+        match k {
+            "ProxyType" => proxy_type = Some(v.to_string()),
+            "httpsProxy" => {
+                // KDE 格式常为 `http://127.0.0.1 7890` 或 `http://127.0.0.1:7890`
+                let fixed = v.replace(' ', ":");
+                https_proxy = normalize_proxy_url(&fixed);
+            }
+            "httpProxy" => {
+                let fixed = v.replace(' ', ":");
+                http_proxy = normalize_proxy_url(&fixed);
+            }
+            "NoProxyFor" => no_proxy = v.to_string(),
+            _ => {}
+        }
+    }
+
+    if proxy_type.as_deref() != Some("1") || is_github_bypassed(&no_proxy) {
+        return None;
+    }
+    https_proxy.or(http_proxy)
+}
+
+#[cfg(windows)]
+fn resolve_os_system_proxy_url() -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut enabled = false;
+    let mut server = None;
+    let mut override_list = None;
+    for line in text.lines() {
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 3 {
+            continue;
+        }
+        match parts[0] {
+            "ProxyEnable" => {
+                enabled = parts[2] == "0x1" || parts[2] == "1";
+            }
+            "ProxyServer" => {
+                server = Some(parts[2..].join(" "));
+            }
+            "ProxyOverride" => {
+                override_list = Some(parts[2..].join(" "));
+            }
+            _ => {}
+        }
+    }
+    if !enabled {
+        return None;
+    }
+    parse_windows_proxy_server(server.as_deref()?, override_list.as_deref())
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_os_system_proxy_url() -> Option<String> {
+    let out = std::process::Command::new("scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    parse_macos_scutil_proxy(&text)
+}
+
+#[cfg(target_os = "linux")]
+fn resolve_os_system_proxy_url() -> Option<String> {
+    let gsettings = |schema: &str, key: &str| -> String {
+        std::process::Command::new("gsettings")
+            .args(["get", schema, key])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+
+    let mode = gsettings("org.gnome.system.proxy", "mode");
+    if !mode.is_empty() {
+        let ignore = gsettings("org.gnome.system.proxy", "ignore-hosts");
+        let https_host = gsettings("org.gnome.system.proxy.https", "host");
+        let https_port = gsettings("org.gnome.system.proxy.https", "port");
+        let http_host = gsettings("org.gnome.system.proxy.http", "host");
+        let http_port = gsettings("org.gnome.system.proxy.http", "port");
+        if let Some(url) = parse_gnome_proxy(
+            &mode,
+            &https_host,
+            &https_port,
+            &http_host,
+            &http_port,
+            &ignore,
+        ) {
+            return Some(url);
+        }
+    }
+
+    if let Ok(home) = std::env::var("HOME") {
+        let kde_path = PathBuf::from(home).join(".config").join("kioslaverc");
+        if let Ok(content) = fs::read_to_string(kde_path)
+            && let Some(url) = parse_kde_kioslaverc(&content)
+        {
+            return Some(url);
+        }
+    }
+    None
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn resolve_os_system_proxy_url() -> Option<String> {
+    None
+}
+
+/// 解析当前操作系统的默认代理（优先环境变量，缺失时读取系统代理设置；无系统代理时返回 `None` 直连）。
+pub fn resolve_system_proxy_url() -> Option<String> {
+    resolve_env_proxy_url().or_else(resolve_os_system_proxy_url)
 }
 
 fn format_wait_duration(secs: u64) -> String {
@@ -787,5 +1156,78 @@ mod tests {
             None
         );
         assert_eq!(*lock_cooldown(&state), None);
+    }
+
+    #[test]
+    fn parses_windows_proxy_server_and_override() {
+        assert_eq!(
+            parse_windows_proxy_server("127.0.0.1:7890", None).as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7891", None).as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("127.0.0.1:7890", Some("localhost;*.github.com")),
+            None
+        );
+    }
+
+    #[test]
+    fn parses_macos_scutil_proxy_and_exceptions() {
+        let sample = r#"
+<dictionary> {
+  ExceptionsList : <array> {
+    0 : *.local
+    1 : 169.254/16
+  }
+  HTTPEnable : 1
+  HTTPPort : 7890
+  HTTPProxy : 127.0.0.1
+  HTTPSEnable : 1
+  HTTPSPort : 7891
+  HTTPSProxy : 127.0.0.1
+}
+"#;
+        assert_eq!(
+            parse_macos_scutil_proxy(sample).as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+
+        let bypassed = sample.replace("*.local", "*.github.com");
+        assert_eq!(parse_macos_scutil_proxy(&bypassed), None);
+    }
+
+    #[test]
+    fn parses_gnome_and_kde_system_proxies() {
+        assert_eq!(
+            parse_gnome_proxy(
+                "'manual'",
+                "'127.0.0.1'",
+                "7891",
+                "'127.0.0.1'",
+                "7890",
+                "['localhost', '127.0.0.0/8']"
+            )
+            .as_deref(),
+            Some("http://127.0.0.1:7891")
+        );
+        assert_eq!(
+            parse_gnome_proxy("'none'", "'127.0.0.1'", "7891", "", "0", "[]"),
+            None
+        );
+        assert_eq!(
+            parse_gnome_proxy("'manual'", "'127.0.0.1'", "7891", "", "0", "['github.com']"),
+            None
+        );
+
+        let kde = "[Proxy Settings]\nProxyType=1\nhttpsProxy=http://127.0.0.1 7890\nNoProxyFor=localhost\n";
+        assert_eq!(
+            parse_kde_kioslaverc(kde).as_deref(),
+            Some("http://127.0.0.1:7890")
+        );
+        let kde_bypass = kde.replace("localhost", "localhost,github.com");
+        assert_eq!(parse_kde_kioslaverc(&kde_bypass), None);
     }
 }
