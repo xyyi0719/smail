@@ -4333,7 +4333,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "smail-api"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "async-trait",
  "serde",
@@ -4346,7 +4346,7 @@ dependencies = [
 
 [[package]]
 name = "smail-core"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "memchr",
  "serde",
@@ -4356,7 +4356,7 @@ dependencies = [
 
 [[package]]
 name = "smail-crypto"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -4368,7 +4368,7 @@ dependencies = [
 
 [[package]]
 name = "smail-diagnostics"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "serde_json",
  "smail-core",
@@ -4385,7 +4385,7 @@ dependencies = [
 
 [[package]]
 name = "smail-dkim"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.22.1",
  "ring",
@@ -4395,7 +4395,7 @@ dependencies = [
 
 [[package]]
 name = "smail-message"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.22.1",
  "encoding_rs",
@@ -4405,7 +4405,7 @@ dependencies = [
 
 [[package]]
 name = "smail-protocol-imap"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "async-imap",
  "futures-util",
@@ -4425,7 +4425,7 @@ dependencies = [
 
 [[package]]
 name = "smail-protocol-smtp"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.22.1",
  "rustls",
@@ -4443,7 +4443,7 @@ dependencies = [
 
 [[package]]
 name = "smail-shell"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "android-keyring",
  "async-trait",
@@ -4485,7 +4485,7 @@ dependencies = [
 
 [[package]]
 name = "smail-store"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -4499,7 +4499,7 @@ dependencies = [
 
 [[package]]
 name = "smail-sync"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "futures-util",
  "smail-core",
@@ -4516,7 +4516,7 @@ dependencies = [
 
 [[package]]
 name = "smail-testkit"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "base64 0.22.1",
  "rcgen",
@@ -4528,7 +4528,7 @@ dependencies = [
 
 [[package]]
 name = "smail-vault"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "serde",
  "serde_json",

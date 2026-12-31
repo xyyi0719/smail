@@ -99,6 +99,17 @@ const TABS: Array<{
 
 const CHANGELOG_ENTRIES: Array<{ version: string; items: string[] }> = [
   {
+    version: "0.4.3",
+    items: [
+      "新增账户与常见发件人离线彩色品牌 Logo，离线环境也能清晰识别发件方",
+      "重构账户设置为左右主从视图并实时展示各账号同步状态，支持点击收件箱即刷新与自定义同步频率",
+      "统一「我的文件夹」层级结构并清晰分离垃圾邮件与已删除，补齐分拣操作",
+      "新增 Apple 中性选中配色、跨平台原生设置排版、极简侧栏数字计数与两行稳定列表顶栏",
+      "支持长按 ⌘ / Ctrl 等修饰键呼出临时快捷键浮层（按平台展示对应键帽）",
+      "优化更新检查限流/403/超时分类与冷却倒计时，修复自动计数、星标切号竞态、空文件夹阅读区残留与搜索框焦点边框等问题",
+    ],
+  },
+  {
     version: "0.4.2",
     items: [
       "接入官方 Tauri 签名在线更新与实时下载进度条，支持应用内静默升级",
@@ -202,7 +213,7 @@ export default function SettingsModal({
   const [navFilter, setNavFilter] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copiedDir, setCopiedDir] = useState(false);
-  const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.2");
+  const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.3");
   const [aboutDrawer, setAboutDrawer] = useState<"privacy" | "diagnostics" | null>(null);
   const [vaultStatus, setVaultStatus] = useState<VaultSyncStatus | null>(() =>
     loadVaultSyncStatus(),
