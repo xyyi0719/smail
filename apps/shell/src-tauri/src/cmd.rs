@@ -1622,8 +1622,36 @@ pub async fn clear_avatar_cache(state: State<'_, AppState>) -> Result<usize, Str
 // GitHub Releases 检查更新与 Tauri 官方签名在线更新（含实时进度事件）
 // ===========================================================================
 
+/// 构建桌面端官方签名更新器，默认跟随系统代理：
+/// Windows / macOS 由 `tauri-plugin-updater` 内置 `system-proxy` 原生读取系统代理；
+/// Linux 下环境变量缺失时主动读取 GNOME / KDE 系统代理并注入更新器。
+#[cfg(desktop)]
+fn build_desktop_updater(
+    app: &tauri::AppHandle,
+    timeout: Option<std::time::Duration>,
+) -> Result<tauri_plugin_updater::Updater, String> {
+    use tauri_plugin_updater::UpdaterExt;
+
+    let mut builder = app.updater_builder();
+    if let Some(t) = timeout {
+        builder = builder.timeout(t);
+    }
+
+    #[cfg(target_os = "linux")]
+    if crate::service::updater::resolve_env_proxy_url().is_none()
+        && let Some(proxy_url) = crate::service::updater::resolve_system_proxy_url()
+        && let Ok(parsed) = tauri::Url::parse(&proxy_url)
+    {
+        builder = builder.proxy(parsed);
+    }
+
+    builder
+        .build()
+        .map_err(|e| format!("初始化官方更新器失败：{e}"))
+}
+
 /// 检查更新：桌面端优先走 Tauri 官方 Ed25519 签名更新器（`latest.json`），
-/// 旧版 Release 尚无 `latest.json` 时平滑回退到 GitHub Releases API。
+/// 旧版 Release 尚无 `latest.json` 时平滑回退到 GitHub Releases API；两条链路默认跟随系统代理。
 #[tauri::command]
 pub async fn check_for_update(
     app: tauri::AppHandle,
@@ -1637,12 +1665,7 @@ pub async fn check_for_update(
     #[cfg(desktop)]
     {
         use std::time::Duration;
-        use tauri_plugin_updater::UpdaterExt;
-        if let Ok(updater) = app
-            .updater_builder()
-            .timeout(Duration::from_secs(15))
-            .build()
-        {
+        if let Ok(updater) = build_desktop_updater(&app, Some(Duration::from_secs(15))) {
             match updater.check().await {
                 Ok(Some(update)) => {
                     let tag = format!("v{}", update.version.trim_start_matches(['v', 'V']));
@@ -1720,11 +1743,8 @@ pub async fn install_update(
     if use_signed_updater.unwrap_or(false) {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicU64, Ordering};
-        use tauri_plugin_updater::UpdaterExt;
 
-        let updater = app
-            .updater()
-            .map_err(|e| format!("初始化官方更新器失败：{e}"))?;
+        let updater = build_desktop_updater(&app, None)?;
         let Some(update) = updater
             .check()
             .await
