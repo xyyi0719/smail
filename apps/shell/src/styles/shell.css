@@ -111,9 +111,31 @@
   align-items: center;
 }
 .sidebar-collapsed .folder-link {
+  position: relative;
   width: 40px;
   justify-content: center;
   padding: 0;
+}
+.sidebar-collapsed .folder-link-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: var(--badge-dot-neutral);
+  box-shadow: 0 0 0 1.5px var(--surface-frame);
+}
+.sidebar-collapsed .folder-link-dot-inbox {
+  background: var(--badge-dot-inbox);
+}
+.sidebar-collapsed .folder-link-dot-starred {
+  background: var(--badge-dot-star);
+}
+.sidebar-collapsed .folder-link-dot-alert {
+  background: var(--badge-dot-alert);
 }
 .sidebar-collapsed .folder-group {
   width: 100%;
@@ -237,18 +259,19 @@
   min-height: 34px;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: 9px;
   background: transparent;
   color: var(--text-secondary);
   font-size: 13.5px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s, color 0.12s;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 .folder-link svg {
   flex: none;
   margin-right: 10px;
+  transition: color 0.14s ease;
 }
 .folder-link:hover {
   background: var(--wash);
@@ -260,17 +283,64 @@
   color: var(--text-primary);
   font-weight: 600;
 }
+.folder-link-active[data-badge-tone="inbox"] svg {
+  color: var(--brand);
+}
+.folder-link-active[data-badge-tone="starred"] svg {
+  color: var(--star);
+}
 .folder-link-label {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.folder-link[data-has-count="true"] .folder-link-label {
+  padding-right: 8px;
+}
 .folder-link-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
   margin-left: auto;
-  padding-left: 8px;
-  font-size: 11.5px;
-  color: var(--text-tertiary);
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  box-sizing: border-box;
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.folder-link-count-inbox {
+  background: var(--badge-inbox-bg);
+  color: var(--badge-inbox-ink);
+}
+.folder-link-active .folder-link-count-inbox {
+  background: var(--badge-inbox-active-bg);
+  color: var(--badge-inbox-active-ink);
+}
+.folder-link-count-starred {
+  background: var(--badge-star-bg);
+  color: var(--badge-star-ink);
+}
+.folder-link-count-alert {
+  background: var(--badge-alert-bg);
+  color: var(--badge-alert-ink);
+}
+.folder-link-count-neutral {
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-ink);
+}
+.folder-link-dot {
+  display: none;
 }
 .folder-link-dragging {
   opacity: 0.45;
@@ -1863,11 +1933,20 @@
     letter-spacing: -0.02em;
   }
   .mob-unread-badge {
-    font-size: 12px;
-    color: var(--text-secondary);
-    background: var(--wash-strong);
-    padding: 3px 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 8px;
     border-radius: var(--radius-pill);
+    border: 1px solid transparent;
+    box-sizing: border-box;
+    background: var(--badge-inbox-bg);
+    color: var(--badge-inbox-ink);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
   }
   .mob-round-btn {
@@ -2404,9 +2483,33 @@
     font-weight: 600;
   }
   .mob-sheet-item-text {
+    flex: 1 1 auto;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .mob-sheet-item-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+  .mob-sheet-item-icon {
+    flex: none;
+    margin-right: 10px;
+    color: var(--text-secondary);
+  }
+  .mob-sheet-item-active[data-badge-tone="inbox"] .mob-sheet-item-icon {
+    color: var(--brand);
+  }
+  .mob-sheet-item-active[data-badge-tone="starred"] .mob-sheet-item-icon {
+    color: var(--star);
+  }
+  .mob-sheet-item-check {
+    flex: none;
+    margin-left: 8px;
+    color: var(--brand);
   }
 
   /* ---- 底部悬浮 Dock + 写邮件圆钮 ---- */
@@ -2513,4 +2616,12 @@
   font-size: 10.5px;
   font-weight: 600;
   vertical-align: middle;
+}
+
+@media (forced-colors: active) {
+  .folder-link-count,
+  .mob-unread-badge,
+  .folder-link-dot {
+    border: 1px solid CanvasText;
+  }
 }

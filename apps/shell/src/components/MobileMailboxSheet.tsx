@@ -1,5 +1,7 @@
 import { Check } from "lucide-react";
 import type { Account, Folder } from "../types";
+import { defaultFolderRank, displayFolderName } from "../folderOrder";
+import { iconForLabel } from "./FolderNav";
 
 interface Props {
   accounts: Account[];
@@ -56,7 +58,9 @@ export default function MobileMailboxSheet({
                 onClick={() => onSelectAccount(account)}
               >
                 <span className="mob-sheet-item-text">{account.email}</span>
-                {account.id === accountId && <Check size={16} aria-hidden="true" />}
+                {account.id === accountId && (
+                  <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+                )}
               </button>
             ))}
           </section>
@@ -64,19 +68,36 @@ export default function MobileMailboxSheet({
 
         <section className="mob-sheet-section">
           <p className="mob-sheet-label">文件夹</p>
-          {folders.map((folder) => (
-            <button
-              key={folder.id}
-              type="button"
-              className={
-                folder.id === folderId ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"
-              }
-              onClick={() => onSelectFolder(folder)}
-            >
-              <span className="mob-sheet-item-text">{folder.name}</span>
-              {folder.id === folderId && <Check size={16} aria-hidden="true" />}
-            </button>
-          ))}
+          {folders.map((folder) => {
+            const label = displayFolderName(folder);
+            const Icon = iconForLabel(label);
+            const active = folder.id === folderId;
+            const rank = defaultFolderRank(folder);
+            const tone =
+              rank === 0 ? "inbox" : rank === 1 ? "starred" : rank === 3 ? "alert" : "neutral";
+            return (
+              <button
+                key={folder.id}
+                type="button"
+                data-badge-tone={tone}
+                className={active ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"}
+                onClick={() => onSelectFolder(folder)}
+              >
+                <span className="mob-sheet-item-main">
+                  <Icon
+                    size={16}
+                    strokeWidth={1.9}
+                    className="mob-sheet-item-icon"
+                    aria-hidden="true"
+                  />
+                  <span className="mob-sheet-item-text">{label}</span>
+                </span>
+                {active && (
+                  <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+                )}
+              </button>
+            );
+          })}
         </section>
       </div>
     </div>
