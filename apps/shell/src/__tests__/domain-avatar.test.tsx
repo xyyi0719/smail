@@ -28,7 +28,7 @@ describe("品牌域名 Logo 头像与开关", () => {
     const user = userEvent.setup();
     render(
       <div>
-        <SenderAvatar email="notice@github.com" name="GitHub" />
+        <SenderAvatar email="notice@acme-mail.io" name="Acme" />
         <GeneralPanel />
       </div>,
     );
@@ -38,9 +38,9 @@ describe("品牌域名 Logo 头像与开关", () => {
       expect(img).not.toBeNull();
       expect(img?.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
     });
-    expect(invokeMock).toHaveBeenCalledWith("get_domain_avatar", { domain: "github.com" });
+    expect(invokeMock).toHaveBeenCalledWith("get_domain_avatar", { domain: "acme-mail.io" });
 
-    // 关闭开关：持久化并立刻回退为首字母 G
+    // 关闭开关：持久化并立刻回退为首字母 A
     const sw = screen.getByTestId("domain-avatar-switch");
     expect(sw).toHaveAttribute("aria-checked", "true");
     await user.click(sw);
@@ -48,7 +48,7 @@ describe("品牌域名 Logo 头像与开关", () => {
     expect(sw).toHaveAttribute("aria-checked", "false");
     expect(isDomainAvatarEnabled()).toBe(false);
     expect(document.querySelector("img.row-avatar-logo")).toBeNull();
-    expect(screen.getByText("G")).toBeTruthy();
+    expect(screen.getByText("A")).toBeTruthy();
   });
 
   it("获取失败或返回 null 时静默回退首字母，支持清除本地图标缓存", async () => {
