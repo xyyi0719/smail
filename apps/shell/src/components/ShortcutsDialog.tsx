@@ -1,54 +1,42 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-
-const GROUPS: Array<{ title: string; items: Array<{ keys: string; label: string }> }> = [
-  {
-    title: "导航",
-    items: [
-      { keys: "j / ↓", label: "下一封邮件" },
-      { keys: "k / ↑", label: "上一封邮件" },
-      { keys: "Enter / o", label: "打开当前邮件" },
-      { keys: "x", label: "勾选当前邮件" },
-      { keys: "Esc", label: "逐层关闭 / 清空" },
-    ],
-  },
-  {
-    title: "邮件操作",
-    items: [
-      { keys: "r", label: "回复" },
-      { keys: "a", label: "回复全部" },
-      { keys: "f", label: "转发" },
-      { keys: "e", label: "归档 / 移动" },
-      { keys: "# / Del", label: "删除" },
-      { keys: "s", label: "切换星标" },
-      { keys: "u", label: "切换已读 / 未读" },
-    ],
-  },
-  {
-    title: "写信与全局",
-    items: [
-      { keys: "c", label: "写新邮件" },
-      { keys: "⌘K / Ctrl+K", label: "聚焦搜索" },
-      { keys: "?", label: "快捷键速查" },
-    ],
-  },
-];
+import {
+  getHoldCloseHint,
+  getShortcutGroups,
+  isMacPlatform,
+} from "../shortcutsPlatform";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  temporary?: boolean;
+  mac?: boolean;
 }
 
-/** 快捷键速查弹层（`?` 触发）。 */
-export default function ShortcutsDialog({ open, onOpenChange }: Props) {
+/** 快捷键速查弹层（`?` 常驻触发，或桌面端长按修饰键临时触发）。 */
+export default function ShortcutsDialog({
+  open,
+  onOpenChange,
+  temporary = false,
+  mac = isMacPlatform(),
+}: Props) {
+  const groups = getShortcutGroups(mac);
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="confirm-overlay" />
+        <Dialog.Overlay
+          className={
+            temporary ? "confirm-overlay shortcuts-overlay-temp" : "confirm-overlay"
+          }
+        />
         <Dialog.Content
-          className="shortcuts-dialog"
+          className={
+            temporary ? "shortcuts-dialog shortcuts-dialog-temp" : "shortcuts-dialog"
+          }
           aria-describedby={undefined}
           data-testid="shortcuts-dialog"
+          data-temporary={temporary ? "true" : undefined}
         >
           <header className="shortcuts-head">
             <Dialog.Title className="shortcuts-title">键盘快捷键</Dialog.Title>
@@ -57,7 +45,7 @@ export default function ShortcutsDialog({ open, onOpenChange }: Props) {
             </Dialog.Close>
           </header>
           <div className="shortcuts-body">
-            {GROUPS.map((group) => (
+            {groups.map((group) => (
               <section key={group.title}>
                 <h3 className="shortcuts-group-title">{group.title}</h3>
                 <ul className="shortcuts-list">
@@ -71,6 +59,11 @@ export default function ShortcutsDialog({ open, onOpenChange }: Props) {
               </section>
             ))}
           </div>
+          {temporary && (
+            <p className="shortcuts-hold-hint" data-testid="shortcuts-hold-hint">
+              {getHoldCloseHint(mac)}
+            </p>
+          )}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

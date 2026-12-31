@@ -45,6 +45,11 @@ import AddAccountModal from "./components/AddAccountModal";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import { Skeleton } from "./components/ui/skeleton";
 import { useNarrow } from "./useNarrow";
+import {
+  HOLD_SHORTCUT_DELAY_MS,
+  isHoldShortcutTriggerKey,
+  isMacPlatform,
+} from "./shortcutsPlatform";
 import { buildReplySeed } from "./quote";
 import { loadAttachmentLimits } from "./attachmentLimits";
 import { defaultFolderRank, displayFolderName, VIRTUAL_STARRED_ID } from "./folderOrder";
@@ -112,6 +117,21 @@ function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("accounts");
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [shortcutsHoldOpen, setShortcutsHoldOpen] = useState(false);
+  const holdShortcutTimerRef = useRef<number | null>(null);
+  const shortcutsHoldOpenRef = useRef(false);
+  shortcutsHoldOpenRef.current = shortcutsHoldOpen;
+  const mac = isMacPlatform();
+  const clearHoldShortcutTimer = useCallback(() => {
+    if (holdShortcutTimerRef.current !== null) {
+      window.clearTimeout(holdShortcutTimerRef.current);
+      holdShortcutTimerRef.current = null;
+    }
+  }, []);
+  const dismissHoldShortcuts = useCallback(() => {
+    clearHoldShortcutTimer();
+    setShortcutsHoldOpen(false);
+  }, [clearHoldShortcutTimer]);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [todosOpen, setTodosOpen] = useState(false);
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
@@ -1876,6 +1896,93 @@ function App() {
     handleDeleteMessages,
   ]);
 
+  // 桌面端长按修饰键临时呼出快捷键速查（Mac: ⌘；Win/Linux: 左 Alt）。
+  const canHoldShortcut =
+    !narrow &&
+    !settingsOpen &&
+    !addAccountOpen &&
+    !attachmentsOpen &&
+    !todosOpen &&
+    composeAccountId === null &&
+    !shortcutsOpen;
+
+  useEffect(() => {
+    if (!canHoldShortcut) {
+      dismissHoldShortcuts();
+      return;
+    }
+
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      const el = target as HTMLElement | null;
+      return (
+        el !== null &&
+        typeof el.tagName === "string" &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT" ||
+          el.isContentEditable)
+      );
+    };
+
+    const releaseKey = mac ? "Meta" : "Alt";
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isEditableTarget(event.target)) {
+        dismissHoldShortcuts();
+        return;
+      }
+      if (isHoldShortcutTriggerKey(event, mac)) {
+        if (event.repeat) return;
+        if (holdShortcutTimerRef.current !== null || shortcutsHoldOpenRef.current) {
+          return;
+        }
+        holdShortcutTimerRef.current = window.setTimeout(() => {
+          holdShortcutTimerRef.current = null;
+          setShortcutsHoldOpen(true);
+        }, HOLD_SHORTCUT_DELAY_MS);
+        return;
+      }
+      dismissHoldShortcuts();
+    };
+
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === releaseKey) {
+        dismissHoldShortcuts();
+      }
+    };
+
+    const onPointerDown = () => {
+      dismissHoldShortcuts();
+    };
+
+    const onBlur = () => {
+      dismissHoldShortcuts();
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden || document.visibilityState === "hidden") {
+        dismissHoldShortcuts();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      clearHoldShortcutTimer();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [canHoldShortcut, mac, clearHoldShortcutTimer, dismissHoldShortcuts]);
+
   const composeAccount = useMemo(
     () => accounts?.find((account) => account.id === composeAccountId) ?? null,
     [accounts, composeAccountId],
@@ -2006,7 +2113,19 @@ function App() {
         feedback={addAccountOpen ? feedbackContent : null}
       />
 
-      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <ShortcutsDialog
+        open={shortcutsOpen || shortcutsHoldOpen}
+        temporary={!shortcutsOpen && shortcutsHoldOpen}
+        mac={mac}
+        onOpenChange={(open) => {
+          if (open) {
+            setShortcutsOpen(true);
+          } else {
+            setShortcutsOpen(false);
+            dismissHoldShortcuts();
+          }
+        }}
+      />
 
       <AttachmentCenterModal
         open={attachmentsOpen}
