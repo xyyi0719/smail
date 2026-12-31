@@ -33,6 +33,8 @@ interface Props {
   accountId: string;
   accountEmail: string;
   onClose: () => void;
+  /** 发送成功后的回调：默认由外层提示「已发送」并收起浮窗；慢网期间若用户补写了新内容则 keepOpen=true。 */
+  onSent?: (text: string, options?: { keepOpen?: boolean }) => void;
   seed?: ComposeSeed | null;
 }
 
@@ -258,7 +260,7 @@ function withdrawConfirm(entryId: string): PendingConfirm {
  * - 可滚动主体（无框底线输入、Cc/Bcc 按需展开、正文、附件、发送结果/安全确认）
  * - 固定底部动作条（发送 + 纯/富文本 + 附件 + 自动保存时间），彻底根治内容裁切
  */
-function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) {
+function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }: Props) {
   const [form, setForm] = useState<ComposeForm>(() => ({
     ...EMPTY_FORM,
     ...(seed ?? {}),
@@ -290,6 +292,8 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
   const skipAutosaveRef = useRef(0);
   const sizeProbeRef = useRef("");
   const lastEditedRef = useRef<EditorMode>("plain");
+  /** 每次用户编辑或增删附件递增，用于识别「发送请求在途期间用户又补写了新内容」。 */
+  const editRevisionRef = useRef(0);
 
   const refreshDrafts = useCallback(async () => {
     setDraftsLoading(true);
@@ -379,17 +383,20 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
 
   const update = useCallback(
     <K extends keyof ComposeForm>(key: K, value: ComposeForm[K]) => {
+      editRevisionRef.current += 1;
       setForm((prev) => ({ ...prev, [key]: value }));
     },
     [],
   );
 
   const handlePlainChange = useCallback((text: string) => {
+    editRevisionRef.current += 1;
     lastEditedRef.current = "plain";
     setForm((prev) => ({ ...prev, bodyText: text }));
   }, []);
 
   const handleRichChange = useCallback((html: string) => {
+    editRevisionRef.current += 1;
     lastEditedRef.current = "rich";
     setForm((prev) => ({ ...prev, bodyHtml: html }));
   }, []);
@@ -495,10 +502,12 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
       setAttachmentNotice(problem);
       return;
     }
+    editRevisionRef.current += 1;
     setForm((prev) => ({ ...prev, attachments: [...prev.attachments, ...added] }));
   }, [form.attachments]);
 
   const removeAttachment = useCallback((index: number) => {
+    editRevisionRef.current += 1;
     setForm((prev) => ({
       ...prev,
       attachments: prev.attachments.filter((_, i) => i !== index),
@@ -515,6 +524,7 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
         return;
       }
 
+      const sentRevision = editRevisionRef.current;
       setSending(true);
       setFormError(null);
       setOutcome(null);
@@ -524,18 +534,34 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
       }
       try {
         const result = await invoke<SendResult>("send_message", { draft });
-        setOutcome(describeSendResult(result));
         if (result.state === "sent") {
-          setSent(true);
           draftIdRef.current = null;
           setActiveDraftId(null);
+          setSavedAt(null);
           void refreshDrafts();
+          if (editRevisionRef.current !== sentRevision) {
+            // 发送等待期间用户补写了新内容：不关闭浮窗、不锁定编辑，转为新的未保存草稿继续受保护。
+            setSent(false);
+            setOutcome(null);
+            onSent?.("原邮件已发送；发送期间补充的内容已保留为新草稿", { keepOpen: true });
+          } else {
+            setSent(true);
+            setOutcome(null);
+            if (onSent) {
+              onSent("已发送");
+            } else {
+              onClose();
+            }
+          }
         } else if (result.state === "uncertain") {
+          setOutcome(describeSendResult(result));
           draftIdRef.current = result.entryId;
           setActiveDraftId(result.entryId);
           setPendingUncertain((prev) =>
             prev.includes(result.entryId) ? prev : [...prev, result.entryId],
           );
+        } else {
+          setOutcome(describeSendResult(result));
         }
       } catch (e) {
         setOutcome({
@@ -549,7 +575,7 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
         setSending(false);
       }
     },
-    [accountId, form, mode, refreshDrafts],
+    [accountId, form, mode, refreshDrafts, onSent, onClose],
   );
 
   const confirmWithdraw = useCallback(
@@ -577,22 +603,43 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
 
   const confirmResend = useCallback(
     async (entryId: string) => {
+      const sentRevision = editRevisionRef.current;
       setPendingConfirm(null);
       setSending(true);
       setFormError(null);
       try {
         const result = await invoke<SendResult>("resend_uncertain", { entryId });
         const next = describeSendResult(result);
-        setOutcome(next);
         if (next.kind === "sent") {
-          setPendingUncertain((prev) => prev.filter((one) => one !== entryId));
-          setSent(true);
+          const remaining = pendingUncertain.filter((one) => one !== entryId);
+          setPendingUncertain(remaining);
           draftIdRef.current = null;
           setActiveDraftId(null);
+          setSavedAt(null);
           void refreshDrafts();
+          if (editRevisionRef.current !== sentRevision || remaining.length > 0) {
+            setSent(false);
+            setOutcome(null);
+            onSent?.(
+              editRevisionRef.current !== sentRevision
+                ? "原邮件已发送；发送期间补充的内容已保留为新草稿"
+                : "已发送",
+              { keepOpen: true },
+            );
+          } else {
+            setSent(true);
+            setOutcome(null);
+            if (onSent) {
+              onSent("已发送");
+            } else {
+              onClose();
+            }
+          }
         } else if (next.kind === "uncertain") {
+          setOutcome(next);
           setPendingUncertain((prev) => (prev.includes(entryId) ? prev : [...prev, entryId]));
         } else {
+          setOutcome(next);
           setPendingUncertain((prev) => prev.filter((one) => one !== entryId));
         }
       } catch (e) {
@@ -607,7 +654,7 @@ function ComposePanel({ accountId, accountEmail, onClose, seed = null }: Props) 
         setSending(false);
       }
     },
-    [refreshDrafts],
+    [pendingUncertain, refreshDrafts, onSent, onClose],
   );
 
   const handleConfirmYes = useCallback(async () => {

@@ -349,4 +349,61 @@ describe("0 账户欢迎页、删除确认与搜索键盘导航", () => {
     expect(opened).toHaveLength(1);
     expect(opened[0]!.uid).toBe(102);
   });
+
+  it("跨文件夹星标视图中同 UID 邮件只勾选一封时，批量已读仅作用于勾选的那一封（Issue #24）", async () => {
+    const backend = createBackend({
+      accounts: [makeAccount({ id: "acc-1", email: ACCOUNT_EMAIL })],
+      folders: [
+        makeFolder({ id: "f-inbox", name: "INBOX" }),
+        makeFolder({ id: "f-work", name: "工作" }),
+      ],
+      messages: [
+        makeMessage({
+          id: "m-inbox-202",
+          accountId: "acc-1",
+          folderId: "f-inbox",
+          uid: 202,
+          subject: "收件箱同UID星标信",
+          flags: FLAG_FLAGGED,
+          internalDate: 1_700_000_200_000,
+        }),
+        makeMessage({
+          id: "m-work-202",
+          accountId: "acc-1",
+          folderId: "f-work",
+          uid: 202,
+          subject: "工作夹同UID星标信",
+          flags: FLAG_FLAGGED,
+          internalDate: 1_700_000_100_000,
+        }),
+      ],
+    });
+    const { user } = await renderApp(backend);
+    await settle();
+
+    // 切换到侧栏「星标邮件」视图。
+    await user.click(screen.getByRole("button", { name: /星标邮件/ }));
+    await settle();
+
+    const checkboxes = screen.getAllByRole("button", { name: "勾选此邮件" });
+    expect(checkboxes).toHaveLength(2);
+
+    // 仅勾选第一封（f-inbox 的 uid=202）。
+    await user.click(checkboxes[0]!);
+    await settle();
+    expect(screen.getByText("已选 1 封")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "批量标为已读" }));
+    await settle();
+
+    const flagCalls = backend.callsTo("set_message_flag");
+    expect(flagCalls).toHaveLength(1);
+    expect(flagCalls[0]!.args).toMatchObject({
+      accountId: "acc-1",
+      folderId: "f-inbox",
+      uid: 202,
+      flag: "seen",
+      value: true,
+    });
+  });
 });
