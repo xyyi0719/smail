@@ -855,7 +855,9 @@
   align-items: center;
   padding: 14px 16px;
 }
-.settings-action-row {
+.settings-action-row,
+.settings-action-row + .settings-switch-row,
+.settings-switch-row + .settings-switch-row {
   border-top: 1px solid var(--line);
 }
 .settings-switch-row .settings-row-copy,
