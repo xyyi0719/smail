@@ -52,11 +52,6 @@
   padding: 0;
 }
 
-.row-avatar.row-avatar-brand-full {
-  border-color: var(--line);
-  padding: 0;
-}
-
 /* 桌面侧栏底部账户切换图标 */
 .sidebar-account-brand {
   flex: none;

@@ -147,7 +147,10 @@ test.describe("桌面 UI 冒烟", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await app.openFolder();
     await page.getByTestId("settings-toggle").click();
+    await page.getByTestId("account-item").first().getByRole("button").click();
     await page.getByRole("button", { name: "忘记凭据" }).click();
+    await expect(page.getByTestId("forget-credential-confirm")).toBeVisible();
+    await page.getByRole("button", { name: "确认移除" }).click();
 
     const notice = page.getByTestId("app-notice");
     await expect(notice).toBeVisible();

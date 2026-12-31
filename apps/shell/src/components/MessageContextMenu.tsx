@@ -12,6 +12,8 @@ import {
   MailOpen,
   Reply,
   ReplyAll,
+  ShieldAlert,
+  ShieldCheck,
   Square,
   Star,
   Trash2,
@@ -32,16 +34,21 @@ interface Props {
   checked: boolean;
   folders: Folder[];
   currentFolderId: string | null;
+  isJunkView?: boolean;
   onClose: () => void;
   onToggleSeen?: (message: Message) => void | Promise<void>;
   onToggleStar: (message: Message) => void | Promise<void>;
   onToggleCheck?: (id: string) => void;
   onReply?: (message: Message, kind: "reply" | "reply_all" | "forward") => void | Promise<void>;
   onArchive?: (message: Message) => void | Promise<void>;
+  onMarkJunk?: (message: Message) => void | Promise<void>;
+  onNotJunk?: (message: Message) => void | Promise<void>;
   onMove?: (message: Message, destination: Folder) => void | Promise<void>;
   onDelete?: (message: Message) => void | Promise<void>;
   onBatchFlag?: (flag: FlagTarget, value: boolean) => void | Promise<void>;
   onBatchArchive?: () => void | Promise<void>;
+  onBatchMarkJunk?: () => void | Promise<void>;
+  onBatchNotJunk?: () => void | Promise<void>;
   onBatchMove?: (destination: Folder) => void | Promise<void>;
   onBatchDelete?: () => void | Promise<void>;
 }
@@ -61,16 +68,21 @@ export default function MessageContextMenu({
   checked,
   folders,
   currentFolderId,
+  isJunkView = false,
   onClose,
   onToggleSeen,
   onToggleStar,
   onToggleCheck,
   onReply,
   onArchive,
+  onMarkJunk,
+  onNotJunk,
   onMove,
   onDelete,
   onBatchFlag,
   onBatchArchive,
+  onBatchMarkJunk,
+  onBatchNotJunk,
   onBatchMove,
   onBatchDelete,
 }: Props) {
@@ -291,9 +303,63 @@ export default function MessageContextMenu({
         </>
       )}
 
-      {(onArchive || onBatchArchive || canMove || onDelete || onBatchDelete) && (
-        <div className="ctx-menu-sep" role="separator" />
-      )}
+      {(onArchive ||
+        onBatchArchive ||
+        onMarkJunk ||
+        onNotJunk ||
+        onBatchMarkJunk ||
+        onBatchNotJunk ||
+        canMove ||
+        onDelete ||
+        onBatchDelete) && <div className="ctx-menu-sep" role="separator" />}
+
+      {isJunkView
+        ? isBatch
+          ? onBatchNotJunk && (
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => runAndClose(onBatchNotJunk)}
+              >
+                <ShieldCheck size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="ctx-menu-label">不是垃圾邮件</span>
+              </button>
+            )
+          : onNotJunk && (
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => runAndClose(() => onNotJunk(state.message))}
+              >
+                <ShieldCheck size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="ctx-menu-label">不是垃圾邮件</span>
+              </button>
+            )
+        : isBatch
+          ? onBatchMarkJunk && (
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => runAndClose(onBatchMarkJunk)}
+              >
+                <ShieldAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="ctx-menu-label">移到垃圾箱</span>
+              </button>
+            )
+          : onMarkJunk && (
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => runAndClose(() => onMarkJunk(state.message))}
+              >
+                <ShieldAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="ctx-menu-label">移到垃圾箱</span>
+              </button>
+            )}
 
       {isBatch
         ? onBatchArchive && (

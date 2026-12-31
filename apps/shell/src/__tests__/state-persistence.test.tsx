@@ -79,11 +79,14 @@ describe("重新拉取列表后状态不丢", () => {
     ).toBeNull();
 
     // 再同步一次：同步会触发应用重新拉文件夹与邮件列表。
-    // 授权码在设置里（模态）：先打开设置再填。
+    // 授权码在设置里（模态）：先打开设置，进入账户详情并展开「更换授权码」。
     await openSettings();
+    await user.click(screen.getByRole("button", { name: ACCOUNT_EMAIL }));
+    await settle();
+    await user.click(screen.getByTestId("account-change-credential-btn"));
     const input = screen.getByLabelText(/IMAP 授权码/);
     await user.type(input, "sync-credential");
-    await user.click(screen.getByRole("button", { name: "同步" }));
+    await user.click(screen.getByTestId("account-sync-now"));
     await settle();
 
     // 点击「收件箱」会触发一次增量刷新（#62），设置内再点「同步」会带授权码同步一次。

@@ -18,13 +18,18 @@ interface Props {
   onQuickToggleSeen?: (message: Message) => void | Promise<void>;
   onQuickArchive?: (message: Message) => void | Promise<void>;
   onQuickDelete?: (message: Message) => void | Promise<void>;
+  onQuickMarkJunk?: (message: Message) => void | Promise<void>;
+  onQuickNotJunk?: (message: Message) => void | Promise<void>;
   /** 右键菜单与移动子菜单所需文件夹列表及回调。 */
   folders?: Folder[];
   currentFolderId?: string | null;
+  isJunkView?: boolean;
   onMove?: (message: Message, destination: Folder) => void | Promise<void>;
   onReply?: (message: Message, kind: "reply" | "reply_all" | "forward") => void | Promise<void>;
   onBatchFlag?: (flag: FlagTarget, value: boolean) => void | Promise<void>;
   onBatchArchive?: () => void | Promise<void>;
+  onBatchMarkJunk?: () => void | Promise<void>;
+  onBatchNotJunk?: () => void | Promise<void>;
   onBatchMove?: (destination: Folder) => void | Promise<void>;
   onBatchDelete?: () => void | Promise<void>;
   /** 多选批量态：已勾选的唯一消息 ID 集合。 */
@@ -64,12 +69,17 @@ function MessageList({
   onQuickToggleSeen,
   onQuickArchive,
   onQuickDelete,
+  onQuickMarkJunk,
+  onQuickNotJunk,
   folders = [],
   currentFolderId = null,
+  isJunkView = false,
   onMove,
   onReply,
   onBatchFlag,
   onBatchArchive,
+  onBatchMarkJunk,
+  onBatchNotJunk,
   onBatchMove,
   onBatchDelete,
   selectedIds,
@@ -342,16 +352,21 @@ function MessageList({
           checked={selectedIds?.has(liveContextMenu.message.id) ?? false}
           folders={folders}
           currentFolderId={currentFolderId}
+          isJunkView={isJunkView}
           onClose={() => setContextMenu(null)}
           onToggleSeen={onQuickToggleSeen}
           onToggleStar={toggleStar}
           onToggleCheck={onToggleCheck}
           onReply={onReply}
           onArchive={onQuickArchive}
+          onMarkJunk={onQuickMarkJunk}
+          onNotJunk={onQuickNotJunk}
           onMove={onMove}
           onDelete={onQuickDelete}
           onBatchFlag={onBatchFlag}
           onBatchArchive={onBatchArchive}
+          onBatchMarkJunk={onBatchMarkJunk}
+          onBatchNotJunk={onBatchNotJunk}
           onBatchMove={onBatchMove}
           onBatchDelete={onBatchDelete}
         />
