@@ -376,6 +376,23 @@
 .folder-group-body > * + * {
   margin-top: 2px;
 }
+.folder-tree-group-label {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+  font-weight: 500;
+  user-select: none;
+}
+.folder-tree-group-label svg {
+  flex: none;
+  margin-right: 8px;
+  opacity: 0.72;
+}
 .folder-reset-btn {
   flex: none;
   display: inline-flex;
@@ -1629,6 +1646,52 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.reader-junk-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 0 0 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  font-size: 12.5px;
+  color: var(--warning);
+}
+.reader-junk-banner-text {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 10px;
+  font-weight: 500;
+}
+.reader-junk-banner-text svg {
+  flex: none;
+  margin-right: 7px;
+}
+.reader-junk-banner-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reader-junk-banner-btn svg {
+  flex: none;
+  margin-right: 5px;
+  color: var(--success);
+}
+.reader-junk-banner-btn:hover {
+  background: var(--wash);
+  border-color: var(--text-tertiary);
+}
 
 .message-body {
   margin: 0;
@@ -2533,6 +2596,15 @@
     color: var(--nav-active-ink);
     font-weight: 600;
   }
+  .mob-sheet-group-label {
+    display: flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+  }
   .mob-sheet-item-text {
     flex: 1 1 auto;
     min-width: 0;
@@ -2666,6 +2738,14 @@
   color: var(--brand);
   border-color: var(--brand);
   font-weight: 600;
+}
+.list-action-btn-danger {
+  color: var(--danger);
+}
+.list-action-btn-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .row-unified-account {
   display: inline-block;
