@@ -44,6 +44,7 @@ import { useNarrow } from "./useNarrow";
 import { buildReplySeed } from "./quote";
 import { loadAttachmentLimits } from "./attachmentLimits";
 import { displayFolderName, VIRTUAL_STARRED_ID } from "./folderOrder";
+import { isAutoCloseOnAccountSwitchEnabled } from "./readingPrefs";
 import { groupMessagesIntoThreads } from "./threading";
 import {
   addTodoFromMessage,
@@ -209,6 +210,8 @@ function App() {
   const activeBodyRef = useRef<MessageBody | null>(null);
   /** 用户在阅读当前邮件期间主动标为未读时记下其 key，防止 1s 自动已读立刻翻回去。 */
   const manualUnreadKeyRef = useRef<string | null>(null);
+  /** 记录上一次非空/当前 accountId，用于识别真正的跨账号切换。 */
+  const prevAccountIdRef = useRef<string | null>(null);
   const activeScopeRef = useRef<{
     accountId: string | null;
     folderId: string | null;
@@ -321,13 +324,20 @@ function App() {
   }, [accounts, accountId]);
 
   useEffect(() => {
+    if (
+      pendingOpen &&
+      pendingOpen.accountId === accountId &&
+      pendingOpen.folderId === folderId
+    ) {
+      return;
+    }
     if (folders.length > 0 && (folderId === null || !folders.some((f) => f.id === folderId))) {
       const inbox = folders.find(
         (f) => f.name.includes("收件") || f.name.toLowerCase() === "inbox",
       );
       setFolderId(inbox?.id ?? folders[0]!.id);
     }
-  }, [folders, folderId]);
+  }, [folders, folderId, accountId, pendingOpen]);
 
   useEffect(() => {
     void refresh();
@@ -427,15 +437,31 @@ function App() {
   }, [refresh]);
 
   useEffect(() => {
-    setStarredView(false);
-    setUnifiedInboxView(false);
+    const prevAccountId = prevAccountIdRef.current;
+    prevAccountIdRef.current = accountId;
+
     if (!accountId) {
+      setStarredView(false);
+      setUnifiedInboxView(false);
       setFolders([]);
       setFolderId(null);
       setMessages([]);
       setMessage(null);
+      activeBodyRef.current = null;
+      manualUnreadKeyRef.current = null;
+      setAttachmentError(null);
       setSelectedIds(new Set());
       return;
+    }
+    if (prevAccountId && prevAccountId !== accountId) {
+      setStarredView(false);
+      setUnifiedInboxView(false);
+      if (isAutoCloseOnAccountSwitchEnabled()) {
+        setMessage(null);
+        activeBodyRef.current = null;
+        manualUnreadKeyRef.current = null;
+        setAttachmentError(null);
+      }
     }
     void invoke<Folder[]>("list_folders", { accountId })
       .then(setFolders)
@@ -520,7 +546,12 @@ function App() {
   );
 
   useEffect(() => {
-    if (!pendingOpen || folderId !== pendingOpen.folderId || messages.length === 0) {
+    if (
+      !pendingOpen ||
+      accountId !== pendingOpen.accountId ||
+      folderId !== pendingOpen.folderId ||
+      messages.length === 0
+    ) {
       return;
     }
     const found = messages.find(
@@ -533,7 +564,7 @@ function App() {
       setMessage(found);
       setPendingOpen(null);
     }
-  }, [pendingOpen, folderId, messages]);
+  }, [pendingOpen, accountId, folderId, messages]);
 
   const handleDeleteAccount = useCallback(
     async (id: string) => {
