@@ -19,7 +19,181 @@ export interface FolderLayout {
   other: NavFolderItem[];
 }
 
+export type FolderRole = "trash" | "junk";
+
+export interface FolderRoleOverrides {
+  trash?: string;
+  junk?: string;
+}
+
+export interface MyFolderTreeNode {
+  key: string;
+  label: string;
+  fullPath: string;
+  depth: number;
+  /** 真实 IMAP 文件夹；仅作路径分组前缀时为 `null`。 */
+  folder: Folder | null;
+  /** 关联的导航项（支持被拖入「我的文件夹」的虚拟项）。 */
+  item: NavFolderItem | null;
+  children: MyFolderTreeNode[];
+}
+
 const ORDER_KEY_PREFIX = "smail.folderOrder.";
+const MY_FOLDERS_OPEN_PREFIX = "smail.myFoldersOpen.";
+const FOLDER_ROLES_PREFIX = "smail.folderRoles.";
+
+const AUTO_TRASH_KEYS = [
+  "trash",
+  "deleted",
+  "deleted items",
+  "deleted messages",
+  "bin",
+  "[gmail]/trash",
+  "已删除",
+  "废纸篓",
+  "回收站",
+  "垃圾桶",
+] as const;
+
+const AUTO_JUNK_KEYS = [
+  "junk",
+  "spam",
+  "junk e-mail",
+  "junk email",
+  "bulk mail",
+  "[gmail]/spam",
+  "垃圾邮件",
+  "垃圾箱",
+] as const;
+
+const WRAPPER_CONTAINER_KEYS = [
+  "其他文件夹",
+  "其它文件夹",
+  "other folders",
+  "other",
+] as const;
+
+function matchesExactKey(folder: Folder, keys: readonly string[]): boolean {
+  const name = folder.name.trim().toLowerCase();
+  const raw = (folder.rawName ?? "").trim().toLowerCase();
+  return keys.includes(name) || keys.includes(raw);
+}
+
+export function isAutoTrashFolder(folder: Folder): boolean {
+  return matchesExactKey(folder, AUTO_TRASH_KEYS);
+}
+
+export function isAutoJunkFolder(folder: Folder): boolean {
+  return matchesExactKey(folder, AUTO_JUNK_KEYS);
+}
+
+/** 读取某个账户手动指定的 Trash/Junk 文件夹 ID 映射。 */
+export function loadFolderRoleOverrides(accountId: string | null): FolderRoleOverrides {
+  if (!accountId) return {};
+  try {
+    const raw = window.localStorage.getItem(FOLDER_ROLES_PREFIX + accountId);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<FolderRoleOverrides>;
+    const out: FolderRoleOverrides = {};
+    if (typeof parsed.trash === "string" && parsed.trash.trim() !== "") {
+      out.trash = parsed.trash;
+    }
+    if (typeof parsed.junk === "string" && parsed.junk.trim() !== "") {
+      out.junk = parsed.junk;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 保存某个账户的手动 Trash/Junk 文件夹映射，同一文件夹不会同时绑定两个角色。 */
+export function saveFolderRoleOverride(
+  accountId: string,
+  role: FolderRole,
+  folderId: string | null,
+): FolderRoleOverrides {
+  const current = loadFolderRoleOverrides(accountId);
+  const next: FolderRoleOverrides = { ...current };
+  if (folderId) {
+    next[role] = folderId;
+    const other: FolderRole = role === "trash" ? "junk" : "trash";
+    if (next[other] === folderId) {
+      delete next[other];
+    }
+  } else {
+    delete next[role];
+  }
+  try {
+    if (!next.trash && !next.junk) {
+      window.localStorage.removeItem(FOLDER_ROLES_PREFIX + accountId);
+    } else {
+      window.localStorage.setItem(FOLDER_ROLES_PREFIX + accountId, JSON.stringify(next));
+    }
+  } catch {
+    // localStorage 不可用时退化为内存态
+  }
+  return next;
+}
+
+/** 判断文件夹是否为「已删除」（Trash），优先遵循按账号保存的手动指定。 */
+export function isTrashFolder(
+  folder: Folder | null | undefined,
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
+): boolean {
+  if (!folder) return false;
+  const eff = overrides ?? loadFolderRoleOverrides(accountId ?? null);
+  if (eff.trash === folder.id) return true;
+  if (eff.junk === folder.id) return false;
+  return isAutoTrashFolder(folder);
+}
+
+/** 判断文件夹是否为「垃圾箱」（Junk/Spam），优先遵循按账号保存的手动指定。 */
+export function isJunkFolder(
+  folder: Folder | null | undefined,
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
+): boolean {
+  if (!folder) return false;
+  const eff = overrides ?? loadFolderRoleOverrides(accountId ?? null);
+  if (eff.junk === folder.id) return true;
+  if (eff.trash === folder.id) return false;
+  return isAutoJunkFolder(folder);
+}
+
+/** 查找当前账户的「已删除」文件夹（手动指定优先）。 */
+export function findTrashFolder(
+  folders: Folder[],
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
+): Folder | null {
+  const eff = overrides ?? loadFolderRoleOverrides(accountId ?? null);
+  if (eff.trash) {
+    const mapped = folders.find((f) => f.id === eff.trash);
+    if (mapped) return mapped;
+  }
+  return folders.find((f) => f.id !== eff.junk && isAutoTrashFolder(f)) ?? null;
+}
+
+/** 查找当前账户的「垃圾箱」文件夹（手动指定优先）。 */
+export function findJunkFolder(
+  folders: Folder[],
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
+): Folder | null {
+  const eff = overrides ?? loadFolderRoleOverrides(accountId ?? null);
+  if (eff.junk) {
+    const mapped = folders.find((f) => f.id === eff.junk);
+    if (mapped) return mapped;
+  }
+  return folders.find((f) => f.id !== eff.trash && isAutoJunkFolder(f)) ?? null;
+}
+
+/** 查找当前账户的「收件箱」文件夹。 */
+export function findInboxFolder(folders: Folder[]): Folder | null {
+  return folders.find((f) => defaultFolderRank(f) === 0) ?? null;
+}
 
 /**
  * 将常见 IMAP 系统文件夹英文原名规范化为中文展示名，保留服务器 `rawName` 与用户自定义子目录不变。
@@ -48,20 +222,11 @@ export function displayFolderName(folder: Folder): string {
   ) {
     return "已发送";
   }
-  if (
-    matchesExact([
-      "trash",
-      "deleted",
-      "deleted items",
-      "deleted messages",
-      "bin",
-      "[gmail]/trash",
-    ])
-  ) {
+  if (matchesExact(AUTO_TRASH_KEYS)) {
     return "已删除";
   }
-  if (matchesExact(["junk", "spam", "junk e-mail", "junk email", "[gmail]/spam"])) {
-    return "垃圾邮件";
+  if (matchesExact(AUTO_JUNK_KEYS)) {
+    return "垃圾箱";
   }
   if (matchesExact(["archive", "archives", "[gmail]/all mail"])) return "归档";
   if (matchesExact(["starred", "flagged", "[gmail]/starred"])) return "星标邮件";
@@ -69,12 +234,49 @@ export function displayFolderName(folder: Folder): string {
   return folder.name;
 }
 
+/** 按文件夹真实分隔符（缺省回退 `/`）拆分路径层级。 */
+export function getFolderSegments(folder: Folder): string[] {
+  const delim = folder.delimiter && folder.delimiter.length > 0 ? folder.delimiter : "/";
+  const rawPath = folder.name.trim();
+  if (!rawPath) return [folder.rawName.trim() || folder.id];
+  const parts = rawPath
+    .split(delim)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+  return parts.length > 0 ? parts : [rawPath];
+}
+
+/** 返回用于悬停提示与语义区分的完整路径名。 */
+export function folderFullPath(folder: Folder): string {
+  const normalized = displayFolderName(folder);
+  if (normalized !== folder.name) return normalized;
+  return folder.name.trim() || folder.rawName;
+}
+
+/** 返回用于侧栏和列表顶栏显示的短名（不改变底层 `id` / `rawName` / 路径）。 */
+export function folderShortName(folder: Folder): string {
+  const normalized = displayFolderName(folder);
+  if (normalized !== folder.name) return normalized;
+  const segments = getFolderSegments(folder);
+  return segments[segments.length - 1] ?? normalized;
+}
+
+export function isWrapperContainerName(name: string): boolean {
+  return WRAPPER_CONTAINER_KEYS.includes(
+    name.trim().toLowerCase() as (typeof WRAPPER_CONTAINER_KEYS)[number],
+  );
+}
+
 /**
- * 默认主列表顺序（#30：首屏直接展示收件箱、星标、草稿箱、发件箱、已发送、已删除、订阅邮件）：
- * 0 收件箱 → 1 星标邮件 → 2 草稿箱 → 3 发件箱 → 4 已发送 → 5 已删除 → 6 订阅邮件；
- * 返回 `null` 的其余文件夹统一归入「其他 N 个文件夹」。
+ * 默认主列表顺序（#64 / #65）：
+ * 0 收件箱 → 1 星标邮件 → 2 草稿箱 → 3 发件箱 → 4 已发送 → 5 已删除 → 6 垃圾箱；
+ * 返回 `null` 的其余文件夹（含订阅邮件与用户自建目录）统一归入「我的文件夹」。
  */
-export function defaultFolderRank(folder: Folder): number | null {
+export function defaultFolderRank(
+  folder: Folder,
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
+): number | null {
   const label = displayFolderName(folder).toLowerCase();
   const raw = (folder.rawName ?? "").trim().toLowerCase();
   if (label === "收件箱" || label.includes("收件") || raw === "inbox") return 0;
@@ -92,18 +294,8 @@ export function defaultFolderRank(folder: Folder): number | null {
   ) {
     return 4;
   }
-  if (
-    label.includes("已删除") ||
-    label.includes("垃圾桶") ||
-    label.includes("废纸篓") ||
-    raw === "trash" ||
-    raw === "deleted" ||
-    raw === "deleted items" ||
-    raw === "deleted messages"
-  ) {
-    return 5;
-  }
-  if (label.includes("订阅") || raw === "subscriptions") return 6;
+  if (isTrashFolder(folder, accountId, overrides)) return 5;
+  if (isJunkFolder(folder, accountId, overrides)) return 6;
   return null;
 }
 
@@ -117,7 +309,10 @@ export function isSentFolder(folder: Folder | null | undefined): boolean {
 export function buildFolderLayout(
   folders: Folder[],
   saved: FolderOrderState | null,
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
 ): FolderLayout {
+  const effOverrides = overrides ?? loadFolderRoleOverrides(accountId ?? null);
   const allItems = new Map<string, NavFolderItem>();
   const defaultPrimary: Array<{ rank: number; item: NavFolderItem }> = [];
   const defaultOther: NavFolderItem[] = [];
@@ -125,7 +320,7 @@ export function buildFolderLayout(
 
   for (const folder of folders) {
     const label = displayFolderName(folder);
-    const rank = defaultFolderRank(folder);
+    const rank = defaultFolderRank(folder, accountId, effOverrides);
     const item: NavFolderItem = { kind: "folder", id: folder.id, folder, label };
     allItems.set(item.id, item);
     if (rank === 1) hasRealStarred = true;
@@ -189,6 +384,182 @@ export function buildFolderLayout(
   }
 
   return { primary, other };
+}
+
+/**
+ * 将「我的文件夹」扁平项构建为真实路径树：
+ * - 优先使用 `folder.delimiter`，缺省回退 `/`；
+ * - 纯容器型空父节点（如无邮件的 `其他文件夹` 且作为子路径前缀）自动折叠去重，
+ *   有邮件或无子项的父文件夹始终保留可点击；
+ * - 不同父级下的同名子文件夹（如 `Work/归档` 与 `Personal/归档`）保持独立路径与分组，绝不误合并。
+ */
+export function buildMyFolderTree(
+  items: NavFolderItem[],
+  counts?: Record<string, number>,
+): { roots: MyFolderTreeNode[]; folderCount: number } {
+  interface MutableNode {
+    key: string;
+    label: string;
+    fullPath: string;
+    folder: Folder | null;
+    item: NavFolderItem | null;
+    children: MutableNode[];
+    childMap: Map<string, MutableNode>;
+  }
+
+  const roots: MutableNode[] = [];
+  const rootMap = new Map<string, MutableNode>();
+
+  const ensureNode = (
+    list: MutableNode[],
+    map: Map<string, MutableNode>,
+    seg: string,
+    fullPath: string,
+    key: string,
+  ): MutableNode => {
+    let existing = map.get(seg);
+    if (!existing) {
+      existing = {
+        key,
+        label: seg,
+        fullPath,
+        folder: null,
+        item: null,
+        children: [],
+        childMap: new Map(),
+      };
+      map.set(seg, existing);
+      list.push(existing);
+    }
+    return existing;
+  };
+
+  for (const item of items) {
+    if (item.kind !== "folder") {
+      const key = `__item__:${item.id}`;
+      const node: MutableNode = {
+        key,
+        label: item.label,
+        fullPath: item.label,
+        folder: null,
+        item,
+        children: [],
+        childMap: new Map(),
+      };
+      roots.push(node);
+      continue;
+    }
+
+    const folder = item.folder;
+    const delim = folder.delimiter && folder.delimiter.length > 0 ? folder.delimiter : "/";
+    const normalized = displayFolderName(folder);
+    const segments = normalized !== folder.name ? [normalized] : getFolderSegments(folder);
+
+    let list = roots;
+    let map = rootMap;
+    let pathAcc = "";
+    let keyAcc = "";
+    let current: MutableNode | null = null;
+
+    for (let i = 0; i < segments.length; i += 1) {
+      const seg = segments[i]!;
+      pathAcc = i === 0 ? seg : `${pathAcc}${delim}${seg}`;
+      keyAcc = i === 0 ? seg : `${keyAcc}\0${seg}`;
+      current = ensureNode(list, map, seg, pathAcc, keyAcc);
+      list = current.children;
+      map = current.childMap;
+    }
+
+    if (current) {
+      if (current.folder === null) {
+        current.folder = folder;
+        current.item = item;
+        current.fullPath = folderFullPath(folder);
+      } else {
+        // 极端情况下同路径存在不同 folder.id，按独立节点保留，绝不吞并。
+        const dupNode: MutableNode = {
+          key: `${keyAcc}\0__id__:${folder.id}`,
+          label: segments[segments.length - 1] ?? folder.name,
+          fullPath: folderFullPath(folder),
+          folder,
+          item,
+          children: [],
+          childMap: new Map(),
+        };
+        roots.push(dupNode);
+      }
+    }
+  }
+
+  let folderCount = 0;
+
+  const finalizeNodes = (nodes: MutableNode[], depth: number): MyFolderTreeNode[] => {
+    const out: MyFolderTreeNode[] = [];
+    for (const node of nodes) {
+      const hasChildren = node.children.length > 0;
+      const ownCount = node.folder ? (counts?.[node.folder.id] ?? 0) : 0;
+      const shouldUnwrap =
+        isWrapperContainerName(node.label) &&
+        hasChildren &&
+        (node.folder === null || ownCount === 0);
+
+      if (shouldUnwrap) {
+        out.push(...finalizeNodes(node.children, depth));
+        continue;
+      }
+
+      if (node.folder !== null || node.item !== null) {
+        folderCount += 1;
+      }
+      const children = finalizeNodes(node.children, depth + 1);
+      out.push({
+        key: node.folder ? `f:${node.folder.id}` : `g:${node.key}`,
+        label: node.label,
+        fullPath: node.fullPath,
+        depth,
+        folder: node.folder,
+        item: node.item,
+        children,
+      });
+    }
+    return out;
+  };
+
+  return { roots: finalizeNodes(roots, 0), folderCount };
+}
+
+/** 按深度优先展开树节点，便于侧栏与移动端弹层统一缩进渲染。 */
+export function flattenMyFolderTree(roots: MyFolderTreeNode[]): MyFolderTreeNode[] {
+  const out: MyFolderTreeNode[] = [];
+  const visit = (nodes: MyFolderTreeNode[]) => {
+    for (const node of nodes) {
+      out.push(node);
+      if (node.children.length > 0) {
+        visit(node.children);
+      }
+    }
+  };
+  visit(roots);
+  return out;
+}
+
+/** 读取某个账户「我的文件夹」展开/折叠状态（默认折叠）。 */
+export function loadMyFoldersOpen(accountId: string | null): boolean {
+  if (!accountId) return false;
+  try {
+    return window.localStorage.getItem(MY_FOLDERS_OPEN_PREFIX + accountId) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** 保存某个账户「我的文件夹」展开/折叠状态。 */
+export function saveMyFoldersOpen(accountId: string, open: boolean): void {
+  try {
+    window.localStorage.setItem(MY_FOLDERS_OPEN_PREFIX + accountId, String(open));
+  } catch {
+    // ignore
+  }
 }
 
 /** 拖拽移动某个文件夹项到目标分组/位置，返回新的持久化顺序状态。 */

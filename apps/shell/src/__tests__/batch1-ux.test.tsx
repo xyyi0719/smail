@@ -32,14 +32,22 @@ describe("第一批体验优化（#4 #5 #6 #9 #25 #30）", () => {
     expect(displayFolderName(folders[2]!)).toBe("已发送");
     expect(displayFolderName(folders[3]!)).toBe("发件箱");
     expect(displayFolderName(folders[4]!)).toBe("已删除");
-    expect(displayFolderName(folders[5]!)).toBe("垃圾邮件");
+    expect(displayFolderName(folders[5]!)).toBe("垃圾箱");
     // 不误伤用户自建子目录
     expect(displayFolderName(folders[6]!)).toBe("Projects/Drafts");
 
     const layout = buildFolderLayout(folders, null);
     const primaryLabels = layout.primary.map((item) => item.label);
-    expect(primaryLabels).toEqual(["收件箱", "星标邮件", "草稿箱", "发件箱", "已发送", "已删除"]);
-    expect(layout.other.map((item) => item.label)).toEqual(["垃圾邮件", "Projects/Drafts"]);
+    expect(primaryLabels).toEqual([
+      "收件箱",
+      "星标邮件",
+      "草稿箱",
+      "发件箱",
+      "已发送",
+      "已删除",
+      "垃圾箱",
+    ]);
+    expect(layout.other.map((item) => item.label)).toEqual(["Projects/Drafts"]);
   });
 
   it("#5：密送提示仅在展开密送栏时就近显示且不再出现误导文案", async () => {

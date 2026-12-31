@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Send,
   Settings,
+  ShieldAlert,
   Star,
   Trash2,
 } from "lucide-react";
@@ -26,12 +27,23 @@ import { PROVIDER_SHORT_LABELS } from "../types";
 import { avatarHue } from "../avatar";
 import {
   buildFolderLayout,
+  buildMyFolderTree,
   clearFolderOrder,
   defaultFolderRank,
+  flattenMyFolderTree,
+  isJunkFolder,
+  isTrashFolder,
   loadFolderOrder,
+  loadFolderRoleOverrides,
+  loadMyFoldersOpen,
   moveNavItem,
   saveFolderOrder,
+  saveFolderRoleOverride,
+  saveMyFoldersOpen,
   type FolderOrderState,
+  type FolderRole,
+  type FolderRoleOverrides,
+  type MyFolderTreeNode,
   type NavFolderBucket,
   type NavFolderItem,
 } from "../folderOrder";
@@ -39,9 +51,13 @@ import {
 export type BadgeTone = "inbox" | "starred" | "alert" | "neutral";
 
 /** 根据文件夹语义返回气泡色调。 */
-export function badgeToneForItem(item: NavFolderItem): BadgeTone {
+export function badgeToneForItem(
+  item: NavFolderItem,
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
+): BadgeTone {
   if (item.kind === "starred") return "starred";
-  const rank = defaultFolderRank(item.folder);
+  const rank = defaultFolderRank(item.folder, accountId, overrides);
   if (rank === 0) return "inbox";
   if (rank === 1) return "starred";
   if (rank === 3) return "alert";
@@ -64,8 +80,8 @@ interface PointerDragState {
 
 /**
  * 桌面左侧导航栏（240px）：当前账户头部、写信单按钮、
- * 可自定义指针拖拽排序的文件夹列表（「其他 N 个文件夹」默认折叠，无原生残影）、
- * 点击收件箱/所有收件箱即触发增量刷新、右键其他文件夹刷新、
+ * 可自定义指针拖拽排序的文件夹列表（「我的文件夹」按真实路径去重展示且默认折叠，无原生残影）、
+ * 点击收件箱/所有收件箱即触发增量刷新、右键文件夹支持刷新/指定已删除或垃圾箱/清空、
  * 账户快速切换与设置 / 快捷键入口。
  */
 export default function FolderNav({
@@ -89,6 +105,9 @@ export default function FolderNav({
   onSync,
   syncing = false,
   syncDisabled = false,
+  onEmptyFolder,
+  folderRoles,
+  onFolderRolesChange,
   accounts,
   accountId,
   syncStates,
@@ -120,6 +139,9 @@ export default function FolderNav({
   onSync?: () => void;
   syncing?: boolean;
   syncDisabled?: boolean;
+  onEmptyFolder?: (folder: Folder, role: FolderRole) => void;
+  folderRoles?: FolderRoleOverrides;
+  onFolderRolesChange?: (next: FolderRoleOverrides) => void;
   accounts: Account[];
   accountId: string | null;
   syncStates?: Record<string, SyncState>;
@@ -142,7 +164,11 @@ export default function FolderNav({
   const [savedOrder, setSavedOrder] = useState<FolderOrderState | null>(() =>
     loadFolderOrder(accountId),
   );
-  const [otherOpen, setOtherOpen] = useState(false);
+  const [localRoles, setLocalRoles] = useState<FolderRoleOverrides>(() =>
+    loadFolderRoleOverrides(accountId),
+  );
+  const effectiveRoles = folderRoles ?? localRoles;
+  const [otherOpen, setOtherOpen] = useState<boolean>(() => loadMyFoldersOpen(accountId));
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [dropOtherHeader, setDropOtherHeader] = useState(false);
@@ -185,11 +211,21 @@ export default function FolderNav({
 
   useEffect(() => {
     setSavedOrder(loadFolderOrder(accountId));
+    setLocalRoles(loadFolderRoleOverrides(accountId));
+    setOtherOpen(loadMyFoldersOpen(accountId));
   }, [accountId]);
 
   const layout = useMemo(
-    () => buildFolderLayout(folders, savedOrder),
-    [folders, savedOrder],
+    () => buildFolderLayout(folders, savedOrder, accountId, effectiveRoles),
+    [folders, savedOrder, accountId, effectiveRoles],
+  );
+  const myFolderTree = useMemo(
+    () => buildMyFolderTree(layout.other, counts),
+    [layout.other, counts],
+  );
+  const flatMyFolders = useMemo(
+    () => flattenMyFolderTree(myFolderTree.roots),
+    [myFolderTree.roots],
   );
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -197,7 +233,15 @@ export default function FolderNav({
   const accountIdRef = useRef(accountId);
   accountIdRef.current = accountId;
 
-  // 如果当前选中文件夹位于「其他」分组内，自动展开避免丢失高亮定位。
+  const toggleOtherOpen = () => {
+    setOtherOpen((prev) => {
+      const next = !prev;
+      if (accountIdRef.current) saveMyFoldersOpen(accountIdRef.current, next);
+      return next;
+    });
+  };
+
+  // 如果当前选中文件夹位于「我的文件夹」内，自动展开避免丢失高亮定位。
   const activeInOther = useMemo(
     () =>
       !starredActive &&
@@ -207,7 +251,9 @@ export default function FolderNav({
   );
 
   useEffect(() => {
-    if (activeInOther) setOtherOpen(true);
+    if (activeInOther) {
+      setOtherOpen(true);
+    }
   }, [activeInOther]);
 
   // 指针拖拽排序：替代原生 HTML5 draggable，彻底规避 Linux WebKitGTK 拖拽残影糊屏问题。
@@ -275,7 +321,10 @@ export default function FolderNav({
           );
           setSavedOrder(next);
           if (accountIdRef.current) saveFolderOrder(accountIdRef.current, next);
-          if (drag.targetBucket === "other") setOtherOpen(true);
+          if (drag.targetBucket === "other") {
+            setOtherOpen(true);
+            if (accountIdRef.current) saveMyFoldersOpen(accountIdRef.current, true);
+          }
         }
       }
       setDraggingId(null);
@@ -320,12 +369,13 @@ export default function FolderNav({
     event: ReactMouseEvent<HTMLButtonElement>,
     item: NavFolderItem,
   ) => {
-    if (item.kind !== "folder" || defaultFolderRank(item.folder) === 0 || !onSync) {
-      return;
-    }
+    if (item.kind !== "folder") return;
+    const rank = defaultFolderRank(item.folder, accountId, effectiveRoles);
+    if (rank === 0 && !onSync) return;
+    if (rank === 0) return;
     event.preventDefault();
-    const maxX = Math.max(8, window.innerWidth - 168);
-    const maxY = Math.max(8, window.innerHeight - 52);
+    const maxX = Math.max(8, window.innerWidth - 200);
+    const maxY = Math.max(8, window.innerHeight - 220);
     setFolderMenu({
       folder: item.folder,
       x: Math.min(Math.max(8, event.clientX), maxX),
@@ -333,10 +383,32 @@ export default function FolderNav({
     });
   };
 
-  const renderFolderItem = (item: NavFolderItem, bucket: NavFolderBucket) => {
-    const Icon = iconForLabel(item.label);
-    const tone = badgeToneForItem(item);
-    const isInbox = item.kind === "folder" && defaultFolderRank(item.folder) === 0;
+  const handleAssignRole = (folder: Folder, role: FolderRole) => {
+    if (!accountId) return;
+    const isCurrentlyAssigned = effectiveRoles[role] === folder.id;
+    const next = saveFolderRoleOverride(accountId, role, isCurrentlyAssigned ? null : folder.id);
+    setLocalRoles(next);
+    onFolderRolesChange?.(next);
+    if (!isCurrentlyAssigned && savedOrder && savedOrder.otherIds.includes(folder.id)) {
+      const updated = moveNavItem(layoutRef.current, folder.id, "primary");
+      setSavedOrder(updated);
+      saveFolderOrder(accountId, updated);
+    }
+    setFolderMenu(null);
+  };
+
+  const renderFolderItem = (
+    item: NavFolderItem,
+    bucket: NavFolderBucket,
+    options?: { displayLabel?: string; fullPath?: string; depth?: number },
+  ) => {
+    const displayLabel = options?.displayLabel ?? item.label;
+    const fullPath = options?.fullPath ?? item.label;
+    const depth = options?.depth ?? 0;
+    const Icon = iconForFolderItem(item, accountId, effectiveRoles);
+    const tone = badgeToneForItem(item, accountId, effectiveRoles);
+    const isInbox =
+      item.kind === "folder" && defaultFolderRank(item.folder, accountId, effectiveRoles) === 0;
     const showSpinner = isInbox && isInboxSyncing;
     const active = unifiedInboxActive
       ? false
@@ -356,17 +428,20 @@ export default function FolderNav({
 
     const titleText = isInbox
       ? hasCount
-        ? `${item.label}（${count}，点击刷新，按住拖动可调整顺序）`
-        : `${item.label}（点击刷新，按住拖动可调整顺序）`
+        ? `${fullPath}（${count}，点击刷新，按住拖动可调整顺序）`
+        : `${fullPath}（点击刷新，按住拖动可调整顺序）`
       : hasCount
-        ? `${item.label}（${count}，按住拖动可调整顺序）`
-        : `${item.label}（按住拖动可调整顺序）`;
+        ? `${fullPath}（${count}，按住拖动可调整顺序）`
+        : `${fullPath}（按住拖动可调整顺序）`;
+
+    const indentStyle = !collapsed && depth > 0 ? { paddingLeft: 12 + depth * 14 } : undefined;
 
     return (
       <button
         key={item.id}
         type="button"
         className={cls}
+        style={indentStyle}
         data-folder-drop="item"
         data-folder-id={item.id}
         data-folder-bucket={bucket}
@@ -386,7 +461,7 @@ export default function FolderNav({
         }}
       >
         <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
-        <span className="folder-link-label">{item.label}</span>
+        <span className="folder-link-label">{displayLabel}</span>
         {showSpinner ? (
           <RefreshCw
             size={13}
@@ -517,32 +592,58 @@ export default function FolderNav({
 
         {layout.primary.map((item) => renderFolderItem(item, "primary"))}
 
-        {layout.other.length > 0 && (
+        {flatMyFolders.length > 0 && (
           <div className="folder-group">
             <button
               type="button"
               data-folder-drop="other-header"
+              data-testid="my-folders-toggle"
               className={
                 dropOtherHeader
                   ? "folder-link folder-group-toggle folder-link-drop-into"
                   : "folder-link folder-group-toggle"
               }
               aria-expanded={otherOpen}
-              onClick={() => setOtherOpen((prev) => !prev)}
+              aria-label="我的文件夹"
+              title={`我的文件夹（${myFolderTree.folderCount}）`}
+              onClick={toggleOtherOpen}
             >
               {otherOpen ? (
                 <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
               ) : (
                 <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
               )}
-              <span className="folder-link-label">
-                其他 {layout.other.length} 个文件夹
-              </span>
+              <span className="folder-link-label">我的文件夹</span>
+              {!collapsed && myFolderTree.folderCount > 0 && (
+                <span className="folder-link-count folder-link-count-neutral" aria-hidden="true">
+                  {myFolderTree.folderCount}
+                </span>
+              )}
             </button>
 
             {otherOpen && (
-              <div className="folder-group-body">
-                {layout.other.map((item) => renderFolderItem(item, "other"))}
+              <div className="folder-group-body" data-testid="my-folders-body">
+                {flatMyFolders.map((node: MyFolderTreeNode) => {
+                  if (node.item) {
+                    return renderFolderItem(node.item, "other", {
+                      displayLabel: node.label,
+                      fullPath: node.fullPath,
+                      depth: node.depth,
+                    });
+                  }
+                  if (collapsed) return null;
+                  return (
+                    <div
+                      key={node.key}
+                      className="folder-tree-group-label"
+                      style={{ paddingLeft: 12 + node.depth * 14 }}
+                      title={node.fullPath}
+                    >
+                      <FolderIcon size={14} strokeWidth={1.8} aria-hidden="true" />
+                      <span className="folder-link-label">{node.label}</span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -714,30 +815,95 @@ export default function FolderNav({
         </div>
       </div>
 
-      {folderMenu && (
-        <div
-          ref={folderMenuRef}
-          className="ctx-menu folder-ctx-menu"
-          role="menu"
-          aria-label="文件夹操作"
-          data-testid="folder-context-menu"
-          style={{ left: folderMenu.x, top: folderMenu.y }}
-        >
-          <button
-            type="button"
-            className="ctx-menu-item"
-            role="menuitem"
-            disabled={syncDisabled || !onSync}
-            onClick={() => {
-              setFolderMenu(null);
-              onSync?.();
-            }}
+      {folderMenu && (() => {
+        const menuFolder = folderMenu.folder;
+        const menuRank = defaultFolderRank(menuFolder, accountId, effectiveRoles);
+        const menuIsTrash = isTrashFolder(menuFolder, accountId, effectiveRoles);
+        const menuIsJunk = isJunkFolder(menuFolder, accountId, effectiveRoles);
+        const menuCount = counts?.[menuFolder.id] ?? 0;
+        const canAssignRole = Boolean(accountId) && menuRank !== 0 && menuRank !== 1 && menuRank !== 2 && menuRank !== 3 && menuRank !== 4;
+        const trashOverrideActive = effectiveRoles.trash === menuFolder.id;
+        const junkOverrideActive = effectiveRoles.junk === menuFolder.id;
+        const showEmpty = Boolean(onEmptyFolder) && (menuIsTrash || menuIsJunk);
+
+        return (
+          <div
+            ref={folderMenuRef}
+            className="ctx-menu folder-ctx-menu"
+            role="menu"
+            aria-label="文件夹操作"
+            data-testid="folder-context-menu"
+            style={{ left: folderMenu.x, top: folderMenu.y }}
           >
-            <RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />
-            <span className="ctx-menu-label">刷新此文件夹</span>
-          </button>
-        </div>
-      )}
+            {onSync && (
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                disabled={syncDisabled}
+                onClick={() => {
+                  setFolderMenu(null);
+                  onSync();
+                }}
+              >
+                <RefreshCw size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="ctx-menu-label">刷新此文件夹</span>
+              </button>
+            )}
+            {canAssignRole && (
+              <>
+                {onSync && <div className="ctx-menu-sep" role="separator" />}
+                <button
+                  type="button"
+                  className="ctx-menu-item"
+                  role="menuitem"
+                  onClick={() => handleAssignRole(menuFolder, "trash")}
+                >
+                  <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span className="ctx-menu-label">
+                    {trashOverrideActive ? "取消已删除标记" : "设为已删除文件夹"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="ctx-menu-item"
+                  role="menuitem"
+                  onClick={() => handleAssignRole(menuFolder, "junk")}
+                >
+                  <ShieldAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+                  <span className="ctx-menu-label">
+                    {junkOverrideActive ? "取消垃圾箱标记" : "设为垃圾箱"}
+                  </span>
+                </button>
+              </>
+            )}
+            {showEmpty && (
+              <>
+                <div className="ctx-menu-sep" role="separator" />
+                <button
+                  type="button"
+                  className="ctx-menu-item ctx-menu-item-danger"
+                  role="menuitem"
+                  disabled={menuCount === 0}
+                  onClick={() => {
+                    setFolderMenu(null);
+                    onEmptyFolder?.(menuFolder, menuIsJunk ? "junk" : "trash");
+                  }}
+                >
+                  {menuIsJunk ? (
+                    <ShieldAlert size={14} strokeWidth={1.9} aria-hidden="true" />
+                  ) : (
+                    <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                  )}
+                  <span className="ctx-menu-label">
+                    {menuIsJunk ? "清空垃圾箱" : "清空已删除"}
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        );
+      })()}
     </aside>
   );
 }
@@ -749,6 +915,18 @@ function formatAccountCompact(account: Account): string {
   return `${provider} · ${local}`;
 }
 
+/** 按导航项语义与手动角色指定挑选图标：垃圾箱用 ShieldAlert，已删除用 Trash2。 */
+export function iconForFolderItem(
+  item: NavFolderItem,
+  accountId?: string | null,
+  overrides?: FolderRoleOverrides,
+) {
+  if (item.kind === "starred") return Star;
+  if (isJunkFolder(item.folder, accountId, overrides)) return ShieldAlert;
+  if (isTrashFolder(item.folder, accountId, overrides)) return Trash2;
+  return iconForLabel(item.label);
+}
+
 /** 按文件夹显示名挑选语义图标；自建文件夹统一用 `FolderIcon`。 */
 export function iconForLabel(label: string) {
   const name = label.toLowerCase();
@@ -757,6 +935,11 @@ export function iconForLabel(label: string) {
   if (name.includes("已发送") || name.includes("sent")) return Send;
   if (name.includes("草稿") || name.includes("draft")) return FileText;
   if (name.includes("归档") || name.includes("archive")) return Archive;
-  if (name.includes("垃圾") || name.includes("trash") || name.includes("删除")) return Trash2;
+  if (name.includes("垃圾箱") || name.includes("垃圾邮件") || name === "junk" || name === "spam") {
+    return ShieldAlert;
+  }
+  if (name.includes("删除") || name.includes("trash") || name.includes("废纸篓") || name.includes("垃圾桶")) {
+    return Trash2;
+  }
   return FolderIcon;
 }
