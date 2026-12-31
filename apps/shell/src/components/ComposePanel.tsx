@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   Clock,
+  ExternalLink,
   Maximize2,
   Minimize2,
   Minus,
@@ -20,6 +21,11 @@ import {
   computeSnoozeTimestamp,
   describeSendProtection,
 } from "../efficiency";
+import {
+  loadAliasesForAccount,
+  loadDesktopPrefs,
+  type EmailAlias,
+} from "../preferences";
 import { loadContacts } from "../todoAndContacts";
 import type {
   DraftAttachment,
@@ -36,6 +42,12 @@ export interface ComposeSeed {
   cc?: string;
   subject?: string;
   bodyText?: string;
+  /** 回复时匹配到的替身发件地址（#29）。 */
+  fromAlias?: string;
+  /** 当命中仅转收/未验证替身或无法确认原身份时展示的明确提醒（#29）。 */
+  identityWarning?: string;
+  /** 若为 true，说明原收件替身不可发信，必须暂停发送直到用户主动切换发件身份（#29）。 */
+  identityBlocked?: boolean;
 }
 
 interface Props {
@@ -45,6 +57,12 @@ interface Props {
   /** 发送成功后的回调：默认由外层提示「已发送」并收起浮窗；慢网期间若用户补写了新内容则 keepOpen=true。 */
   onSent?: (text: string, options?: { keepOpen?: boolean }) => void;
   seed?: ComposeSeed | null;
+  /** 独立窗口模式下自动加载已有草稿（#38）。 */
+  initialDraftId?: string | null;
+  /** 是否运行在独立多窗口中（#38）。 */
+  standalone?: boolean;
+  /** 独立窗口点击「放回主窗口」的回调（#38）。 */
+  onRedock?: (draftId: string | null) => void;
 }
 
 interface ComposeForm {
@@ -179,6 +197,7 @@ function buildDraft(
   form: ComposeForm,
   mode: EditorMode,
   id: string | null,
+  fromAlias?: string | null,
 ): DraftInput {
   const rich = mode === "rich";
   return {
@@ -191,6 +210,7 @@ function buildDraft(
     bodyText: rich ? htmlToPlainText(form.bodyHtml) : form.bodyText,
     bodyHtml: rich ? form.bodyHtml : null,
     attachments: form.attachments,
+    ...(fromAlias ? { fromAlias } : {}),
   };
 }
 
@@ -279,7 +299,44 @@ function isMacDesktop(): boolean {
  * - 可滚动主体（无框底线输入、Cc/Bcc 按需展开、正文、附件、发送结果/安全确认）
  * - 固定底部动作条（发送 + 纯/富文本 + 附件 + 自动保存时间），彻底根治内容裁切
  */
-function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }: Props) {
+function ComposePanel({
+  accountId,
+  accountEmail,
+  onClose,
+  onSent,
+  seed = null,
+  initialDraftId = null,
+  standalone = false,
+  onRedock,
+}: Props) {
+  const [aliases, setAliases] = useState<EmailAlias[]>(() =>
+    loadAliasesForAccount(accountId),
+  );
+  const [selectedFromAlias, setSelectedFromAlias] = useState<string>(() => {
+    if (seed?.fromAlias) return seed.fromAlias;
+    const def = loadAliasesForAccount(accountId).find(
+      (a) => a.isDefault && a.status === "send_receive",
+    );
+    return def ? def.email : "";
+  });
+  const [identityBlocked, setIdentityBlocked] = useState<boolean>(() =>
+    Boolean(seed?.identityBlocked),
+  );
+  const [identityWarning, setIdentityWarning] = useState<string | null>(
+    () => seed?.identityWarning ?? null,
+  );
+  useEffect(() => {
+    const list = loadAliasesForAccount(accountId);
+    setAliases(list);
+    if (seed?.fromAlias) {
+      setSelectedFromAlias(seed.fromAlias);
+    } else {
+      const def = list.find((a) => a.isDefault && a.status === "send_receive");
+      setSelectedFromAlias(def ? def.email : "");
+    }
+    setIdentityBlocked(Boolean(seed?.identityBlocked));
+    setIdentityWarning(seed?.identityWarning ?? null);
+  }, [accountId, seed]);
   const macDesktop = isMacDesktop();
   const [contacts] = useState(() => loadContacts());
   const [form, setForm] = useState<ComposeForm>(() => ({
@@ -474,7 +531,13 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
       setSavingDraft(true);
       try {
         const dto = await invoke<DraftDto>("save_draft", {
-          draft: buildDraft(accountId, snapshot, mode, draftIdRef.current),
+          draft: buildDraft(
+            accountId,
+            snapshot,
+            mode,
+            draftIdRef.current,
+            selectedFromAlias || null,
+          ),
         });
         const isNew = dto.id !== draftIdRef.current;
         draftIdRef.current = dto.id;
@@ -582,6 +645,12 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
     }
   }, []);
 
+  useEffect(() => {
+    if (initialDraftId) {
+      void openDraft(initialDraftId);
+    }
+  }, [initialDraftId, openDraft]);
+
   const startNewDraft = useCallback(() => {
     draftIdRef.current = null;
     setActiveDraftId(null);
@@ -644,7 +713,20 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
     async (options: { fresh?: boolean } = {}) => {
       cancelDelayedSend();
       const fresh = options.fresh === true;
-      const draft = buildDraft(accountId, form, mode, fresh ? null : draftIdRef.current);
+      if (identityBlocked) {
+        setFormError(
+          identityWarning ||
+            "当前原收件替身地址不可发信，已暂停发送。请在「发件人」处手动确认或切换为可收发的身份后再发。",
+        );
+        return;
+      }
+      const draft = buildDraft(
+        accountId,
+        form,
+        mode,
+        fresh ? null : draftIdRef.current,
+        selectedFromAlias || null,
+      );
       if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
         setFormError("至少要一个收件人");
         setOutcome(null);
@@ -655,13 +737,40 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
       setSending(true);
       setFormError(null);
       setOutcome(null);
+      const liveEnabled = loadDesktopPrefs().liveActivityEnabled;
+      const sendStartMs = Date.now();
+      let liveTimer: number | null = null;
+      if (liveEnabled) {
+        liveTimer = window.setTimeout(() => {
+          void invoke("update_live_activity_status", {
+            phase: "sending",
+            text: "正在发送…",
+            tooltip: "Smail · 正在发送邮件",
+          }).catch(() => undefined);
+        }, 350);
+      }
       if (fresh) {
         draftIdRef.current = null;
         setActiveDraftId(null);
       }
       try {
         const result = await invoke<SendResult>("send_message", { draft });
+        if (liveTimer !== null) window.clearTimeout(liveTimer);
         if (result.state === "sent") {
+          if (liveEnabled && Date.now() - sendStartMs >= 350) {
+            void invoke("update_live_activity_status", {
+              phase: "sent",
+              text: "已发送",
+              tooltip: "Smail · 邮件已发送",
+            }).catch(() => undefined);
+            window.setTimeout(() => {
+              void invoke("update_live_activity_status", {
+                phase: "idle",
+                text: "状态：就绪",
+                tooltip: "Smail",
+              }).catch(() => undefined);
+            }, 3000);
+          }
           draftIdRef.current = null;
           setActiveDraftId(null);
           setSavedAt(null);
@@ -687,10 +796,32 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
           setPendingUncertain((prev) =>
             prev.includes(result.entryId) ? prev : [...prev, result.entryId],
           );
+          if (liveEnabled) {
+            void invoke("update_live_activity_status", {
+              phase: "send_uncertain",
+              text: "发送结果未确认",
+              tooltip: "Smail · 发送结果未确认，请回到应用核对",
+            }).catch(() => undefined);
+          }
         } else {
           setOutcome(describeSendResult(result));
+          if (liveEnabled) {
+            void invoke("update_live_activity_status", {
+              phase: "send_failed",
+              text: "发送失败",
+              tooltip: "Smail · 邮件发送失败",
+            }).catch(() => undefined);
+          }
         }
       } catch (e) {
+        if (liveTimer !== null) window.clearTimeout(liveTimer);
+        if (liveEnabled) {
+          void invoke("update_live_activity_status", {
+            phase: "send_failed",
+            text: "发送失败",
+            tooltip: "Smail · 邮件发送失败",
+          }).catch(() => undefined);
+        }
         setOutcome({
           kind: "failed",
           text: "发送失败",
@@ -707,7 +838,21 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
 
   const handleSend = useCallback(
     (options: { fresh?: boolean; skipAttachmentCheck?: boolean; skipDelay?: boolean } = {}) => {
-      const draft = buildDraft(accountId, form, mode, options.fresh ? null : draftIdRef.current);
+      const draft = buildDraft(
+        accountId,
+        form,
+        mode,
+        options.fresh ? null : draftIdRef.current,
+        selectedFromAlias || null,
+      );
+      if (identityBlocked) {
+        setFormError(
+          identityWarning ||
+            "原收件替身地址不可发信，已暂停发送。请先切换发件身份。",
+        );
+        setOutcome(null);
+        return;
+      }
       if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
         setFormError("至少要一个收件人");
         setOutcome(null);
@@ -977,6 +1122,81 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
             {form.subject.trim() || "新邮件"}
           </h2>
           <div className="compose-head-actions">
+            {!minimized && !standalone && (
+              <button
+                type="button"
+                className="compose-drafts-toggle"
+                data-testid="compose-popout-btn"
+                title="在独立窗口中继续编辑"
+                onClick={async () => {
+                  let did = draftIdRef.current;
+                  if (!did && !isEmptyForm(form)) {
+                    try {
+                      const dto = await invoke<DraftDto>("save_draft", {
+                        draft: buildDraft(
+                          accountId,
+                          form,
+                          mode,
+                          null,
+                          selectedFromAlias || null,
+                        ),
+                      });
+                      did = dto.id;
+                      draftIdRef.current = dto.id;
+                      setActiveDraftId(dto.id);
+                    } catch {
+                      // 忽略预存失败，直接弹出
+                    }
+                  }
+                  const qs = new URLSearchParams({
+                    window: "compose",
+                    accountId,
+                    ...(did ? { draftId: did } : {}),
+                  }).toString();
+                  await invoke("open_detached_window", {
+                    label: `compose-${did || accountId}`,
+                    title: form.subject.trim() ? `写信 · ${form.subject.trim()}` : "写信 · Smail",
+                    urlPath: `index.html?${qs}`,
+                    width: 820,
+                    height: 660,
+                  }).catch(() => undefined);
+                  onClose();
+                }}
+              >
+                <ExternalLink size={12} aria-hidden="true" />
+                独立窗口
+              </button>
+            )}
+            {standalone && onRedock && (
+              <button
+                type="button"
+                className="compose-drafts-toggle"
+                data-testid="compose-redock-btn"
+                title="放回主窗口继续编辑"
+                onClick={async () => {
+                  let did = draftIdRef.current;
+                  if (!isEmptyForm(form)) {
+                    try {
+                      const dto = await invoke<DraftDto>("save_draft", {
+                        draft: buildDraft(
+                          accountId,
+                          form,
+                          mode,
+                          did,
+                          selectedFromAlias || null,
+                        ),
+                      });
+                      did = dto.id;
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  onRedock(did);
+                }}
+              >
+                放回主窗口
+              </button>
+            )}
             {!minimized && (
               <button
                 type="button"
@@ -1055,8 +1275,41 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
               <div className="compose-header-rows">
                 <div className="compose-row">
                   <span className="compose-row-label">发件人</span>
-                  <span className="compose-row-static">{accountEmail}</span>
+                  {aliases.length > 0 || selectedFromAlias ? (
+                    <select
+                      className="settings-select"
+                      aria-label="发件身份"
+                      data-testid="compose-from-select"
+                      value={selectedFromAlias}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSelectedFromAlias(val);
+                        setIdentityBlocked(false);
+                        setIdentityWarning(null);
+                      }}
+                    >
+                      <option value="">{accountEmail}（主邮箱）</option>
+                      {aliases
+                        .filter((a) => a.status === "send_receive")
+                        .map((a) => (
+                          <option key={a.id} value={a.email}>
+                            {a.displayName ? `${a.displayName} <${a.email}>` : a.email}（替身）
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <span className="compose-row-static">{accountEmail}</span>
+                  )}
                 </div>
+                {identityWarning && (
+                  <p
+                    className="compose-field-warning"
+                    role="alert"
+                    data-testid="compose-identity-warning"
+                  >
+                    {identityWarning}
+                  </p>
+                )}
 
                 <div className="compose-row">
                   <label className="compose-row-label" htmlFor="compose-to">

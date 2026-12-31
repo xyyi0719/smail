@@ -17,9 +17,11 @@
 .settings-modal {
   position: fixed;
   z-index: 71;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: auto;
   width: min(920px, calc(100vw - 32px));
   height: min(720px, calc(100vh - 48px));
   display: grid;
@@ -115,6 +117,15 @@
   display: flex;
   flex-direction: column;
   overflow-anchor: none;
+}
+.settings-nav-empty {
+  padding: 16px 8px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.settings-nav-empty p {
+  margin: 0 0 10px;
 }
 .settings-nav-list > * + * {
   margin-top: 2px;
@@ -2397,9 +2408,13 @@
 .att-center-modal,
 .todo-modal {
   width: min(760px, calc(100vw - 36px));
+  height: min(640px, calc(100vh - 48px));
   max-height: min(640px, calc(100vh - 48px));
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+  background: var(--surface-canvas) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 .settings-head-mac-close {
   justify-content: flex-start;
@@ -2528,17 +2543,19 @@
   min-width: 0;
 }
 .att-center-name {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.4;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .att-center-meta {
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--text-tertiary);
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

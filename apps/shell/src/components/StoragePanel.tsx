@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { HardDrive, RefreshCw, Trash2 } from "./icons";
+import { HardDrive, Paperclip, RefreshCw, Sparkle, Trash2 } from "./icons";
 import { clearClientAvatarCache } from "../avatar";
 import type { Account } from "../types";
 
@@ -14,6 +14,35 @@ export interface StorageUsageDto {
   avatarFileCount: number;
 }
 
+export interface AccountQuotaDto {
+  accountId: string;
+  email: string;
+  supported: boolean;
+  usedBytes: number | null;
+  limitBytes: number | null;
+  checkedAtMs: number;
+  note: string;
+}
+
+export interface AiUsageGroupDto {
+  key: string;
+  requests: number;
+  estimatedTokens: number;
+  hasExactBilling: boolean;
+}
+
+export interface AiUsageStatsDto {
+  totalRequests: number;
+  totalEstimatedTokens: number;
+  byProvider: AiUsageGroupDto[];
+  byTask: AiUsageGroupDto[];
+}
+
+interface ClearCacheResultDto {
+  removedFiles: number;
+  freedBytes: number;
+}
+
 function fmtBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -21,23 +50,45 @@ function fmtBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+const TASK_LABELS: Record<string, string> = {
+  summarize: "邮件摘要",
+  draft_reply: "代拟回复",
+  briefing: "今日简报",
+  classify: "智能分类",
+  custom: "自由提问",
+};
+
 /**
  * 设置 → 用量与存储面板（#39）：
- * 明确区分「邮箱服务器容量」与「本机缓存空间」，不拿本机缓存代替服务商配额。
+ * 明确分开「邮箱服务器容量」「本机存储空间」与「AI 用量统计」，清理前明确展示预计释放空间与保留范围。
  */
-export default function StoragePanel({ accounts }: { accounts: Account[] }) {
+export default function StoragePanel({
+  accounts,
+  onOpenAttachments,
+}: {
+  accounts: Account[];
+  onOpenAttachments?: () => void;
+}) {
   const [usage, setUsage] = useState<StorageUsageDto | null>(null);
+  const [quotas, setQuotas] = useState<AccountQuotaDto[]>([]);
+  const [aiUsage, setAiUsage] = useState<AiUsageStatsDto | null>(null);
   const [loading, setLoading] = useState(false);
-  const [clearing, setClearing] = useState(false);
+  const [clearing, setClearing] = useState<"avatars" | "attachments" | "ai" | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
     try {
-      const res = await invoke<StorageUsageDto>("storage_usage");
-      setUsage(res);
+      const [u, q, ai] = await Promise.all([
+        invoke<StorageUsageDto>("storage_usage"),
+        invoke<AccountQuotaDto[]>("get_account_quotas").catch(() => []),
+        invoke<AiUsageStatsDto>("get_ai_usage_stats").catch(() => null),
+      ]);
+      setUsage(u);
+      setQuotas(Array.isArray(q) ? q : []);
+      setAiUsage(ai);
     } catch (e) {
-      setNote(`读取本机空间失败：${String(e)}`);
+      setNote(`读取空间与用量统计失败：${String(e)}`);
     } finally {
       setLoading(false);
     }
@@ -48,7 +99,7 @@ export default function StoragePanel({ accounts }: { accounts: Account[] }) {
   }, []);
 
   const handleClearAvatars = async () => {
-    setClearing(true);
+    setClearing("avatars");
     setNote(null);
     try {
       const before = usage?.avatarsBytes ?? 0;
@@ -57,18 +108,64 @@ export default function StoragePanel({ accounts }: { accounts: Account[] }) {
       await load();
       setNote(
         removed > 0
-          ? `已清理 ${removed} 个图标缓存（释放约 ${fmtBytes(before)}），不影响任何邮件与草稿。`
+          ? `已清理 ${removed} 个图标缓存（实际释放约 ${fmtBytes(before)}），不影响草稿、待发附件、本地归档和另存文件。`
           : "图标缓存已为空。",
       );
     } catch (e) {
       setNote(String(e));
     } finally {
-      setClearing(false);
+      setClearing(null);
     }
   };
 
+  const handleClearAttachmentCache = async () => {
+    setClearing("attachments");
+    setNote(null);
+    try {
+      const res = await invoke<ClearCacheResultDto>("clear_attachment_cache");
+      await load();
+      setNote(
+        res.removedFiles > 0
+          ? `已清理 ${res.removedFiles} 个已下载附件缓存（实际释放 ${fmtBytes(res.freedBytes)}）。草稿、待发附件、本地归档与你另存的文件已完整保留，邮件里的附件可随时重新下载。`
+          : "当前没有可清理的附件缓存。",
+      );
+    } catch (e) {
+      setNote(String(e));
+    } finally {
+      setClearing(null);
+    }
+  };
+
+  const handleClearAiUsage = async () => {
+    setClearing("ai");
+    setNote(null);
+    try {
+      await invoke("clear_ai_usage_stats");
+      await load();
+      setNote("已清空本机 AI 调用统计记录。");
+    } catch (e) {
+      setNote(String(e));
+    } finally {
+      setClearing(null);
+    }
+  };
+
+  const quotaRows: AccountQuotaDto[] =
+    quotas.length > 0
+      ? quotas
+      : accounts.map((acc) => ({
+          accountId: acc.id,
+          email: acc.email,
+          supported: false,
+          usedBytes: null,
+          limitBytes: null,
+          checkedAtMs: Date.now(),
+          note: "服务商未提供（不以本机缓存代替）",
+        }));
+
   return (
     <div className="settings-stack" data-testid="storage-panel">
+      {/* 1. 本机空间 */}
       <div className="settings-block">
         <h4 className="settings-group-label">本机存储空间</h4>
         <section className="settings-group">
@@ -81,7 +178,7 @@ export default function StoragePanel({ accounts }: { accounts: Account[] }) {
                 本机总占用：{usage ? fmtBytes(usage.totalBytes) : loading ? "统计中…" : "—"}
               </div>
               <div className="settings-row-desc">
-                清理本机缓存仅释放本地磁盘，不会删除服务器上的邮件、草稿或你另存的文件。
+                清理本机缓存仅释放本机磁盘空间，绝不删除服务器上的邮件、草稿、待发附件、本地归档或你另存的文件。
               </div>
             </div>
             <button
@@ -95,59 +192,148 @@ export default function StoragePanel({ accounts }: { accounts: Account[] }) {
             </button>
           </div>
           <div className="settings-kv-row">
-            <span className="settings-kv-key">邮件数据库与索引</span>
+            <span className="settings-kv-key">邮件数据库、正文与全文索引</span>
             <span className="settings-kv-val tabular">
               {usage ? fmtBytes(usage.databaseBytes) : "—"}
             </span>
           </div>
           <div className="settings-kv-row">
             <span className="settings-kv-key">
-              已下载附件（{usage?.attachmentFileCount ?? 0} 个）
+              已下载附件缓存（{usage?.attachmentFileCount ?? 0} 个 · 清理预计释放{" "}
+              {usage ? fmtBytes(usage.attachmentsBytes) : "—"}）
             </span>
-            <span className="settings-kv-val tabular">
-              {usage ? fmtBytes(usage.attachmentsBytes) : "—"}
+            <span className="settings-kv-val storage-inline-val tabular">
+              {onOpenAttachments && (
+                <button
+                  type="button"
+                  className="vault-secondary-btn storage-clear-btn"
+                  data-testid="storage-open-attachments-btn"
+                  onClick={onOpenAttachments}
+                >
+                  <Paperclip size={13} strokeWidth={1.9} aria-hidden="true" />
+                  筛选大附件
+                </button>
+              )}
+              <button
+                type="button"
+                className="vault-secondary-btn storage-clear-btn"
+                data-testid="clear-attachment-cache-btn"
+                disabled={clearing !== null || !usage || usage.attachmentsBytes === 0}
+                onClick={() => void handleClearAttachmentCache()}
+              >
+                <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />
+                {clearing === "attachments" ? "清理中…" : "清理缓存"}
+              </button>
             </span>
           </div>
           <div className="settings-kv-row">
             <span className="settings-kv-key">
-              品牌图标缓存（{usage?.avatarFileCount ?? 0} 个）
+              品牌图标缓存（{usage?.avatarFileCount ?? 0} 个 · 预计释放{" "}
+              {usage ? fmtBytes(usage.avatarsBytes) : "—"}）
             </span>
             <span className="settings-kv-val storage-inline-val tabular">
-              <span>{usage ? fmtBytes(usage.avatarsBytes) : "—"}</span>
               <button
                 type="button"
                 className="vault-secondary-btn storage-clear-btn"
-                disabled={clearing}
+                data-testid="clear-avatar-cache-storage-btn"
+                disabled={clearing !== null}
                 onClick={() => void handleClearAvatars()}
               >
                 <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />
-                清理图标缓存
+                {clearing === "avatars" ? "清理中…" : "清理图标缓存"}
               </button>
             </span>
           </div>
         </section>
       </div>
 
+      {/* 2. 邮箱服务器容量 */}
       <div className="settings-block">
         <h4 className="settings-group-label">邮箱服务器容量</h4>
         <section className="settings-group">
-          {accounts.length === 0 ? (
+          <div className="settings-kv-row">
+            <span className="settings-kv-key">说明</span>
+            <span className="settings-kv-val">
+              清理本机缓存不会腾出邮箱服务器配额；如需释放服务器空间请删除或归档旧邮件。
+            </span>
+          </div>
+          {quotaRows.length === 0 ? (
             <div className="settings-kv-row">
               <span className="settings-kv-key">暂无账号</span>
               <span className="settings-kv-val">—</span>
             </div>
           ) : (
-            accounts.map((acc) => (
-              <div key={acc.id} className="settings-kv-row">
-                <span className="settings-kv-key">{acc.email}</span>
-                <span className="settings-kv-val">服务商未提供（不以本机缓存代替）</span>
+            quotaRows.map((q) => (
+              <div key={q.accountId} className="settings-kv-row" data-testid="storage-quota-row">
+                <span className="settings-kv-key">{q.email}</span>
+                <span className="settings-kv-val tabular">
+                  {q.supported && q.usedBytes != null && q.limitBytes != null
+                    ? `${fmtBytes(q.usedBytes)} / ${fmtBytes(q.limitBytes)}`
+                    : q.note}
+                </span>
               </div>
             ))
           )}
         </section>
       </div>
 
-      {note && <p className="vault-message vault-ok">{note}</p>}
+      {/* 3. AI 用量统计 */}
+      <div className="settings-block">
+        <h4 className="settings-group-label">AI 本机调用统计</h4>
+        <section className="settings-group" data-testid="storage-ai-usage">
+          <div className="settings-action-row">
+            <span className="settings-row-icon settings-row-icon-neutral" aria-hidden="true">
+              <Sparkle size={15} strokeWidth={1.9} />
+            </span>
+            <div className="settings-row-copy">
+              <div className="settings-row-title">
+                累计调用 {aiUsage?.totalRequests ?? 0} 次 · 约{" "}
+                {(aiUsage?.totalEstimatedTokens ?? 0).toLocaleString()} Tokens（估算）
+              </div>
+              <div className="settings-row-desc">
+                仅统计本机调用次数与字符估算，绝不记录邮件正文、提示词或密钥；本机 CLI 未返回官方计费时仅展示次数与估算，不当作 0 费用。
+              </div>
+            </div>
+            <button
+              type="button"
+              className="vault-secondary-btn"
+              data-testid="clear-ai-usage-btn"
+              disabled={clearing !== null || !aiUsage || aiUsage.totalRequests === 0}
+              onClick={() => void handleClearAiUsage()}
+            >
+              <Trash2 size={13} strokeWidth={1.9} aria-hidden="true" />
+              清除统计
+            </button>
+          </div>
+          {aiUsage && aiUsage.byProvider.length > 0 && (
+            <>
+              {aiUsage.byProvider.map((g) => (
+                <div key={`p-${g.key}`} className="settings-kv-row">
+                  <span className="settings-kv-key">{g.key}</span>
+                  <span className="settings-kv-val tabular">
+                    {g.requests} 次 · 约 {g.estimatedTokens.toLocaleString()} Tokens
+                    {g.hasExactBilling ? "" : "（估算）"}
+                  </span>
+                </div>
+              ))}
+              {aiUsage.byTask.map((g) => (
+                <div key={`t-${g.key}`} className="settings-kv-row">
+                  <span className="settings-kv-key">
+                    功能 · {TASK_LABELS[g.key] ?? g.key}
+                  </span>
+                  <span className="settings-kv-val tabular">{g.requests} 次</span>
+                </div>
+              ))}
+            </>
+          )}
+        </section>
+      </div>
+
+      {note && (
+        <p className="vault-message vault-ok" data-testid="storage-note">
+          {note}
+        </p>
+      )}
     </div>
   );
 }

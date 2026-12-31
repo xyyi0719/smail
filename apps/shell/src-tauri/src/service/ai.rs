@@ -27,6 +27,7 @@ use crate::service::current_time_ms;
 use crate::service::message::MessageService;
 
 const AI_CONFIG_FILE: &str = "ai_config.json";
+const AI_USAGE_FILE: &str = "ai_usage.json";
 const AI_API_KEY_REF: &str = "smail:ai:custom_api_key";
 
 /// AI 服务来源类型（#14）。
@@ -148,10 +149,47 @@ pub struct AiTaskResult {
     pub model_or_cli: String,
 }
 
+/// 单条 AI 本机调用统计（#39）：绝不记录邮件正文、提示词或密钥。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiUsageEntry {
+    pub timestamp_ms: i64,
+    pub provider: AiProviderKind,
+    pub model_or_cli: String,
+    pub task: String,
+    pub estimated_chars: u64,
+    pub estimated_tokens: u64,
+    pub exact_usage: bool,
+}
+
+/// AI 用量汇总视图（#39）。
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiUsageStatsDto {
+    pub total_requests: usize,
+    pub total_estimated_tokens: u64,
+    pub by_provider: Vec<AiUsageGroupDto>,
+    pub by_task: Vec<AiUsageGroupDto>,
+    pub recent: Vec<AiUsageEntry>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiUsageGroupDto {
+    pub key: String,
+    pub requests: usize,
+    pub estimated_tokens: u64,
+    pub has_exact_billing: bool,
+}
+
 /// 托管在 `AppState` 中的 AI 配置与本地 MCP 服务管理器。
 pub struct AiManager {
     config_path: PathBuf,
+    usage_path: PathBuf,
     settings: Mutex<AiSettings>,
+    usage_log: Mutex<Vec<AiUsageEntry>>,
+    /// 应用锁定状态（#37）：锁定时默认暂停外部 MCP 读取与写入，但不撤销已授权令牌。
+    app_locked: std::sync::atomic::AtomicBool,
     /// 本次会话内存回退（仅当系统钥匙串不可用时避免开发调试阻断；不落盘）。
     ephemeral_api_key: Mutex<Option<SecretValue>>,
     mcp_runtime: Mutex<Option<McpRuntimeHandle>>,
@@ -165,16 +203,133 @@ struct McpRuntimeHandle {
 impl AiManager {
     pub fn load(data_dir: PathBuf) -> Self {
         let config_path = data_dir.join(AI_CONFIG_FILE);
+        let usage_path = data_dir.join(AI_USAGE_FILE);
         let settings = std::fs::read_to_string(&config_path)
             .ok()
             .and_then(|raw| serde_json::from_str::<AiSettings>(&raw).ok())
             .unwrap_or_default();
+        let usage_log = std::fs::read_to_string(&usage_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Vec<AiUsageEntry>>(&raw).ok())
+            .unwrap_or_default();
         Self {
             config_path,
+            usage_path,
             settings: Mutex::new(settings),
+            usage_log: Mutex::new(usage_log),
+            app_locked: std::sync::atomic::AtomicBool::new(false),
             ephemeral_api_key: Mutex::new(None),
             mcp_runtime: Mutex::new(None),
         }
+    }
+
+    pub fn set_app_locked(&self, locked: bool) {
+        self.app_locked
+            .store(locked, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn is_app_locked(&self) -> bool {
+        self.app_locked.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn record_usage(
+        &self,
+        provider: AiProviderKind,
+        model_or_cli: &str,
+        task: &str,
+        prompt_chars: usize,
+        output_chars: usize,
+    ) {
+        let estimated_chars = (prompt_chars + output_chars) as u64;
+        // 仅作粗略参考估算（约 3 字符 ≈ 1 token），在 UI 中显式标明「估算」。
+        let estimated_tokens = estimated_chars.div_ceil(3);
+        let entry = AiUsageEntry {
+            timestamp_ms: current_time_ms(),
+            provider,
+            model_or_cli: model_or_cli.to_string(),
+            task: task.to_string(),
+            estimated_chars,
+            estimated_tokens,
+            exact_usage: false,
+        };
+        if let Ok(mut list) = self.usage_log.lock() {
+            list.push(entry);
+            if list.len() > 500 {
+                let drop_n = list.len() - 500;
+                list.drain(0..drop_n);
+            }
+            if let Ok(json) = serde_json::to_string_pretty(&*list) {
+                let _ = std::fs::write(&self.usage_path, json);
+            }
+        }
+    }
+
+    pub fn usage_stats(&self) -> AiUsageStatsDto {
+        let entries = self.usage_log.lock().map(|g| g.clone()).unwrap_or_default();
+        let mut by_provider_map: HashMap<String, (usize, u64, bool)> = HashMap::new();
+        let mut by_task_map: HashMap<String, (usize, u64, bool)> = HashMap::new();
+        let mut total_estimated_tokens = 0u64;
+
+        for e in &entries {
+            total_estimated_tokens = total_estimated_tokens.saturating_add(e.estimated_tokens);
+            let prov_key = match e.provider {
+                AiProviderKind::LocalCli => format!("本机 CLI（{}）", e.model_or_cli),
+                AiProviderKind::CustomApi => format!("自定义 API（{}）", e.model_or_cli),
+            };
+            let p = by_provider_map.entry(prov_key).or_insert((0, 0, false));
+            p.0 += 1;
+            p.1 = p.1.saturating_add(e.estimated_tokens);
+            p.2 = p.2 || e.exact_usage;
+
+            let t = by_task_map.entry(e.task.clone()).or_insert((0, 0, false));
+            t.0 += 1;
+            t.1 = t.1.saturating_add(e.estimated_tokens);
+            t.2 = t.2 || e.exact_usage;
+        }
+
+        let mut by_provider: Vec<AiUsageGroupDto> = by_provider_map
+            .into_iter()
+            .map(
+                |(key, (requests, estimated_tokens, has_exact_billing))| AiUsageGroupDto {
+                    key,
+                    requests,
+                    estimated_tokens,
+                    has_exact_billing,
+                },
+            )
+            .collect();
+        by_provider.sort_by_key(|a| std::cmp::Reverse(a.requests));
+
+        let mut by_task: Vec<AiUsageGroupDto> = by_task_map
+            .into_iter()
+            .map(
+                |(key, (requests, estimated_tokens, has_exact_billing))| AiUsageGroupDto {
+                    key,
+                    requests,
+                    estimated_tokens,
+                    has_exact_billing,
+                },
+            )
+            .collect();
+        by_task.sort_by_key(|a| std::cmp::Reverse(a.requests));
+
+        let recent = entries.into_iter().rev().take(20).collect();
+
+        AiUsageStatsDto {
+            total_requests: by_provider.iter().map(|g| g.requests).sum(),
+            total_estimated_tokens,
+            by_provider,
+            by_task,
+            recent,
+        }
+    }
+
+    pub fn clear_usage_stats(&self) -> Result<(), String> {
+        if let Ok(mut list) = self.usage_log.lock() {
+            list.clear();
+        }
+        let _ = std::fs::remove_file(&self.usage_path);
+        Ok(())
     }
 
     pub fn current_settings(&self) -> AiSettings {
@@ -405,6 +560,7 @@ impl AiManager {
         }
 
         let prompt = build_safe_prompt(&req);
+        let prompt_chars = prompt.chars().count();
         match cfg.provider {
             AiProviderKind::LocalCli => {
                 let cmd_name = cfg.cli_command.trim().to_string();
@@ -414,6 +570,13 @@ impl AiManager {
                     );
                 }
                 let output = run_local_cli(&cmd_name, &prompt).await?;
+                self.record_usage(
+                    AiProviderKind::LocalCli,
+                    &cmd_name,
+                    &req.task,
+                    prompt_chars,
+                    output.chars().count(),
+                );
                 Ok(AiTaskResult {
                     output,
                     provider: AiProviderKind::LocalCli,
@@ -430,6 +593,13 @@ impl AiManager {
                     "尚未保存自定义 API Key，请在「设置 → AI」中填写。".to_string()
                 })?;
                 let output = run_openai_compatible(&base, &model, key, &prompt).await?;
+                self.record_usage(
+                    AiProviderKind::CustomApi,
+                    &model,
+                    &req.task,
+                    prompt_chars,
+                    output.chars().count(),
+                );
                 Ok(AiTaskResult {
                     output,
                     provider: AiProviderKind::CustomApi,
@@ -478,12 +648,27 @@ impl AiManager {
                                 _ => return,
                             };
                             let raw = String::from_utf8_lossy(&buf[..n]);
-                            let (status, resp_body) = handle_mcp_http_request(
-                                &raw,
-                                &mgr.current_settings().mcp_clients,
-                                &msg_svc,
-                                &cmp_svc,
-                            ).await;
+                            let (status, resp_body) = if mgr.is_app_locked() {
+                                (
+                                    "423 Locked",
+                                    json!({
+                                        "jsonrpc": "2.0",
+                                        "error": {
+                                            "code": -32023,
+                                            "message": "Smail 当前处于应用锁定状态，已暂停外部读取和写入（解锁后自动恢复，客户端授权未被撤销）。"
+                                        }
+                                    })
+                                    .to_string(),
+                                )
+                            } else {
+                                handle_mcp_http_request(
+                                    &raw,
+                                    &mgr.current_settings().mcp_clients,
+                                    &msg_svc,
+                                    &cmp_svc,
+                                )
+                                .await
+                            };
                             let http = format!(
                                 "HTTP/1.1 {status}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
                                 resp_body.len(),
@@ -958,6 +1143,7 @@ async fn dispatch_mcp_rpc(
                         body_text,
                         body_html: None,
                         attachments: Vec::new(),
+                        from_alias: None,
                     };
                     match compose.save_draft(&draft_input).await {
                         Ok(dto) => {

@@ -301,11 +301,11 @@ describe("Issue #56：通用设置页下拉框字号与宽度统一", () => {
     const selectBlock = extractRuleBlock(cleanSettings, ".settings-action-row select,");
     expect(selectBlock).toContain("font-size: 13px");
     expect(selectBlock).toContain("font-weight: 400");
-    expect(selectBlock).toContain("height: 32px");
-    expect(selectBlock).toContain("width: 128px");
-    expect(selectBlock).toContain("min-width: 120px");
+    expect(selectBlock).toContain("height: 34px");
+    expect(selectBlock).toContain("width: auto");
+    expect(selectBlock).toContain("min-width: 132px");
     expect(selectBlock).toContain("flex: none");
-    expect(selectBlock).toContain("padding: 0 28px 0 10px");
+    expect(selectBlock).toContain("padding: 0 30px 0 11px");
     expect(selectBlock).toContain("background-position: right 9px center");
 
     // 移动端适配保持良好触控高度

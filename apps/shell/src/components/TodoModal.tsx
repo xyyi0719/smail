@@ -183,7 +183,7 @@ export default function TodoModal({
             openerRef.current = null;
             if (!skip && opener && opener.isConnected) {
               event.preventDefault();
-              opener.focus();
+              opener.focus({ preventScroll: true });
             }
           }}
         >

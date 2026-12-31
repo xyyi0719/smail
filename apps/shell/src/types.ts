@@ -474,6 +474,8 @@ export interface DraftInput {
   /** 富文本模式下的 HTML；纯文本模式下是 null（后端会消毒）。 */
   bodyHtml?: string | null;
   attachments: DraftAttachment[];
+  /** 可选替身发件地址（#29）。 */
+  fromAlias?: string | null;
 }
 
 /** 草稿摘要（对应后端 `DraftDto`，`list_drafts` 的返回）。 */

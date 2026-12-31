@@ -21,6 +21,7 @@ pub mod compose;
 pub mod credential;
 pub mod dkim;
 pub mod message;
+pub mod migration;
 pub mod proxy;
 pub mod scheduler;
 pub mod sent_copy;

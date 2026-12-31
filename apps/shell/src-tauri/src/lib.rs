@@ -189,6 +189,23 @@ pub fn run() {
             cmd::stop_mcp_server,
             cmd::create_mcp_client,
             cmd::revoke_mcp_client,
+            cmd::set_close_behavior,
+            cmd::get_autostart_enabled,
+            cmd::set_autostart_enabled,
+            cmd::get_ai_usage_stats,
+            cmd::clear_ai_usage_stats,
+            cmd::clear_attachment_cache,
+            cmd::get_account_quotas,
+            cmd::preview_mail_import,
+            cmd::import_mail_files,
+            cmd::export_folder_mbox,
+            cmd::open_detached_window,
+            cmd::set_app_lock_state,
+            cmd::set_app_lock_passcode,
+            cmd::has_app_lock_passcode,
+            cmd::verify_app_lock_passcode,
+            cmd::authenticate_system_user,
+            cmd::update_live_activity_status,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Smail application")

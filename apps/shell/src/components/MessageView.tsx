@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   Flag,
   FolderInput,
   Forward,
@@ -31,6 +32,7 @@ import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
 import type { Folder, Message, MessageBody } from "../types";
 import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
 import { getFlagTexts } from "../i18n";
+import { loadAliasesForAccount } from "../preferences";
 import { findArchiveFolder, formatAddress, isStarred, isUnread } from "../types";
 import SenderAvatar from "./SenderAvatar";
 import { useNarrow } from "../useNarrow";
@@ -54,6 +56,7 @@ interface Props {
   onDelete?: (message: Message) => void | Promise<void>;
   onReply?: (kind: "reply" | "reply_all" | "forward", body: MessageBody | null) => void;
   onAddTodo?: (message: Message) => void;
+  onOpenInNewWindow?: (message: Message) => void;
   onNotice?: (text: string) => void;
   /** 正文加载完通知外层（便于快捷键 r/a/f 引用正文）。 */
   onBodyChange?: (body: MessageBody | null) => void;
@@ -85,6 +88,7 @@ function MessageView({
   onDelete,
   onReply,
   onAddTodo,
+  onOpenInNewWindow,
   onNotice,
   onBodyChange,
 }: Props) {
@@ -110,6 +114,12 @@ function MessageView({
   const archiveFolder = findArchiveFolder(folders);
   const canDirectArchive = archiveFolder !== null && archiveFolder.id !== folderId;
   const sentMs = pickTime(message.dateSent, message.internalDate);
+  const matchedAlias = (() => {
+    const aliases = loadAliasesForAccount(accountId);
+    if (aliases.length === 0) return null;
+    const recips = [...message.to, ...message.cc].map((a) => a.email.trim().toLowerCase());
+    return aliases.find((a) => recips.includes(a.email.trim().toLowerCase())) ?? null;
+  })();
 
   useEffect(() => {
     setMoreOpen(false);
@@ -616,7 +626,28 @@ function MessageView({
             </div>
             <div className="reader-sender-right">
               <span className="reader-sender-time">{formatRowTime(sentMs)}</span>
+              {matchedAlias && (
+                <span
+                  className="account-badge"
+                  data-testid="reader-alias-badge"
+                  title={`寄给替身地址 ${matchedAlias.email}`}
+                >
+                  寄给：{matchedAlias.email}
+                </span>
+              )}
               {accountEmail && <span className="account-badge">{accountEmail}</span>}
+              {!narrow && onOpenInNewWindow && (
+                <button
+                  type="button"
+                  className="tool-btn"
+                  data-testid="reader-open-new-window-btn"
+                  title="在独立窗口打开"
+                  aria-label="在独立窗口打开"
+                  onClick={() => onOpenInNewWindow(message)}
+                >
+                  <ExternalLink size={15} strokeWidth={1.9} aria-hidden="true" />
+                </button>
+              )}
             </div>
           </div>
 

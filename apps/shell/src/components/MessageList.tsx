@@ -28,6 +28,7 @@ interface Props {
   isJunkView?: boolean;
   onMove?: (message: Message, destination: Folder) => void | Promise<void>;
   onReply?: (message: Message, kind: "reply" | "reply_all" | "forward") => void | Promise<void>;
+  onOpenInNewWindow?: (message: Message) => void | Promise<void>;
   onBatchFlag?: (flag: FlagTarget, value: boolean) => void | Promise<void>;
   onBatchArchive?: () => void | Promise<void>;
   onBatchMarkJunk?: () => void | Promise<void>;
@@ -78,6 +79,7 @@ function MessageList({
   isJunkView = false,
   onMove,
   onReply,
+  onOpenInNewWindow,
   onBatchFlag,
   onBatchArchive,
   onBatchMarkJunk,
@@ -189,6 +191,9 @@ function MessageList({
           type="button"
           className={active ? "message-item message-item-active" : "message-item"}
           onClick={() => onSelect(message)}
+          onDoubleClick={() => {
+            if (!narrow && onOpenInNewWindow) void onOpenInNewWindow(message);
+          }}
           data-testid="message-item"
         >
           <span className="row-dot" aria-hidden="true" />
@@ -372,6 +377,7 @@ function MessageList({
           onToggleStar={toggleStar}
           onToggleCheck={onToggleCheck}
           onReply={onReply}
+          onOpenInNewWindow={onOpenInNewWindow}
           onArchive={onQuickArchive}
           onMarkJunk={onQuickMarkJunk}
           onNotJunk={onQuickNotJunk}
