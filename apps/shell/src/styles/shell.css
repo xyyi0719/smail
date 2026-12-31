@@ -260,7 +260,7 @@
   min-height: 34px;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 8px;
   background: transparent;
   color: var(--text-secondary);
   font-size: 13.5px;
@@ -285,7 +285,7 @@
   font-weight: 600;
 }
 .folder-link-active svg {
-  color: var(--nav-active-ink);
+  color: var(--nav-active-icon);
 }
 .folder-link-label {
   flex: 1 1 auto;
@@ -2543,9 +2543,11 @@
     margin-right: 10px;
     color: var(--text-secondary);
   }
-  .mob-sheet-item-active .mob-sheet-item-icon,
+  .mob-sheet-item-active .mob-sheet-item-icon {
+    color: var(--nav-active-icon);
+  }
   .mob-sheet-item-active .mob-sheet-item-check {
-    color: var(--nav-active-ink);
+    color: var(--text-primary);
   }
   .mob-sheet-item-meta {
     flex: none;
@@ -2575,7 +2577,7 @@
   }
   .mob-sheet-item-check {
     flex: none;
-    color: var(--brand);
+    color: var(--text-primary);
   }
 
   /* ---- 底部悬浮 Dock + 写邮件圆钮 ---- */
