@@ -1,14 +1,15 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   CloudUpload,
   Copy,
   Globe,
-  HardDrive,
   Info,
-  KeyRound,
   Mail,
   ShieldCheck,
   SlidersHorizontal,
@@ -59,8 +60,28 @@ const TABS: Array<{
   {
     id: "about",
     label: "关于",
-    subtitle: "应用版本、本地存储位置与隐私设计",
+    subtitle: "",
     icon: Info,
+  },
+];
+
+const CHANGELOG_ENTRIES: Array<{ version: string; items: string[] }> = [
+  {
+    version: "0.4.1",
+    items: [
+      "更换微笑折痕蓝点版新 Logo，全端图标统一更新",
+      "修复内联签名图片（cid / data:image）与字体样式显示",
+      "Windows 安装程序默认简体中文，优先安装到非系统盘（D:/E:）",
+      "关于页支持从 GitHub 检查更新并一键静默更新",
+    ],
+  },
+  {
+    version: "0.4.0",
+    items: [
+      "左侧栏升级为「写信 / 收信」双按钮，支持指针拖拽自定义文件夹顺序",
+      "新增跨文件夹「星标邮件」视图与网页表格样式修复",
+      "新增品牌域名 Logo 头像缓存、WebDAV 一键同步与代理设置",
+    ],
   },
 ];
 
@@ -110,6 +131,8 @@ export default function SettingsModal({
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copiedDir, setCopiedDir] = useState(false);
+  const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.1");
+  const [aboutDrawer, setAboutDrawer] = useState<"privacy" | "diagnostics" | null>(null);
   const [vaultStatus, setVaultStatus] = useState<VaultSyncStatus | null>(() =>
     loadVaultSyncStatus(),
   );
@@ -234,7 +257,9 @@ export default function SettingsModal({
             <header className="settings-head">
               <div className="settings-head-copy">
                 <Dialog.Title className="settings-title">{currentTab.label}</Dialog.Title>
-                <p className="settings-subtitle">{currentTab.subtitle}</p>
+                {currentTab.subtitle && (
+                  <p className="settings-subtitle">{currentTab.subtitle}</p>
+                )}
               </div>
               <Dialog.Close className="settings-close" aria-label="关闭设置">
                 <X size={16} strokeWidth={2} aria-hidden="true" />
@@ -273,42 +298,131 @@ export default function SettingsModal({
                 )}
 
                 {tab === "about" && (
-                  <div className="settings-stack">
-                    <section className="settings-group about-hero-card">
-                      <div className="about-hero">
-                        <span className="about-hero-mark" aria-hidden="true">
-                          <Mail size={22} strokeWidth={1.9} />
-                        </span>
-                        <div className="about-hero-copy">
-                          <div className="about-hero-title-row">
-                            <h3 className="about-hero-name">{info?.name || "Smail"}</h3>
-                            <span className="settings-pill settings-pill-neutral tabular">
-                              v{info?.version ?? "—"}
-                            </span>
-                          </div>
-                          <p className="about-hero-desc">
-                            安静、本地优先的跨平台桌面邮件客户端
-                          </p>
-                        </div>
-                      </div>
-                    </section>
+                  <div className="about-clean" data-testid="about-panel">
+                    <div className="about-clean-hero">
+                      <img
+                        src="/favicon.svg"
+                        alt="Smail"
+                        className="about-clean-logo"
+                        width={60}
+                        height={60}
+                      />
+                      <h3 className="about-clean-name">{info?.name || "Smail"}</h3>
+                      <p className="about-clean-tagline">
+                        把几个邮箱放在一起，安静地读信、写信。
+                      </p>
+                      <p className="about-clean-version tabular" data-testid="about-version">
+                        版本 {info?.version ?? "—"}
+                      </p>
+                    </div>
 
                     <UpdatePanel currentVersion={info?.version} />
 
-                    <div className="settings-block">
-                      <h4 className="settings-group-label">运行环境</h4>
-                      <section className="settings-group">
-                        <div className="settings-kv-row">
-                          <span className="settings-kv-key">版本</span>
-                          <span className="settings-kv-val tabular">{info?.version ?? "—"}</span>
+                    <section className="about-changelog" aria-label="更新日志">
+                      <h4 className="about-section-title">更新日志</h4>
+                      <div className="about-changelog-list">
+                        {CHANGELOG_ENTRIES.map((entry) => {
+                          const openEntry = expandedChangelog === entry.version;
+                          const isCurrent = info?.version === entry.version;
+                          return (
+                            <div key={entry.version} className="about-changelog-item">
+                              <button
+                                type="button"
+                                className="about-changelog-toggle"
+                                aria-expanded={openEntry}
+                                onClick={() =>
+                                  setExpandedChangelog(openEntry ? "" : entry.version)
+                                }
+                              >
+                                <span className="about-changelog-ver tabular">
+                                  {entry.version}
+                                </span>
+                                {isCurrent && (
+                                  <span className="about-changelog-current">当前版本</span>
+                                )}
+                                <span className="about-changelog-chevron" aria-hidden="true">
+                                  {openEntry ? (
+                                    <ChevronDown size={14} strokeWidth={2} />
+                                  ) : (
+                                    <ChevronRight size={14} strokeWidth={2} />
+                                  )}
+                                </span>
+                              </button>
+                              {openEntry && (
+                                <ul className="about-changelog-bullets">
+                                  {entry.items.map((text) => (
+                                    <li key={text}>{text}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    <div className="about-footer-links">
+                      <button
+                        type="button"
+                        className="about-text-link"
+                        onClick={() =>
+                          void openUrl("https://github.com/xyyi0719/smail/issues").catch(
+                            () => undefined,
+                          )
+                        }
+                      >
+                        反馈问题
+                      </button>
+                      <span className="about-link-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <button
+                        type="button"
+                        className="about-text-link"
+                        aria-expanded={aboutDrawer === "privacy"}
+                        onClick={() =>
+                          setAboutDrawer((prev) => (prev === "privacy" ? null : "privacy"))
+                        }
+                      >
+                        隐私说明
+                      </button>
+                      <span className="about-link-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <button
+                        type="button"
+                        className="about-text-link"
+                        aria-expanded={aboutDrawer === "diagnostics"}
+                        onClick={() =>
+                          setAboutDrawer((prev) =>
+                            prev === "diagnostics" ? null : "diagnostics",
+                          )
+                        }
+                      >
+                        诊断信息
+                      </button>
+                    </div>
+
+                    {aboutDrawer === "privacy" && (
+                      <section className="about-drawer" data-testid="about-privacy-drawer">
+                        <p>
+                          你的邮件、附件与全文索引只保存在本机，不经过任何第三方中转服务器。
+                        </p>
+                        <p>
+                          授权码交给系统钥匙串保管；检查更新时只向 GitHub 查询版本号，不会上传你的邮件或账号信息。
+                        </p>
+                      </section>
+                    )}
+
+                    {aboutDrawer === "diagnostics" && (
+                      <section className="about-drawer" data-testid="about-diagnostics-drawer">
+                        <div className="about-diag-row">
+                          <span className="about-diag-key">平台</span>
+                          <span className="about-diag-val">{info?.platform ?? "—"}</span>
                         </div>
-                        <div className="settings-kv-row">
-                          <span className="settings-kv-key">平台</span>
-                          <span className="settings-kv-val">{info?.platform ?? "—"}</span>
-                        </div>
-                        <div className="settings-kv-row">
-                          <span className="settings-kv-key">数据目录</span>
-                          <span className="settings-kv-val settings-kv-mono">
+                        <div className="about-diag-row">
+                          <span className="about-diag-key">数据目录</span>
+                          <span className="about-diag-val settings-kv-mono">
                             <span>{info?.dataDir ?? "（应用沙箱内）"}</span>
                             {info?.dataDir && (
                               <button
@@ -328,46 +442,7 @@ export default function SettingsModal({
                           </span>
                         </div>
                       </section>
-                    </div>
-
-                    <div className="settings-block">
-                      <h4 className="settings-group-label">安全与隐私设计</h4>
-                      <section className="settings-group">
-                        <div className="settings-feature-row">
-                          <span className="settings-row-icon settings-row-icon-brand" aria-hidden="true">
-                            <HardDrive size={15} strokeWidth={1.9} />
-                          </span>
-                          <div className="settings-row-copy">
-                            <div className="settings-row-title">数据仅保存在本机</div>
-                            <div className="settings-row-desc">
-                              邮件正文、附件与全文搜索索引默认落在本机数据库，不经任何中转服务器。
-                            </div>
-                          </div>
-                        </div>
-                        <div className="settings-feature-row">
-                          <span className="settings-row-icon settings-row-icon-ok" aria-hidden="true">
-                            <KeyRound size={15} strokeWidth={1.9} />
-                          </span>
-                          <div className="settings-row-copy">
-                            <div className="settings-row-title">凭据托管于系统钥匙串</div>
-                            <div className="settings-row-desc">
-                              客户端授权码与 DKIM 私钥由操作系统安全凭据库保存，不写入应用数据库。
-                            </div>
-                          </div>
-                        </div>
-                        <div className="settings-feature-row">
-                          <span className="settings-row-icon settings-row-icon-neutral" aria-hidden="true">
-                            <ShieldCheck size={15} strokeWidth={1.9} />
-                          </span>
-                          <div className="settings-row-copy">
-                            <div className="settings-row-title">HTML 邮件默认沙箱隔离</div>
-                            <div className="settings-row-desc">
-                              禁用脚本执行并拦截远程追踪图片，按需手动放行外部资源。
-                            </div>
-                          </div>
-                        </div>
-                      </section>
-                    </div>
+                    )}
                   </div>
                 )}
               </div>

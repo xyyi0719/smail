@@ -104,6 +104,8 @@ function App() {
   const [filter, setFilter] = useState<MailFilter>("all");
   /** 多选批量态：已勾选的唯一消息 id 集合（跨文件夹星标列表下避免同 UID 误伤）。 */
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  /** 显式进入选择模式（不依赖悬停，窄屏与桌面端常驻「选择」入口可直接切换）。 */
+  const [selectionMode, setSelectionMode] = useState(false);
   const [batchMoveOpen, setBatchMoveOpen] = useState(false);
 
   const [layout, setLayout] = useState<"3col" | "2col">(() => {
@@ -369,6 +371,7 @@ function App() {
 
   useEffect(() => {
     setSelectedIds(new Set());
+    setSelectionMode(false);
     setBatchMoveOpen(false);
     if (!accountId) {
       setMessages([]);
@@ -738,6 +741,70 @@ function App() {
     [accountId, folderId, selectedIds, messages, message, reloadMessages, showNotice],
   );
 
+  const handleMarkAllVisibleRead = useCallback(async () => {
+    if (!accountId || !folderId) return;
+    const targets = ordered.filter(isUnread);
+    if (targets.length === 0) return;
+    const changed: Message[] = [];
+    let failed = 0;
+    for (const target of targets) {
+      try {
+        await invoke<FlagIntentResult>("set_message_flag", {
+          accountId: target.accountId,
+          folderId: target.folderId,
+          uid: target.uid,
+          flag: "seen",
+          value: true,
+        });
+        changed.push(target);
+      } catch {
+        failed += 1;
+      }
+    }
+    const next = await reloadMessages(accountId, folderId).catch(() => null);
+    if (next && message) {
+      setMessage(next.find((m) => m.id === message.id) ?? message);
+    }
+    const scopeLabel = filter === "all" ? "当前已加载列表" : "当前筛选结果";
+    const undoAction =
+      changed.length > 0
+        ? {
+            label: "撤销",
+            onClick: () => {
+              void (async () => {
+                for (const item of changed) {
+                  try {
+                    await invoke<FlagIntentResult>("set_message_flag", {
+                      accountId: item.accountId,
+                      folderId: item.folderId,
+                      uid: item.uid,
+                      flag: "seen",
+                      value: false,
+                    });
+                  } catch {
+                    // 忽略单条恢复失败
+                  }
+                }
+                const restored = await reloadMessages(accountId, folderId).catch(() => null);
+                if (restored && message) {
+                  setMessage(restored.find((m) => m.id === message.id) ?? message);
+                }
+                showNotice({ kind: "ok", text: `已撤销：恢复 ${changed.length} 封邮件为未读` });
+              })();
+            },
+          }
+        : undefined;
+    showNotice(
+      failed > 0
+        ? {
+            kind: "warn",
+            text: `${scopeLabel}：已将 ${changed.length} 封标为已读，${failed} 封失败`,
+          }
+        : { kind: "ok", text: `已将${scopeLabel}全部 ${changed.length} 封未读标为已读` },
+      undoAction,
+    );
+  }, [accountId, folderId, ordered, filter, message, reloadMessages, showNotice]);
+
   const handleToggleCheck = useCallback((id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -1024,6 +1091,7 @@ function App() {
     [messages, selectedIds],
   );
   const selectedCount = batchTargetMessages.length;
+  const visibleUnreadCount = useMemo(() => ordered.filter(isUnread).length, [ordered]);
   const allChecked = ordered.length > 0 && selectedCount === ordered.length;
 
   const noticeIcon =
@@ -1362,7 +1430,7 @@ function App() {
                 </div>
               )}
 
-              {!narrow && selectedCount > 0 && accountId && folderId ? (
+              {(selectedCount > 0 || selectionMode) && accountId && folderId ? (
                 <div className="list-batch-bar" data-testid="batch-toolbar">
                   <button
                     type="button"
@@ -1449,48 +1517,81 @@ function App() {
                     <button
                       type="button"
                       className="batch-cancel"
-                      onClick={() => setSelectedIds(new Set())}
+                      onClick={() => {
+                        setSelectedIds(new Set());
+                        setSelectionMode(false);
+                      }}
                     >
                       取消
                     </button>
                   </div>
                 </div>
               ) : (
-                !narrow && (
-                  <div className="list-caption">
-                    <span className="list-count">
-                      {folderName ?? "邮件"}
-                      {messages.length > 0 && (
-                        <span className="list-count-num">{messages.length} 封</span>
-                      )}
-                    </span>
-                    {accountId && folderId && (
-                      <div className="list-filters" role="group" aria-label="邮件筛选">
-                        {(
-                          [
-                            ["all", "全部"],
-                            ["unread", "未读"],
-                            ["starred", "星标"],
-                          ] as const
-                        ).map(([value, label]) => (
-                          <button
-                            key={value}
-                            type="button"
-                            className={
-                              filter === value
-                                ? "list-filter-btn list-filter-btn-active"
-                                : "list-filter-btn"
-                            }
-                            aria-pressed={filter === value}
-                            onClick={() => setFilter(value)}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
+                <div className="list-caption">
+                  <span className="list-count">
+                    {folderName ?? "邮件"}
+                    {messages.length > 0 && (
+                      <span className="list-count-num">{messages.length} 封</span>
                     )}
-                  </div>
-                )
+                  </span>
+                  {accountId && folderId && (
+                    <div className="list-caption-right">
+                      <button
+                        type="button"
+                        className="list-action-btn"
+                        aria-label="进入批量选择"
+                        title="批量选择邮件"
+                        disabled={ordered.length === 0}
+                        onClick={() => setSelectionMode(true)}
+                      >
+                        选择
+                      </button>
+                      <button
+                        type="button"
+                        className="list-action-btn"
+                        data-testid="mark-all-read-btn"
+                        aria-label="全部标为已读"
+                        title={
+                          visibleUnreadCount > 0
+                            ? `将${filter === "all" ? "当前已加载" : "当前筛选下"} ${visibleUnreadCount} 封未读标为已读`
+                            : "当前列表没有未读邮件"
+                        }
+                        disabled={visibleUnreadCount === 0}
+                        onClick={() => void handleMarkAllVisibleRead()}
+                      >
+                        全部已读
+                        {visibleUnreadCount > 0 && (
+                          <span className="list-action-badge tabular">{visibleUnreadCount}</span>
+                        )}
+                      </button>
+                      {!narrow && (
+                        <div className="list-filters" role="group" aria-label="邮件筛选">
+                          {(
+                            [
+                              ["all", "全部"],
+                              ["unread", "未读"],
+                              ["starred", "星标"],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <button
+                              key={value}
+                              type="button"
+                              className={
+                                filter === value
+                                  ? "list-filter-btn list-filter-btn-active"
+                                  : "list-filter-btn"
+                              }
+                              aria-pressed={filter === value}
+                              onClick={() => setFilter(value)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
 
               {accountId && folderId && (
@@ -1512,6 +1613,7 @@ function App() {
                   onBatchMove={(dest) => handleMoveMessages(batchTargetMessages, dest)}
                   onBatchDelete={() => handleDeleteMessages(batchTargetMessages)}
                   selectedIds={selectedIds}
+                  selectionMode={selectionMode}
                   onToggleCheck={handleToggleCheck}
                   filter={filter}
                   onClearFilter={() => setFilter("all")}

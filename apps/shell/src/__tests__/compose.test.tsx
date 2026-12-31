@@ -230,14 +230,16 @@ describe("写信界面", () => {
     expect(draft.to).toEqual(["to@example.com"]);
   });
 
-  it("界面上一直说明密送不会显示在收件人列表里", async () => {
+  it("展开密送栏时就近提示其他收件人看不到密送地址", async () => {
     const backend = backendWithAccount();
     const { user } = await renderApp(backend);
     await openCompose(user);
 
-    expect(
-      screen.getByText(/密送（Bcc）收件人不会出现在收件人列表里/),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "显示密送" }));
+    await settle();
+    expect(screen.getByTestId("compose-bcc-hint")).toHaveTextContent(
+      "其他收件人看不到密送地址。",
+    );
   });
 
   it("选中的附件会把路径和文件名带给后端", async () => {

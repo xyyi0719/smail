@@ -21,19 +21,57 @@ export interface FolderLayout {
 
 const ORDER_KEY_PREFIX = "smail.folderOrder.";
 
-/** 将 IMAP 标准英文 `INBOX` 规范化为中文「收件箱」。 */
+/**
+ * 将常见 IMAP 系统文件夹英文原名规范化为中文展示名，保留服务器 `rawName` 与用户自定义子目录不变。
+ *
+ * 仅精确匹配顶层系统文件夹（或 `[Gmail]/...`），避免误伤用户自建的 `Projects/Drafts` 等同名子目录。
+ */
 export function displayFolderName(folder: Folder): string {
   const name = folder.name.trim();
-  const raw = folder.rawName?.trim() ?? "";
-  if (name.toUpperCase() === "INBOX" || raw.toUpperCase() === "INBOX") {
-    return "收件箱";
+  const raw = (folder.rawName ?? "").trim();
+  const candidates = [raw, name].map((s) => s.toLowerCase());
+
+  const matchesExact = (keys: readonly string[]): boolean =>
+    candidates.some((c) => keys.includes(c));
+
+  if (matchesExact(["inbox"])) return "收件箱";
+  if (matchesExact(["drafts", "draft", "[gmail]/drafts"])) return "草稿箱";
+  if (matchesExact(["outbox"])) return "发件箱";
+  if (
+    matchesExact([
+      "sent",
+      "sent items",
+      "sent mail",
+      "sent messages",
+      "[gmail]/sent mail",
+    ])
+  ) {
+    return "已发送";
   }
+  if (
+    matchesExact([
+      "trash",
+      "deleted",
+      "deleted items",
+      "deleted messages",
+      "bin",
+      "[gmail]/trash",
+    ])
+  ) {
+    return "已删除";
+  }
+  if (matchesExact(["junk", "spam", "junk e-mail", "junk email", "[gmail]/spam"])) {
+    return "垃圾邮件";
+  }
+  if (matchesExact(["archive", "archives", "[gmail]/all mail"])) return "归档";
+  if (matchesExact(["starred", "flagged", "[gmail]/starred"])) return "星标邮件";
+
   return folder.name;
 }
 
 /**
- * 默认主列表顺序：
- * 0 收件箱 → 1 星标邮件 → 2 草稿箱 → 3 已删除 → 4 订阅邮件；
+ * 默认主列表顺序（#30：首屏直接展示收件箱、星标、草稿箱、发件箱、已发送、已删除、订阅邮件）：
+ * 0 收件箱 → 1 星标邮件 → 2 草稿箱 → 3 发件箱 → 4 已发送 → 5 已删除 → 6 订阅邮件；
  * 返回 `null` 的其余文件夹统一归入「其他 N 个文件夹」。
  */
 export function defaultFolderRank(folder: Folder): number | null {
@@ -42,17 +80,37 @@ export function defaultFolderRank(folder: Folder): number | null {
   if (label === "收件箱" || label.includes("收件") || raw === "inbox") return 0;
   if (label.includes("星标") || raw === "starred" || raw === "flagged") return 1;
   if (label.includes("草稿") || raw === "drafts" || raw === "draft") return 2;
+  if (label === "发件箱" || raw === "outbox") return 3;
+  if (
+    label === "已发送" ||
+    label.includes("已发") ||
+    raw === "sent" ||
+    raw === "sent items" ||
+    raw === "sent mail" ||
+    raw === "sent messages" ||
+    raw === "[gmail]/sent mail"
+  ) {
+    return 4;
+  }
   if (
     label.includes("已删除") ||
     label.includes("垃圾桶") ||
     label.includes("废纸篓") ||
     raw === "trash" ||
-    raw === "deleted"
+    raw === "deleted" ||
+    raw === "deleted items" ||
+    raw === "deleted messages"
   ) {
-    return 3;
+    return 5;
   }
-  if (label.includes("订阅") || raw === "subscriptions") return 4;
+  if (label.includes("订阅") || raw === "subscriptions") return 6;
   return null;
+}
+
+/** 判断文件夹是否为「已发送」（用于列表行突出显示收件人）。 */
+export function isSentFolder(folder: Folder | null | undefined): boolean {
+  if (!folder) return false;
+  return defaultFolderRank(folder) === 4;
 }
 
 /** 按默认规则与用户自定义顺序构建侧栏文件夹分组。 */

@@ -31,7 +31,7 @@ describe("文件夹顺序、INBOX 中文名与折叠分组", () => {
     makeFolder({ id: "f-draft", name: "草稿箱", rawName: "&g0l6P3ux-" }),
   ];
 
-  it("INBOX 显示为「收件箱」，默认排序为 收件箱→星标邮件→草稿箱→已删除→订阅邮件→其他 N 个文件夹", () => {
+  it("INBOX 显示为「收件箱」，默认排序首屏直接展示已发送并按规则排好主列表", () => {
     const folders = sampleFolders();
     expect(displayFolderName(folders.find((f) => f.id === "f-inbox")!)).toBe("收件箱");
 
@@ -40,11 +40,11 @@ describe("文件夹顺序、INBOX 中文名与折叠分组", () => {
       "收件箱",
       "星标邮件",
       "草稿箱",
+      "已发送",
       "已删除",
       "订阅邮件",
     ]);
     expect(layout.other.map((i) => i.label)).toEqual([
-      "已发送",
       "垃圾邮件",
       "病毒文件夹",
     ]);
@@ -106,9 +106,9 @@ describe("文件夹顺序、INBOX 中文名与折叠分组", () => {
     await user.click(screen.getByRole("button", { name: "星标邮件" }));
     expect(onSelectStarred).toHaveBeenCalledTimes(1);
 
-    // 默认折叠「其他 3 个文件夹」
+    // 默认折叠「其他 2 个文件夹」
     expect(screen.queryByRole("button", { name: "病毒文件夹" })).toBeNull();
-    const toggle = screen.getByRole("button", { name: "其他 3 个文件夹" });
+    const toggle = screen.getByRole("button", { name: "其他 2 个文件夹" });
     await user.click(toggle);
     expect(screen.getByRole("button", { name: "病毒文件夹" })).toBeTruthy();
   });
