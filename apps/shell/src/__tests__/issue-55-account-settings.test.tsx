@@ -298,6 +298,61 @@ describe("Issue #55：账户设置 Master → Detail 精简重构", () => {
     });
   });
 
+  it("手动同步失败后若后台同步恢复为 online，不再残留旧的 localErrors", async () => {
+    const user = userEvent.setup();
+    const acc = makeAccount({
+      id: "acc-recover",
+      email: "recover@163.com",
+      secretRef: "keyring:recover",
+    });
+    const backend = createBackend({ accounts: [acc] });
+    backend.syncError = new Error("网络暂时断开");
+    setInvokeImpl(backend.impl);
+
+    const { rerender } = render(
+      <AccountList
+        accounts={[acc]}
+        selectedId="acc-recover"
+        initialDetailId="acc-recover"
+        syncStates={{ "acc-recover": "failed" }}
+        syncErrors={{}}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+        onSynced={vi.fn()}
+        onError={vi.fn()}
+        onNotice={vi.fn()}
+        onChanged={vi.fn()}
+        onAddAccount={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId("account-sync-now"));
+    await waitFor(() => {
+      expect(screen.getByTestId("account-detail-status")).toHaveTextContent("同步异常");
+    });
+
+    rerender(
+      <AccountList
+        accounts={[acc]}
+        selectedId="acc-recover"
+        initialDetailId="acc-recover"
+        syncStates={{ "acc-recover": "online" }}
+        syncErrors={{}}
+        lastSyncAtByAccount={{ "acc-recover": Date.now() }}
+        onSelect={vi.fn()}
+        onDelete={vi.fn()}
+        onSynced={vi.fn()}
+        onError={vi.fn()}
+        onNotice={vi.fn()}
+        onChanged={vi.fn()}
+        onAddAccount={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("account-detail-status")).toHaveTextContent("刚刚同步");
+    expect(screen.queryByTestId("account-attention-bar")).toBeNull();
+  });
+
   it("已有凭据且状态正常时不常驻输入框，点击「更换授权码」才展开；取消后收起", async () => {
     const user = userEvent.setup();
     const acc = makeAccount({

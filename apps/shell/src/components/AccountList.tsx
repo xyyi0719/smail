@@ -200,7 +200,8 @@ function AccountList({
     const rawState = syncStates[account.id];
     const effectiveState: SyncState | undefined =
       syncingAccountId === account.id ? "syncing" : rawState;
-    const effectiveError = syncErrors[account.id] ?? localErrors[account.id];
+    const effectiveError =
+      syncErrors[account.id] ?? (rawState === "online" ? undefined : localErrors[account.id]);
     const effectiveLastSyncAt =
       lastSyncAtByAccount[account.id] ?? localLastSyncAt[account.id];
 

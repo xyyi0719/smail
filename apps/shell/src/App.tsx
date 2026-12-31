@@ -1252,7 +1252,11 @@ function App() {
   );
 
   const handleSyncFailed = useCallback((targetAccountId: string, message: string) => {
-    setSyncStates((prev) => ({ ...prev, [targetAccountId]: "failed" }));
+    setSyncStates((prev) =>
+      prev[targetAccountId] === "reauth_required"
+        ? prev
+        : { ...prev, [targetAccountId]: "failed" },
+    );
     setSyncErrors((prev) => ({ ...prev, [targetAccountId]: message }));
   }, []);
 
