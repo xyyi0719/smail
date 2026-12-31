@@ -17,7 +17,7 @@ import {
 } from "../folderOrder";
 import FolderNav, { iconForFolderItem } from "../components/FolderNav";
 import MobileMailboxSheet from "../components/MobileMailboxSheet";
-import { ShieldAlert, Trash2 } from "lucide-react";
+import { ShieldAlert, Trash2 } from "../components/icons";
 
 vi.mock("@tauri-apps/api/core", async () => {
   const { invokeMock } = await import("../test/tauriState");

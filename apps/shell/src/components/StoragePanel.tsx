@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { HardDrive, RefreshCw, Trash2 } from "lucide-react";
+import { HardDrive, RefreshCw, Trash2 } from "./icons";
 import { clearClientAvatarCache } from "../avatar";
 import type { Account } from "../types";
 

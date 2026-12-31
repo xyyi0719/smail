@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Folder as FolderIcon } from "lucide-react";
+import { Folder as FolderIcon } from "./icons";
 import type { Folder } from "../types";
 
 interface Props {

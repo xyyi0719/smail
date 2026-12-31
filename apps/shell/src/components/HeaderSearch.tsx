@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Search, X } from "lucide-react";
+import { Search, X } from "./icons";
 
 /** 一条搜索命中（与后端 `SearchHitDto` 一一对应）。 */
 export interface SearchHit {

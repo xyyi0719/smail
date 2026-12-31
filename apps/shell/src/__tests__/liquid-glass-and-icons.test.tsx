@@ -95,13 +95,13 @@ describe("图标对齐与层级统一（#57）", () => {
     expect(container.querySelectorAll(".settings-row-icon").length).toBe(0);
   });
 
-  it("侧栏文件夹图标在选中与未选中状态下使用清晰的线宽层级（2.15 vs 1.75）", () => {
+  it("侧栏文件夹图标已切换 Phosphor 体系：未选中 regular、展开激活 duotone、收起激活 fill", () => {
     const account = makeAccount({ id: "a1", email: "demo@example.com" });
     const folders = [
       makeFolder({ id: "f-inbox", name: "INBOX", rawName: "INBOX" }),
       makeFolder({ id: "f-sent", name: "Sent", rawName: "Sent" }),
     ];
-    const { container } = render(
+    const { container, rerender } = render(
       <FolderNav
         title="Smail"
         subtitle="demo@example.com"
@@ -123,7 +123,28 @@ describe("图标对齐与层级统一（#57）", () => {
     const sentSvg = container.querySelector(
       'button[data-folder-id="f-sent"] svg',
     );
-    expect(inboxSvg?.getAttribute("stroke-width")).toBe("2.15");
-    expect(sentSvg?.getAttribute("stroke-width")).toBe("1.75");
+    expect(inboxSvg?.getAttribute("data-icon-weight")).toBe("duotone");
+    expect(sentSvg?.getAttribute("data-icon-weight")).toBe("regular");
+
+    rerender(
+      <FolderNav
+        title="Smail"
+        subtitle="demo@example.com"
+        accountId={account.id}
+        accounts={[account]}
+        folders={folders}
+        selectedId="f-inbox"
+        collapsed
+        composeDisabled={false}
+        onSelect={() => {}}
+        onSelectAccount={() => {}}
+        onOpenSettings={() => {}}
+        onCompose={() => {}}
+      />,
+    );
+    const collapsedInboxSvg = container.querySelector(
+      'button[data-folder-id="f-inbox"] svg',
+    );
+    expect(collapsedInboxSvg?.getAttribute("data-icon-weight")).toBe("fill");
   });
 });

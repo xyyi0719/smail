@@ -9,7 +9,7 @@ import {
   Send,
   Type,
   X,
-} from "lucide-react";
+} from "./icons";
 import "./ComposePanel.css";
 import ConfirmDialog from "./ConfirmDialog";
 import RichTextEditor, { htmlToPlainText, textToHtml } from "./RichTextEditor";
