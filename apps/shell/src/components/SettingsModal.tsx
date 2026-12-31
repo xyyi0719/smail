@@ -216,6 +216,8 @@ interface Props {
   onOpenOnboarding?: () => void;
   onOpenAttachments?: () => void;
   onLockNow?: () => void;
+  /** 移动端系统返回键钩子：若位于账户详情二级页则先返回账户列表。 */
+  onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
   /** 模态打开期间把全局通知/错误直接挂载在设置内容区顶部，避免被遮罩挡住或被 aria-hidden 隐藏。 */
   feedback?: ReactNode;
 }
@@ -245,6 +247,7 @@ export default function SettingsModal({
   onOpenOnboarding,
   onOpenAttachments,
   onLockNow,
+  onRegisterBackHandler,
   feedback,
 }: Props) {
   const platform = detectPlatform();
@@ -259,7 +262,41 @@ export default function SettingsModal({
   );
   const [proxyActive, setProxyActive] = useState(false);
   const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const activeTabBtnRef = useRef<HTMLButtonElement | null>(null);
   const escapeBackRef = useRef<(() => boolean) | null>(null);
+
+  // 移动端横向选项卡条自动把当前激活项滚入视野（例如从欢迎页直达「备份与迁移」时，等 Portal 挂载完再滚动）
+  useEffect(() => {
+    if (!open) return;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        const btn = activeTabBtnRef.current;
+        if (btn && typeof btn.scrollIntoView === "function") {
+          btn.scrollIntoView({ inline: "center", block: "nearest" });
+        }
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [open, tab]);
+
+  useEffect(() => {
+    if (!onRegisterBackHandler) return;
+    if (!open) {
+      onRegisterBackHandler(null);
+      return;
+    }
+    onRegisterBackHandler(() => {
+      if (tab === "accounts" && escapeBackRef.current?.()) {
+        return true;
+      }
+      return false;
+    });
+    return () => onRegisterBackHandler(null);
+  }, [open, tab, onRegisterBackHandler]);
 
   useEffect(() => {
     if (!open) return;
@@ -348,6 +385,11 @@ export default function SettingsModal({
           className="settings-modal"
           data-platform={platform}
           aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            if (typeof window !== "undefined" && window.innerWidth <= 760) {
+              event.preventDefault();
+            }
+          }}
           onEscapeKeyDown={(event) => {
             if (tab === "accounts" && escapeBackRef.current?.()) {
               event.preventDefault();
@@ -437,6 +479,7 @@ export default function SettingsModal({
                   return (
                     <button
                       key={item.id}
+                      ref={active ? activeTabBtnRef : null}
                       type="button"
                       aria-label={item.label}
                       className={

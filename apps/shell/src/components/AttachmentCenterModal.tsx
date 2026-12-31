@@ -139,6 +139,11 @@ export default function AttachmentCenterModal({
           className="settings-modal att-center-modal"
           aria-describedby={undefined}
           data-testid="attachment-center-modal"
+          onOpenAutoFocus={(event) => {
+            if (typeof window !== "undefined" && window.innerWidth <= 760) {
+              event.preventDefault();
+            }
+          }}
           onCloseAutoFocus={(event) => {
             const skip = skipReturnFocusRef.current;
             skipReturnFocusRef.current = false;
