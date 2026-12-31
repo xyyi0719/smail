@@ -105,6 +105,7 @@ export default function GeneralPanel() {
               <div className="settings-row-desc">跟随系统浅/深色，或手动固定主题。</div>
             </div>
             <select
+              className="settings-select"
               aria-label="主题外观"
               data-testid="theme-mode-select"
               value={appearance.theme}
@@ -122,6 +123,7 @@ export default function GeneralPanel() {
               <div className="settings-row-desc">调整邮件阅读区默认文字大小。</div>
             </div>
             <select
+              className="settings-select"
               aria-label="阅读正文字号"
               data-testid="reader-font-select"
               value={appearance.readerFont}
@@ -141,6 +143,7 @@ export default function GeneralPanel() {
               <div className="settings-row-desc">紧凑模式可在同屏展示更多邮件条目。</div>
             </div>
             <select
+              className="settings-select"
               aria-label="列表密度"
               data-testid="list-density-select"
               value={appearance.density}
@@ -238,6 +241,7 @@ export default function GeneralPanel() {
               </div>
             </div>
             <select
+              className="settings-select"
               aria-label="延迟发送时长"
               data-testid="send-delay-select"
               value={String(sendDelay)}
