@@ -115,6 +115,7 @@
   width: 40px;
   justify-content: center;
   padding: 0;
+  border-radius: 10px;
 }
 .sidebar-collapsed .folder-link-dot {
   position: absolute;
@@ -257,9 +258,9 @@
   align-items: center;
   height: 34px;
   min-height: 34px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-secondary);
   font-size: 13.5px;
@@ -279,15 +280,12 @@
 }
 .folder-link-active,
 .folder-link-active:hover {
-  background: var(--wash-strong);
-  color: var(--text-primary);
+  background: var(--nav-active-bg);
+  color: var(--nav-active-ink);
   font-weight: 600;
 }
-.folder-link-active[data-badge-tone="inbox"] svg {
-  color: var(--brand);
-}
-.folder-link-active[data-badge-tone="starred"] svg {
-  color: var(--star);
+.folder-link-active svg {
+  color: var(--nav-active-ink);
 }
 .folder-link-label {
   flex: 1 1 auto;
@@ -304,40 +302,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 19px;
+  min-width: 0;
+  height: auto;
   margin-left: auto;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  border: 1px solid transparent;
-  box-sizing: border-box;
-  background: var(--badge-neutral-bg);
-  color: var(--badge-neutral-ink);
-  font-size: 11px;
-  font-weight: 600;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nav-count-muted);
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  transition: background-color 0.14s ease, color 0.14s ease;
+  transition: color 0.14s ease;
 }
 .folder-link-count-inbox {
-  background: var(--badge-inbox-bg);
-  color: var(--badge-inbox-ink);
-}
-.folder-link-active .folder-link-count-inbox {
-  background: var(--badge-inbox-active-bg);
-  color: var(--badge-inbox-active-ink);
+  color: var(--nav-count-emphasis);
+  font-weight: 600;
 }
 .folder-link-count-starred {
-  background: var(--badge-star-bg);
-  color: var(--badge-star-ink);
+  color: var(--nav-count-muted);
+  font-weight: 500;
 }
 .folder-link-count-alert {
-  background: var(--badge-alert-bg);
-  color: var(--badge-alert-ink);
+  color: var(--nav-count-alert);
+  font-weight: 600;
 }
 .folder-link-count-neutral {
-  background: var(--badge-neutral-bg);
-  color: var(--badge-neutral-ink);
+  color: var(--nav-count-muted);
+  font-weight: 500;
+}
+.folder-link-active .folder-link-count {
+  color: var(--nav-active-ink);
+  font-weight: 600;
+  background: transparent;
 }
 .folder-link-dot {
   display: none;
@@ -1955,8 +1952,8 @@
     border-radius: var(--radius-pill);
     border: 1px solid transparent;
     box-sizing: border-box;
-    background: var(--badge-inbox-bg);
-    color: var(--badge-inbox-ink);
+    background: var(--nav-active-bg);
+    color: var(--nav-active-ink);
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
@@ -2505,7 +2502,8 @@
     cursor: pointer;
   }
   .mob-sheet-item-active {
-    background: var(--wash-strong);
+    background: var(--nav-active-bg);
+    color: var(--nav-active-ink);
     font-weight: 600;
   }
   .mob-sheet-item-text {
@@ -2526,11 +2524,9 @@
     margin-right: 10px;
     color: var(--text-secondary);
   }
-  .mob-sheet-item-active[data-badge-tone="inbox"] .mob-sheet-item-icon {
-    color: var(--brand);
-  }
-  .mob-sheet-item-active[data-badge-tone="starred"] .mob-sheet-item-icon {
-    color: var(--star);
+  .mob-sheet-item-active .mob-sheet-item-icon,
+  .mob-sheet-item-active .mob-sheet-item-check {
+    color: var(--nav-active-ink);
   }
   .mob-sheet-item-meta {
     flex: none;
@@ -2543,6 +2539,20 @@
   }
   .mob-sheet-item-count {
     margin-left: 0;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    height: auto;
+    font-size: 12px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .mob-sheet-item-active .mob-sheet-item-count,
+  .mob-sheet-item-active .folder-link-count {
+    color: var(--nav-active-ink);
+    font-weight: 600;
+    background: transparent;
   }
   .mob-sheet-item-check {
     flex: none;
@@ -2656,7 +2666,10 @@
 }
 
 @media (forced-colors: active) {
-  .folder-link-count,
+  .folder-link-active,
+  .mob-sheet-item-active {
+    outline: 1px solid Highlight;
+  }
   .mob-unread-badge,
   .folder-link-dot {
     border: 1px solid CanvasText;
