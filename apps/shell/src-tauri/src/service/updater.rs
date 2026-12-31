@@ -23,6 +23,20 @@ const ALLOWED_CDN_PREFIX: &str = "https://objects.githubusercontent.com/";
 const MAX_DOWNLOAD_BYTES: u64 = 300 * 1024 * 1024;
 const DOWNLOAD_CHUNK_BYTES: usize = 64 * 1024;
 
+/// 前端实时进度事件名（`update://progress`）。
+pub const UPDATE_PROGRESS_EVENT: &str = "update://progress";
+
+/// 下载与安装过程中的实时进度事件负载。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateProgressEvent {
+    pub downloaded: u64,
+    pub total: Option<u64>,
+    pub percent: Option<u8>,
+    /// `downloading` | `verifying` | `installing`
+    pub stage: String,
+}
+
 /// 检查更新返回给前端的结果。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,8 +51,10 @@ pub struct UpdateCheckResult {
     pub asset_url: Option<String>,
     pub asset_size: Option<u64>,
     pub asset_sha256: Option<String>,
-    /// 当前平台是否支持一键下载并静默/被动安装重启。
+    /// 当前平台是否支持一键下载并静默/自动覆盖重启。
     pub supports_silent_update: bool,
+    /// 是否命中 Tauri 官方 Ed25519 签名更新清单（`latest.json`）。
+    pub signed_updater: bool,
 }
 
 /// 下载/触发更新后的结果。
@@ -219,16 +235,21 @@ pub fn check_latest_release(current_version: &str) -> Result<UpdateCheckResult, 
         asset_size: asset.map(|a| a.size),
         asset_sha256: asset.and_then(|a| parse_sha256_digest(a.digest.as_deref())),
         supports_silent_update,
+        signed_updater: false,
     })
 }
 
-/// 下载安装包到临时目录并做 SHA-256 校验，返回最终本地路径与摘要。
-pub fn download_and_verify(
+/// 下载安装包到临时目录并做 SHA-256 校验，同时通过回调汇报实时进度。
+pub fn download_and_verify_with_progress<F>(
     asset_url: &str,
     asset_name: &str,
     expected_sha256: Option<&str>,
     current_version: &str,
-) -> Result<(PathBuf, String, bool), String> {
+    mut on_progress: F,
+) -> Result<(PathBuf, String, bool), String>
+where
+    F: FnMut(UpdateProgressEvent),
+{
     if !is_allowed_download_url(asset_url) {
         return Err("拒绝从非官方 GitHub Release 地址下载更新".to_string());
     }
@@ -259,11 +280,26 @@ pub fn download_and_verify(
         return Err(format!("下载更新包失败：服务器返回 HTTP {status}"));
     }
 
+    let content_length = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&n| n > 0);
+
+    on_progress(UpdateProgressEvent {
+        downloaded: 0,
+        total: content_length,
+        percent: Some(0),
+        stage: "downloading".to_string(),
+    });
+
     let mut file = File::create(&temp_path).map_err(|e| format!("创建更新临时文件失败：{e}"))?;
     let mut reader = resp.into_body().into_reader();
     let mut ctx = Context::new(&SHA256);
     let mut buf = vec![0u8; DOWNLOAD_CHUNK_BYTES];
     let mut total = 0u64;
+    let mut last_emit_bytes = 0u64;
 
     loop {
         let n = reader.read(&mut buf).map_err(|e| {
@@ -283,9 +319,27 @@ pub fn download_and_verify(
             let _ = fs::remove_file(&temp_path);
             return Err(format!("写入更新包失败：{e}"));
         }
+        if total.saturating_sub(last_emit_bytes) >= 64 * 1024 || content_length == Some(total) {
+            last_emit_bytes = total;
+            let percent =
+                content_length.map(|len| ((total.saturating_mul(100)) / len).min(100) as u8);
+            on_progress(UpdateProgressEvent {
+                downloaded: total,
+                total: content_length,
+                percent,
+                stage: "downloading".to_string(),
+            });
+        }
     }
     let _ = file.flush();
     drop(file);
+
+    on_progress(UpdateProgressEvent {
+        downloaded: total,
+        total: content_length.or(Some(total)),
+        percent: Some(100),
+        stage: "verifying".to_string(),
+    });
 
     let actual_sha256: String = ctx
         .finish()
@@ -313,6 +367,22 @@ pub fn download_and_verify(
     })?;
 
     Ok((final_path, actual_sha256, verified))
+}
+
+/// 下载安装包到临时目录并做 SHA-256 校验（无进度回调便捷封装）。
+pub fn download_and_verify(
+    asset_url: &str,
+    asset_name: &str,
+    expected_sha256: Option<&str>,
+    current_version: &str,
+) -> Result<(PathBuf, String, bool), String> {
+    download_and_verify_with_progress(
+        asset_url,
+        asset_name,
+        expected_sha256,
+        current_version,
+        |_| {},
+    )
 }
 
 /// 在 Windows 上拉起 NSIS 更新器（`/P /UPDATE /R` 显示极简自动进度条并自动重启，`/S /UPDATE /R` 完全静默）。

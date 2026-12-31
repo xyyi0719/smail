@@ -3,9 +3,19 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const invokeMock = vi.fn();
+let progressListener: ((event: { payload: unknown }) => void) | null = null;
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn((event: string, cb: (e: { payload: unknown }) => void) => {
+    if (event === "update://progress") progressListener = cb;
+    return Promise.resolve(() => {
+      progressListener = null;
+    });
+  }),
 }));
 
 vi.mock("@tauri-apps/plugin-opener", () => ({
@@ -36,13 +46,22 @@ describe("UpdatePanel 检查与静默更新", () => {
           assetSize: 6 * 1024 * 1024,
           assetSha256: "2abb0f7ae6a396187bd7ec7cf0f6b3fb2e03fe62dd9d36db9574def53489f697",
           supportsSilentUpdate: true,
+          signedUpdater: true,
         };
       }
       if (cmd === "install_update") {
+        progressListener?.({
+          payload: {
+            downloaded: 3 * 1024 * 1024,
+            total: 6 * 1024 * 1024,
+            percent: 50,
+            stage: "downloading",
+          },
+        });
         return {
           status: "launched",
-          path: "C:\\Temp\\Smail_0.4.1_x64-setup.exe",
-          sha256: "2abb0f7ae6a396187bd7ec7cf0f6b3fb2e03fe62dd9d36db9574def53489f697",
+          path: "tauri-updater",
+          sha256: "ed25519-verified",
           verified: true,
         };
       }
@@ -68,8 +87,10 @@ describe("UpdatePanel 检查与静默更新", () => {
         assetName: "Smail_0.4.1_x64-setup.exe",
         expectedSha256: "2abb0f7ae6a396187bd7ec7cf0f6b3fb2e03fe62dd9d36db9574def53489f697",
         silent: true,
+        useSignedUpdater: true,
       });
     });
+    expect(screen.getByTestId("update-progress")).toHaveTextContent("50%");
     expect(screen.getByTestId("update-feedback")).toHaveTextContent("已通过校验");
   });
 

@@ -60,6 +60,10 @@ tracing-subscriber = { workspace = true }
 # 实现 smail_api::SecretStore 需要 async_trait 宏（契约用它定义）。
 async-trait = "0.1"
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# 官方签名更新器仅用于桌面端（Windows / macOS / Linux），避免拖入移动端构建。
+tauri-plugin-updater = "2"
+
 [target.'cfg(windows)'.dependencies]
 # Windows 凭据管理器适配（见 src/secrets/）。
 # 只在 Windows 上生效，其它平台用 src/secrets/unsupported.rs 的桩。
