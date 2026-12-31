@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_DESKTOP_PREFS, saveDesktopPrefs } from "../preferences";
 import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
+
+afterEach(() => {
+  window.localStorage.clear();
+});
 
 const at = (y: number, m: number, d: number, h = 0, min = 0) =>
   new Date(y, m - 1, d, h, min).getTime();
@@ -7,9 +12,12 @@ const at = (y: number, m: number, d: number, h = 0, min = 0) =>
 describe("formatRowTime", () => {
   const now = new Date(2026, 11, 4, 15, 30); // 2026-12-04 15:30
 
-  it("今天给时刻", () => {
+  it("今天给时刻（支持 24h 与 12h 偏好）", () => {
     expect(formatRowTime(at(2026, 12, 4, 9, 5), now)).toBe("09:05");
     expect(formatRowTime(at(2026, 12, 4, 0, 0), now)).toBe("00:00");
+    saveDesktopPrefs({ ...DEFAULT_DESKTOP_PREFS, timeFormat: "12h" });
+    expect(formatRowTime(at(2026, 12, 4, 9, 5), now)).toBe("上午 9:05");
+    expect(formatRowTime(at(2026, 12, 4, 15, 5), now)).toBe("下午 3:05");
   });
 
   it("昨天给「昨天」", () => {

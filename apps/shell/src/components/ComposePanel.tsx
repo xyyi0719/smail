@@ -149,12 +149,6 @@ function extensionOf(name: string): string {
   return base.slice(dot + 1).toLowerCase();
 }
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 function checkAttachmentLimits(attachments: DraftAttachment[]): string | null {
   const limits = ATTACHMENT_LIMITS.limits();
   if (!limits) return null;
@@ -1125,7 +1119,7 @@ function ComposePanel({
             {!minimized && !standalone && (
               <button
                 type="button"
-                className="compose-drafts-toggle"
+                className="compose-drafts-toggle compose-hide-mobile"
                 data-testid="compose-popout-btn"
                 title="在独立窗口中继续编辑"
                 onClick={async () => {
@@ -1446,7 +1440,9 @@ function ComposePanel({
                     >
                       <span className="compose-attachment-name">{attachment.name}</span>
                       <span className="compose-attachment-size" data-testid="compose-attachment-size">
-                        {attachment.size > 0 ? formatBytes(attachment.size) : "大小待后端校验"}
+                        {attachment.size > 0
+                          ? ATTACHMENT_LIMITS.formatBytes(attachment.size)
+                          : "大小待后端校验"}
                       </span>
                       <button
                         type="button"

@@ -97,7 +97,7 @@ export function resetAttachmentLimitsForTests(): void {
   pending = null;
 }
 
-/** 字节数 → 人读的大小，按 1024 进制、保留一位小数。 */
+/** 字节数 → 人读的大小，按 1024 进制。 */
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) {
     return `${bytes} B`;
@@ -105,7 +105,10 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) {
     return `${(bytes / 1024).toFixed(1)} KB`;
   }
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 /**

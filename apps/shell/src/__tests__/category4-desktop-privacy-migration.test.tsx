@@ -143,7 +143,7 @@ describe("第 4 类验收：偏好设置、用量统计、邮件迁移、多窗�
     render(<StoragePanel accounts={[acc]} onOpenAttachments={onOpenAttachments} />);
 
     await waitFor(() => {
-      expect(screen.getByText(/清理预计释放 5.00 MB/)).toBeInTheDocument();
+      expect(screen.getByText(/清理预计释放 5.0 MB/)).toBeInTheDocument();
     });
     expect(screen.getByText("服务商未提供（不以本机缓存代替）")).toBeInTheDocument();
     expect(screen.getByTestId("storage-ai-usage")).toHaveTextContent("累计调用 4 次");
@@ -153,7 +153,7 @@ describe("第 4 类验收：偏好设置、用量统计、邮件迁移、多窗�
 
     fireEvent.click(screen.getByTestId("clear-attachment-cache-btn"));
     await waitFor(() => {
-      expect(screen.getByTestId("storage-note")).toHaveTextContent("实际释放 5.00 MB");
+      expect(screen.getByTestId("storage-note")).toHaveTextContent("实际释放 5.0 MB");
     });
   });
 

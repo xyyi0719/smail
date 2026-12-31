@@ -1890,9 +1890,12 @@
 .add-modal {
   position: fixed;
   z-index: 81;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: auto;
+  height: fit-content;
   width: min(610px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   display: flex;

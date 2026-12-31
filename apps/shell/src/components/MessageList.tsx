@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Archive, Check, Flag, Mail, MailOpen, Paperclip, Star, Trash2 } from "./icons";
 import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
 import { getFlagTexts } from "../i18n";
+import { subscribeDesktopPrefs } from "../preferences";
 import { formatRowTime, pickTime } from "../time";
 import VirtualList, { ROW_HEIGHT } from "./VirtualList";
 import { useNarrow } from "../useNarrow";
@@ -97,7 +98,9 @@ function MessageList({
 }: Props) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [appearance, setAppearance] = useState(() => loadAppearance());
+  const [, setTimePrefsTick] = useState(0);
   useEffect(() => subscribeAppearance(() => setAppearance(loadAppearance())), []);
+  useEffect(() => subscribeDesktopPrefs(() => setTimePrefsTick((n) => n + 1)), []);
   const flagTexts = getFlagTexts(appearance.flagStyle, getResolvedLocale(appearance));
   const FlagIcon = appearance.flagStyle === "flag" ? Flag : Star;
   const flagOnClass =

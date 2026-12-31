@@ -17,10 +17,21 @@ export function pickTime(
   return dateSent ?? internalDate ?? null;
 }
 
+import { loadDesktopPrefs } from "./preferences";
+
 const pad = (n: number): string => String(n).padStart(2, "0");
 
+function formatClock(hours: number, minutes: number): string {
+  if (loadDesktopPrefs().timeFormat === "12h") {
+    const period = hours < 12 ? "上午" : "下午";
+    const h12 = hours % 12 || 12;
+    return `${period} ${h12}:${pad(minutes)}`;
+  }
+  return `${pad(hours)}:${pad(minutes)}`;
+}
+
 /**
- * 详情页的时间格式：`2026年12月1日 星期二 18:08`（桌面与移动端共用）。
+ * 详情页的时间格式：`2026年12月1日 星期二 18:08`（或 12 小时制 `下午 6:08`，桌面与移动端共用）。
  * 列表的短时间（"昨天"/"09:05"）在正文里不够——读者要知道确切日期。
  */
 export function formatChineseDetailTime(ms: number | null): string {
@@ -28,9 +39,10 @@ export function formatChineseDetailTime(ms: number | null): string {
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return "";
   const week = "日一二三四五六"[d.getDay()];
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${week} ${pad(
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${week} ${formatClock(
     d.getHours(),
-  )}:${pad(d.getMinutes())}`;
+    d.getMinutes(),
+  )}`;
 }
 
 /**
@@ -48,7 +60,7 @@ export function formatRowTime(ms: number | null, now: Date = new Date()): string
     d.getFullYear() === now.getFullYear() &&
     d.getMonth() === now.getMonth() &&
     d.getDate() === now.getDate();
-  if (sameDay) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (sameDay) return formatClock(d.getHours(), d.getMinutes());
 
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   if (

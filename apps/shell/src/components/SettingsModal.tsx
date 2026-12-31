@@ -121,6 +121,17 @@ const TABS: Array<{
 
 const CHANGELOG_ENTRIES: Array<{ version: string; items: string[] }> = [
   {
+    version: "0.5.0",
+    items: [
+      "全新统一 Phosphor 图标体系与原生液态玻璃 / Mica 窗口材质，支持 5 套强调色、简繁英多语言（联动原生菜单与托盘）及星标 / 红旗样式切换",
+      "新增 AI 生态与安全边界：支持本机 Agent CLI、自定义 OpenAI 兼容 API、仅限本机的本地 MCP 服务、AI 助手侧栏、今日简报与邮件智能分类，并提供独立 AI 总开关",
+      "新增桌面多窗口（独立读信 / 独立写信）、跨窗口离开自动锁定（Touch ID / 系统验证 / 口令）、邮箱替身地址管理与防静默回退保护",
+      "新增 EML / MBOX 历史邮件本地归档导入导出、三段式用量与存储统计（含本机缓存清理与 AI 用量统计）、偏好设置全局搜索、自定义启动页与关闭窗口行为",
+      "增强效率管理：待办时间桶与 .ics 导出、自动回复过滤、滚动时间视图、通讯录分组、订阅退订管理、定时发送、通知勿扰、新手引导与中文使用手册",
+      "深度优化 Steam 等响应式 HTML 邮件渲染，修复全部附件弹窗清晰度与打开弹窗导致滚动条复位等问题；菜单栏 / 托盘支持隐私安全实时收发状态",
+    ],
+  },
+  {
     version: "0.4.3",
     items: [
       "新增账户与常见发件人离线彩色品牌 Logo，离线环境也能清晰识别发件方",
@@ -241,7 +252,7 @@ export default function SettingsModal({
   const [navFilter, setNavFilter] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copiedDir, setCopiedDir] = useState(false);
-  const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.3");
+  const [expandedChangelog, setExpandedChangelog] = useState<string>("0.5.0");
   const [aboutDrawer, setAboutDrawer] = useState<"privacy" | "diagnostics" | null>(null);
   const [vaultStatus, setVaultStatus] = useState<VaultSyncStatus | null>(() =>
     loadVaultSyncStatus(),

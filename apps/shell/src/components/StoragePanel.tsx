@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { HardDrive, Paperclip, RefreshCw, Sparkle, Trash2 } from "./icons";
+import { formatBytes } from "../attachmentLimits";
 import { clearClientAvatarCache } from "../avatar";
 import type { Account } from "../types";
 
@@ -41,13 +42,6 @@ export interface AiUsageStatsDto {
 interface ClearCacheResultDto {
   removedFiles: number;
   freedBytes: number;
-}
-
-function fmtBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 const TASK_LABELS: Record<string, string> = {
@@ -108,7 +102,7 @@ export default function StoragePanel({
       await load();
       setNote(
         removed > 0
-          ? `已清理 ${removed} 个图标缓存（实际释放约 ${fmtBytes(before)}），不影响草稿、待发附件、本地归档和另存文件。`
+          ? `已清理 ${removed} 个图标缓存（实际释放约 ${formatBytes(before)}），不影响草稿、待发附件、本地归档和另存文件。`
           : "图标缓存已为空。",
       );
     } catch (e) {
@@ -126,7 +120,7 @@ export default function StoragePanel({
       await load();
       setNote(
         res.removedFiles > 0
-          ? `已清理 ${res.removedFiles} 个已下载附件缓存（实际释放 ${fmtBytes(res.freedBytes)}）。草稿、待发附件、本地归档与你另存的文件已完整保留，邮件里的附件可随时重新下载。`
+          ? `已清理 ${res.removedFiles} 个已下载附件缓存（实际释放 ${formatBytes(res.freedBytes)}）。草稿、待发附件、本地归档与你另存的文件已完整保留，邮件里的附件可随时重新下载。`
           : "当前没有可清理的附件缓存。",
       );
     } catch (e) {
@@ -175,7 +169,7 @@ export default function StoragePanel({
             </span>
             <div className="settings-row-copy">
               <div className="settings-row-title">
-                本机总占用：{usage ? fmtBytes(usage.totalBytes) : loading ? "统计中…" : "—"}
+                本机总占用：{usage ? formatBytes(usage.totalBytes) : loading ? "统计中…" : "—"}
               </div>
               <div className="settings-row-desc">
                 清理本机缓存仅释放本机磁盘空间，绝不删除服务器上的邮件、草稿、待发附件、本地归档或你另存的文件。
@@ -194,13 +188,13 @@ export default function StoragePanel({
           <div className="settings-kv-row">
             <span className="settings-kv-key">邮件数据库、正文与全文索引</span>
             <span className="settings-kv-val tabular">
-              {usage ? fmtBytes(usage.databaseBytes) : "—"}
+              {usage ? formatBytes(usage.databaseBytes) : "—"}
             </span>
           </div>
           <div className="settings-kv-row">
             <span className="settings-kv-key">
               已下载附件缓存（{usage?.attachmentFileCount ?? 0} 个 · 清理预计释放{" "}
-              {usage ? fmtBytes(usage.attachmentsBytes) : "—"}）
+              {usage ? formatBytes(usage.attachmentsBytes) : "—"}）
             </span>
             <span className="settings-kv-val storage-inline-val tabular">
               {onOpenAttachments && (
@@ -229,7 +223,7 @@ export default function StoragePanel({
           <div className="settings-kv-row">
             <span className="settings-kv-key">
               品牌图标缓存（{usage?.avatarFileCount ?? 0} 个 · 预计释放{" "}
-              {usage ? fmtBytes(usage.avatarsBytes) : "—"}）
+              {usage ? formatBytes(usage.avatarsBytes) : "—"}）
             </span>
             <span className="settings-kv-val storage-inline-val tabular">
               <button
@@ -268,7 +262,7 @@ export default function StoragePanel({
                 <span className="settings-kv-key">{q.email}</span>
                 <span className="settings-kv-val tabular">
                   {q.supported && q.usedBytes != null && q.limitBytes != null
-                    ? `${fmtBytes(q.usedBytes)} / ${fmtBytes(q.limitBytes)}`
+                    ? `${formatBytes(q.usedBytes)} / ${formatBytes(q.limitBytes)}`
                     : q.note}
                 </span>
               </div>
