@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { Archive, Check, Mail, MailOpen, Paperclip, Star, Trash2 } from "./icons";
+import { useEffect, useState } from "react";
+import { Archive, Check, Flag, Mail, MailOpen, Paperclip, Star, Trash2 } from "./icons";
+import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
+import { getFlagTexts } from "../i18n";
 import { formatRowTime, pickTime } from "../time";
 import VirtualList, { ROW_HEIGHT } from "./VirtualList";
 import { useNarrow } from "../useNarrow";
@@ -92,6 +94,12 @@ function MessageList({
   threadCounts = null,
 }: Props) {
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [appearance, setAppearance] = useState(() => loadAppearance());
+  useEffect(() => subscribeAppearance(() => setAppearance(loadAppearance())), []);
+  const flagTexts = getFlagTexts(appearance.flagStyle, getResolvedLocale(appearance));
+  const FlagIcon = appearance.flagStyle === "flag" ? Flag : Star;
+  const flagOnClass =
+    appearance.flagStyle === "flag" ? "row-star row-star-on row-flag-on" : "row-star row-star-on";
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const narrow = useNarrow();
   const selecting = (selectedIds?.size ?? 0) > 0 || selectionMode;
@@ -101,7 +109,7 @@ function MessageList({
       return (
         <div className="list-empty">
           <p className="list-empty-title">
-            {filter === "unread" ? "没有未读邮件" : "没有星标邮件"}
+            {filter === "unread" ? "没有未读邮件" : flagTexts.emptyLabel}
           </p>
           <p className="list-empty-hint">切换回「全部」查看这个文件夹里的所有邮件。</p>
           {onClearFilter && (
@@ -231,17 +239,17 @@ function MessageList({
           <div className="row-meta-group">
             <button
               type="button"
-              className={starred ? "row-star row-star-on" : "row-star row-star-idle"}
+              className={starred ? flagOnClass : "row-star row-star-idle"}
               onClick={(event) => {
                 event.stopPropagation();
                 void toggleStar(message);
               }}
               disabled={pendingId === message.id}
               aria-pressed={starred}
-              aria-label={starred ? "取消星标" : "加星标"}
-              title={starred ? "取消星标" : "加星标"}
+              aria-label={starred ? flagTexts.removeLabel : flagTexts.addLabel}
+              title={starred ? flagTexts.removeLabel : flagTexts.addLabel}
             >
-              <Star
+              <FlagIcon
                 size={14}
                 strokeWidth={1.9}
                 aria-hidden="true"
@@ -304,9 +312,15 @@ function MessageList({
               )}
               <button
                 type="button"
-                className={starred ? "row-quick-btn tool-btn-star-on" : "row-quick-btn"}
-                title={starred ? "取消星标（s）" : "加星标（s）"}
-                aria-label={starred ? "取消星标（快捷）" : "加星标（快捷）"}
+                className={
+                  starred
+                    ? appearance.flagStyle === "flag"
+                      ? "row-quick-btn tool-btn-star-on row-flag-on"
+                      : "row-quick-btn tool-btn-star-on"
+                    : "row-quick-btn"
+                }
+                title={starred ? `${flagTexts.removeLabel}（s）` : `${flagTexts.addLabel}（s）`}
+                aria-label={starred ? `${flagTexts.removeLabel}（快捷）` : `${flagTexts.addLabel}（快捷）`}
                 aria-pressed={starred}
                 disabled={pendingId === message.id}
                 onClick={(event) => {
@@ -314,7 +328,7 @@ function MessageList({
                   void toggleStar(message);
                 }}
               >
-                <Star
+                <FlagIcon
                   size={14}
                   strokeWidth={1.9}
                   aria-hidden="true"

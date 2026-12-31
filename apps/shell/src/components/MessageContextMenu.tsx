@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  Flag,
   Folder as FolderIcon,
   FolderInput,
   Forward,
@@ -18,6 +19,8 @@ import {
   Star,
   Trash2,
 } from "./icons";
+import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
+import { getFlagTexts } from "../i18n";
 import type { FlagTarget, Folder, Message } from "../types";
 import { isStarred, isUnread } from "../types";
 
@@ -92,6 +95,10 @@ export default function MessageContextMenu({
     top: state.y,
   });
   const [moveOpen, setMoveOpen] = useState(false);
+  const [appearance, setAppearance] = useState(() => loadAppearance());
+  useEffect(() => subscribeAppearance(() => setAppearance(loadAppearance())), []);
+  const flagTexts = getFlagTexts(appearance.flagStyle, getResolvedLocale(appearance));
+  const FlagIcon = appearance.flagStyle === "flag" ? Flag : Star;
 
   const isBatch = batchCount > 1 && checked;
   const unread = isUnread(state.message);
@@ -200,8 +207,8 @@ export default function MessageContextMenu({
                 role="menuitem"
                 onClick={() => runAndClose(() => onBatchFlag("flagged", true))}
               >
-                <Star size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="ctx-menu-label">批量加星标</span>
+                <FlagIcon size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="ctx-menu-label">{flagTexts.batchAddLabel}</span>
               </button>
               <button
                 type="button"
@@ -209,8 +216,8 @@ export default function MessageContextMenu({
                 role="menuitem"
                 onClick={() => runAndClose(() => onBatchFlag("flagged", false))}
               >
-                <Star size={14} strokeWidth={1.9} aria-hidden="true" />
-                <span className="ctx-menu-label">批量取消星标</span>
+                <FlagIcon size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span className="ctx-menu-label">{flagTexts.batchRemoveLabel}</span>
               </button>
             </>
           )}
@@ -239,13 +246,15 @@ export default function MessageContextMenu({
             role="menuitem"
             onClick={() => runAndClose(() => onToggleStar(state.message))}
           >
-            <Star
+            <FlagIcon
               size={14}
               strokeWidth={1.9}
               aria-hidden="true"
               fill={starred ? "currentColor" : "none"}
             />
-            <span className="ctx-menu-label">{starred ? "取消星标" : "加星标"}</span>
+            <span className="ctx-menu-label">
+              {starred ? flagTexts.removeLabel : flagTexts.addLabel}
+            </span>
             <span className="ctx-menu-kbd">s</span>
           </button>
           {onToggleCheck && (

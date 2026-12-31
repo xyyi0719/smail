@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Search, X } from "./icons";
+import { getResolvedLocale, subscribeAppearance } from "../appearance";
+import { getSearchCopy } from "../i18n";
+import { getSearchShortcutKeycap } from "../shortcutsPlatform";
 
 /** 一条搜索命中（与后端 `SearchHitDto` 一一对应）。 */
 export interface SearchHit {
@@ -30,7 +33,12 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
   const [searching, setSearching] = useState(false);
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [locale, setLocale] = useState(() => getResolvedLocale());
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => subscribeAppearance(() => setLocale(getResolvedLocale())), []);
+  const copy = getSearchCopy(locale);
+  const keycap = getSearchShortcutKeycap();
 
   const run = async (text: string) => {
     const trimmed = text.trim();
@@ -108,20 +116,20 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
         <input
           type="search"
           value={query}
-          placeholder="搜索邮件"
-          aria-label="搜索邮件"
+          placeholder={copy.placeholder}
+          aria-label={copy.placeholder}
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => {
             if (hits !== null) setOpen(true);
           }}
           onKeyDown={handleKeyDown}
         />
-        {query === "" && <kbd className="search-keycap">⌘K</kbd>}
+        {query === "" && <kbd className="search-keycap">{keycap}</kbd>}
         {query !== "" && (
           <button
             type="button"
             className="topbar-search-clear"
-            aria-label="清空搜索"
+            aria-label={copy.clearLabel}
             onClick={() => {
               setQuery("");
               setHits(null);
@@ -136,9 +144,9 @@ export default function HeaderSearch({ onOpen, onError }: Props) {
 
       {open && (
         <div className="search-dropdown" data-testid="search-dropdown">
-          {searching && <p className="search-dropdown-hint">搜索中…</p>}
+          {searching && <p className="search-dropdown-hint">{copy.searching}</p>}
           {!searching && hits !== null && hits.length === 0 && (
-            <p className="search-dropdown-hint">没找到（仅搜索已同步到本地的邮件）。</p>
+            <p className="search-dropdown-hint">{copy.empty}</p>
           )}
           {!searching && hits !== null && hits.length > 0 && (
             <ul className="search-dropdown-list" role="listbox">

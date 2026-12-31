@@ -15,13 +15,22 @@ import {
   setDomainAvatarEnabled,
 } from "../avatar";
 import {
+  getResolvedLocale,
   loadAppearance,
+  resetAppearance,
   saveAppearance,
+  type AccentPreset,
   type AppearancePrefs,
+  type FlagStyle,
   type ListDensity,
+  type LocalePreference,
+  type MarkReadDelayMs,
   type ReaderFontScale,
+  type ReaderLineHeight,
   type ThemeMode,
 } from "../appearance";
+import { getFlagTexts } from "../i18n";
+import { Flag, Star } from "./icons";
 import {
   getSendDelaySeconds,
   SEND_DELAY_OPTIONS,
@@ -74,12 +83,21 @@ export default function GeneralPanel({
     key: K,
     value: AppearancePrefs[K],
   ) => {
-    setAppearance((prev) => {
-      const next = { ...prev, [key]: value };
-      saveAppearance(next);
-      return next;
-    });
+    const next = { ...appearance, [key]: value };
+    setAppearance(next);
+    saveAppearance(next);
   };
+
+  const handleResetAppearance = () => {
+    const next = resetAppearance();
+    setAppearance(next);
+    setFeedback({ kind: "ok", text: "外观与阅读设置已恢复默认。" });
+  };
+
+  const previewFlagTexts = getFlagTexts(
+    appearance.flagStyle,
+    getResolvedLocale(appearance),
+  );
   const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const handleToggle = () => {
@@ -176,6 +194,66 @@ export default function GeneralPanel({
             </select>
           </div>
 
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">强调色</div>
+              <div className="settings-row-desc">调整主按钮、选中高亮与重点徽章的主题色。</div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="强调色"
+              data-testid="accent-preset-select"
+              value={appearance.accent}
+              onChange={(e) => updateAppearance("accent", e.target.value as AccentPreset)}
+            >
+              <option value="blue">海洋蓝（默认）</option>
+              <option value="indigo">靛蓝</option>
+              <option value="emerald">松石绿</option>
+              <option value="amber">琥珀橙</option>
+              <option value="rose">绯红</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">界面语言</div>
+              <div className="settings-row-desc">
+                切换应用界面、快捷键速查与桌面原生顶部菜单 / 托盘语言；不会重命名你自建的文件夹。
+              </div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="界面语言"
+              data-testid="locale-select"
+              value={appearance.locale}
+              onChange={(e) => updateAppearance("locale", e.target.value as LocalePreference)}
+            >
+              <option value="system">跟随系统</option>
+              <option value="zh-CN">简体中文</option>
+              <option value="zh-TW">繁體中文</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">重要邮件标记样式</div>
+              <div className="settings-row-desc">
+                在星标与红旗之间自由切换，二者共用服务器同一标记状态，切换不会改动已有邮件。
+              </div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="重要邮件标记样式"
+              data-testid="flag-style-select"
+              value={appearance.flagStyle}
+              onChange={(e) => updateAppearance("flagStyle", e.target.value as FlagStyle)}
+            >
+              <option value="star">星标</option>
+              <option value="flag">红旗</option>
+            </select>
+          </div>
+
           <div className="settings-switch-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">液态玻璃材质</div>
@@ -201,7 +279,7 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">阅读正文字号</div>
-              <div className="settings-row-desc">调整邮件阅读区默认文字大小。</div>
+              <div className="settings-row-desc">仅调整本机阅读区字号，不影响原始邮件与发出样式。</div>
             </div>
             <select
               className="settings-select"
@@ -220,6 +298,26 @@ export default function GeneralPanel({
 
           <div className="settings-action-row">
             <div className="settings-row-copy">
+              <div className="settings-row-title">阅读行距</div>
+              <div className="settings-row-desc">调节邮件正文行间距以适配长文阅读。</div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="阅读行距"
+              data-testid="reader-line-height-select"
+              value={appearance.readerLineHeight}
+              onChange={(e) =>
+                updateAppearance("readerLineHeight", e.target.value as ReaderLineHeight)
+              }
+            >
+              <option value="compact">紧凑</option>
+              <option value="normal">标准</option>
+              <option value="relaxed">舒展</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
               <div className="settings-row-title">列表密度</div>
               <div className="settings-row-desc">紧凑模式可在同屏展示更多邮件条目。</div>
             </div>
@@ -233,6 +331,76 @@ export default function GeneralPanel({
               <option value="comfortable">舒适</option>
               <option value="compact">紧凑</option>
             </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">列表摘要行数</div>
+              <div className="settings-row-desc">控制邮件列表每条卡片展示的正文摘要行数。</div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="列表摘要行数"
+              data-testid="snippet-lines-select"
+              value={String(appearance.snippetLines)}
+              onChange={(e) =>
+                updateAppearance("snippetLines", Number(e.target.value) === 2 ? 2 : 1)
+              }
+            >
+              <option value="1">1 行</option>
+              <option value="2">2 行</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">打开邮件后自动标为已读</div>
+              <div className="settings-row-desc">可选择立即、延迟标为已读，或改为仅手动标记。</div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="打开邮件后自动标为已读"
+              data-testid="mark-read-delay-select"
+              value={String(appearance.markReadDelayMs)}
+              onChange={(e) =>
+                updateAppearance(
+                  "markReadDelayMs",
+                  Number(e.target.value) as MarkReadDelayMs,
+                )
+              }
+            >
+              <option value="0">立即</option>
+              <option value="1000">1 秒后（默认）</option>
+              <option value="3000">3 秒后</option>
+              <option value="-1">仅手动标记</option>
+            </select>
+          </div>
+
+          <div className="settings-action-row">
+            <div className="appearance-preview" data-testid="appearance-preview">
+              <div className="appearance-preview-head">
+                <span className="appearance-preview-sender">Smail 团队</span>
+                <span className="appearance-preview-flag">
+                  {appearance.flagStyle === "flag" ? (
+                    <Flag size={13} weight="fill" aria-hidden="true" />
+                  ) : (
+                    <Star size={13} weight="fill" aria-hidden="true" />
+                  )}
+                  <span>{previewFlagTexts.folderLabel}</span>
+                </span>
+              </div>
+              <div className="appearance-preview-body">
+                实时预览当前主题、强调色与阅读字号排版效果，不影响对方收到的邮件样式。
+              </div>
+            </div>
+            <button
+              type="button"
+              className="vault-secondary-btn"
+              data-testid="reset-appearance-btn"
+              onClick={handleResetAppearance}
+            >
+              恢复默认
+            </button>
           </div>
 
           <div className="settings-switch-row">

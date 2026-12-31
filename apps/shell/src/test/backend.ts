@@ -788,6 +788,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
       return true;
     },
     set_window_glass_effect: (args) => Boolean(args.enabled),
+    set_app_locale: (args) => String(args.locale ?? "zh-CN"),
   };
 
   backend.impl = async (cmd: string, args?: InvokeArgs): Promise<unknown> => {

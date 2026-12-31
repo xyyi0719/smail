@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   FileText,
+  Flag,
   Folder as FolderIcon,
   Inbox,
   Keyboard,
@@ -24,6 +25,8 @@ import {
 } from "./icons";
 import type { Account, Folder, SyncState } from "../types";
 import { PROVIDER_SHORT_LABELS } from "../types";
+import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
+import { getFlagTexts } from "../i18n";
 import { avatarHue } from "../avatar";
 import { AccountBrandIcon } from "./BrandLogo";
 import {
@@ -165,6 +168,9 @@ export default function FolderNav({
   const [savedOrder, setSavedOrder] = useState<FolderOrderState | null>(() =>
     loadFolderOrder(accountId),
   );
+  const [appearance, setAppearance] = useState(() => loadAppearance());
+  useEffect(() => subscribeAppearance(() => setAppearance(loadAppearance())), []);
+  const flagTexts = getFlagTexts(appearance.flagStyle, getResolvedLocale(appearance));
   const [localRoles, setLocalRoles] = useState<FolderRoleOverrides>(() =>
     loadFolderRoleOverrides(accountId),
   );
@@ -402,10 +408,14 @@ export default function FolderNav({
     bucket: NavFolderBucket,
     options?: { displayLabel?: string; fullPath?: string; depth?: number },
   ) => {
-    const displayLabel = options?.displayLabel ?? item.label;
-    const fullPath = options?.fullPath ?? item.label;
+    const resolvedItemLabel = item.kind === "starred" ? flagTexts.folderLabel : item.label;
+    const displayLabel = options?.displayLabel ?? resolvedItemLabel;
+    const fullPath = options?.fullPath ?? resolvedItemLabel;
     const depth = options?.depth ?? 0;
-    const Icon = iconForFolderItem(item, accountId, effectiveRoles);
+    const Icon =
+      item.kind === "starred" && appearance.flagStyle === "flag"
+        ? Flag
+        : iconForFolderItem(item, accountId, effectiveRoles);
     const tone = badgeToneForItem(item, accountId, effectiveRoles);
     const isInbox =
       item.kind === "folder" && defaultFolderRank(item.folder, accountId, effectiveRoles) === 0;
