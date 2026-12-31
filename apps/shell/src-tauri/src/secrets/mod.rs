@@ -24,7 +24,8 @@
 //!   都实现了这个接口；没有守护进程时**明确报错**，而不是落盘。
 //! * Android：Keystore（JNI，经 `android-keyring` 构建器）——见 [`android_store`]。
 //!   **注意：这一层还没有真机验证**（R08）。
-//! * 其它平台（macOS 等）：**暂不支持**（见 [`unsupported`]）——存取都明确报错，
+//! * macOS：系统 Keychain。
+//! * 其它平台：**暂不支持**（见 [`unsupported`]）——存取都明确报错，
 //!   **不静默降级**成"内存里存着"或"存到文件里"。
 //!
 //! 静默降级会让人以为凭据已经落盘，实际却没有——那正是本模块要避免的事。
@@ -57,6 +58,8 @@ use smail_api::SecretStore;
 pub mod android_store;
 #[cfg(target_os = "linux")]
 pub mod linux_store;
+#[cfg(target_os = "macos")]
+pub mod macos_store;
 pub mod test_hooks;
 pub mod unsupported;
 #[cfg(windows)]
@@ -75,7 +78,7 @@ static PLATFORM_STORE_OVERRIDE: RwLock<Option<Arc<dyn SecretStore>>> = RwLock::n
 
 /// 平台凭据存储。
 ///
-/// 返回平台对应的实现：Windows 是凭据管理器，Linux 是 Secret Service，
+/// 返回平台对应的实现：Windows 是凭据管理器，Linux 是 Secret Service，macOS 是 Keychain，Android 是 Keystore，
 /// 其余平台是 [`unsupported::UnsupportedSecretStore`]（存取都报"不可用"）。
 ///
 /// 若测试通过 [`set_platform_store_for_test`] 设了覆盖，则返回那个实现——
@@ -116,12 +119,19 @@ pub fn platform_default_store() -> Arc<dyn SecretStore> {
     Arc::new(android_store::AndroidSecretStore)
 }
 
-/// 平台**默认**实现（不看覆盖槽）。其余非 Windows 平台上是 [`unsupported`]。
-///
-/// 这里刻意用「既不是 Windows、也不是 Linux」而不是笼统的 `not(windows)`：
-/// 两个分支同时存在时，`not(windows)` 会和 Linux 那条**同时成立**，
-/// 编译器报重定义。
-#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+/// 平台**默认**实现（不看覆盖槽）。macOS 上是系统登录钥匙串。
+#[cfg(target_os = "macos")]
+pub fn platform_default_store() -> Arc<dyn SecretStore> {
+    Arc::new(macos_store::MacSecretStore)
+}
+
+/// 平台**默认**实现（不看覆盖槽）。其余尚未适配的平台上是 [`unsupported`]。
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos"
+)))]
 pub fn platform_default_store() -> Arc<dyn SecretStore> {
     Arc::new(unsupported::UnsupportedSecretStore)
 }
