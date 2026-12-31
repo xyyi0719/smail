@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertCircle, CheckCircle2, Clock, Image as ImageIcon, Palette, RefreshCw, Trash2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Trash2 } from "lucide-react";
 import type { Account } from "../types";
 import {
   formatSyncInterval,
@@ -159,9 +159,6 @@ export default function GeneralPanel({
         <h4 className="settings-group-label">外观与阅读</h4>
         <section className="settings-group">
           <div className="settings-action-row">
-            <span className="settings-row-icon settings-row-icon-brand" aria-hidden="true">
-              <Palette size={15} strokeWidth={1.9} />
-            </span>
             <div className="settings-row-copy">
               <div className="settings-row-title">主题外观</div>
               <div className="settings-row-desc">跟随系统浅/深色，或手动固定主题。</div>
@@ -177,6 +174,28 @@ export default function GeneralPanel({
               <option value="light">浅色</option>
               <option value="dark">深色</option>
             </select>
+          </div>
+
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">液态玻璃材质</div>
+              <div className="settings-row-desc">
+                为侧栏与浮层启用半透明磨砂高光，并在 macOS / Windows 11 联动系统原生窗口材质；阅读正文区保持高对比纸面。
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={appearance.glass}
+              aria-label="液态玻璃材质"
+              data-testid="liquid-glass-switch"
+              className={
+                appearance.glass ? "settings-switch settings-switch-on" : "settings-switch"
+              }
+              onClick={() => updateAppearance("glass", !appearance.glass)}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
           </div>
 
           <div className="settings-action-row">
@@ -244,9 +263,6 @@ export default function GeneralPanel({
         <h4 className="settings-group-label">发件人头像</h4>
         <section className="settings-group">
           <div className="settings-switch-row">
-            <span className="settings-row-icon settings-row-icon-brand" aria-hidden="true">
-              <ImageIcon size={15} strokeWidth={1.9} />
-            </span>
             <div className="settings-row-copy">
               <div className="settings-row-title">自动获取发件人品牌域名 Logo</div>
               <div className="settings-row-desc">
@@ -293,9 +309,6 @@ export default function GeneralPanel({
         <h4 className="settings-group-label">收信</h4>
         <section className="settings-group">
           <div className="settings-action-row">
-            <span className="settings-row-icon settings-row-icon-brand" aria-hidden="true">
-              <RefreshCw size={15} strokeWidth={1.9} />
-            </span>
             <div className="settings-row-copy">
               <div className="settings-row-title">默认自动收信间隔</div>
               <div className="settings-row-desc">
@@ -324,9 +337,6 @@ export default function GeneralPanel({
         <h4 className="settings-group-label">写信与发送</h4>
         <section className="settings-group">
           <div className="settings-action-row">
-            <span className="settings-row-icon settings-row-icon-neutral" aria-hidden="true">
-              <Clock size={15} strokeWidth={1.9} />
-            </span>
             <div className="settings-row-copy">
               <div className="settings-row-title">延迟发送（可取消）</div>
               <div className="settings-row-desc">

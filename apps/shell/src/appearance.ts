@@ -1,8 +1,11 @@
+import { invoke } from "@tauri-apps/api/core";
+
 /**
  * 外观与阅读个性化偏好（#21）：
  * - 主题模式：跟随系统 / 浅色 / 深色（`data-theme`）
  * - 阅读字号：小（13px）/ 标准（14.5px）/ 大（16px）（`data-reader-font`）
  * - 列表密度：舒适 / 紧凑（`data-density`）
+ * - 液态玻璃材质：侧栏与浮层半透明磨砂 + 原生窗口材质（`data-glass`）
  */
 
 export type ThemeMode = "system" | "light" | "dark";
@@ -13,6 +16,7 @@ export interface AppearancePrefs {
   theme: ThemeMode;
   readerFont: ReaderFontScale;
   density: ListDensity;
+  glass: boolean;
 }
 
 const KEY = "smail.appearance";
@@ -21,7 +25,10 @@ const DEFAULT_PREFS: AppearancePrefs = {
   theme: "system",
   readerFont: "md",
   density: "comfortable",
+  glass: false,
 };
+
+let lastNativeGlassKey = "off";
 
 export function loadAppearance(): AppearancePrefs {
   try {
@@ -41,6 +48,7 @@ export function loadAppearance(): AppearancePrefs {
         parsed.density === "compact" || parsed.density === "comfortable"
           ? parsed.density
           : "comfortable",
+      glass: Boolean(parsed.glass),
     };
   } catch {
     return DEFAULT_PREFS;
@@ -57,6 +65,26 @@ export function applyAppearance(prefs: AppearancePrefs): void {
   }
   root.dataset.readerFont = prefs.readerFont;
   root.dataset.density = prefs.density;
+  if (prefs.glass) {
+    root.dataset.glass = "true";
+  } else {
+    delete root.dataset.glass;
+  }
+
+  const nextNativeKey = prefs.glass ? `on:${prefs.theme}` : "off";
+  if (nextNativeKey !== lastNativeGlassKey) {
+    lastNativeGlassKey = nextNativeKey;
+    try {
+      void Promise.resolve(
+        invoke<boolean>("set_window_glass_effect", {
+          enabled: prefs.glass,
+          theme: prefs.theme,
+        }),
+      ).catch(() => undefined);
+    } catch {
+      // 浏览器预览或无原生桥接时自动降级为纯 CSS 液态玻璃
+    }
+  }
 }
 
 export function saveAppearance(prefs: AppearancePrefs): void {

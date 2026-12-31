@@ -2040,3 +2040,72 @@ pub async fn export_message_eml(
     std::fs::write(&out, eml.as_bytes()).map_err(|e| format!("写入 .eml 文件失败：{e}"))?;
     Ok(out.to_string_lossy().to_string())
 }
+
+/// 切换主窗口原生液态玻璃 / 毛玻璃材质：
+/// * macOS：优先 `LiquidGlassRegular`（macOS 26+ Tahoe），自动回退 `Sidebar` / `UnderWindowBackground`；
+/// * Windows：按主题选用 `Mica` / `MicaDark` / `MicaLight`，不支持 Mica 的系统自动回退 `Acrylic`；
+/// * Linux / 移动端：保持常规窗口，由前端 CSS 液态玻璃材质兜底（避免 X11 无合成器黑屏）。
+#[tauri::command]
+pub fn set_window_glass_effect(
+    app: tauri::AppHandle,
+    enabled: bool,
+    theme: Option<String>,
+) -> Result<bool, String> {
+    #[cfg(any(target_os = "macos", windows))]
+    {
+        use tauri::Manager;
+        use tauri::window::{Color, Effect, EffectsBuilder};
+
+        let Some(window) = app.get_webview_window("main") else {
+            return Ok(false);
+        };
+
+        if !enabled {
+            let _ = window.set_effects(None);
+            let _ = window.set_background_color(None);
+            return Ok(false);
+        }
+
+        let _ = window.set_background_color(Some(Color(0, 0, 0, 0)));
+
+        #[cfg(target_os = "macos")]
+        {
+            use tauri::window::EffectState;
+            let _ = &theme;
+            let config = EffectsBuilder::new()
+                .effects([
+                    Effect::LiquidGlassRegular,
+                    Effect::Sidebar,
+                    Effect::UnderWindowBackground,
+                ])
+                .state(EffectState::FollowsWindowActiveState)
+                .build();
+            window
+                .set_effects(config)
+                .map_err(|e| format!("设置 macOS 液态玻璃材质失败：{e}"))?;
+            return Ok(true);
+        }
+
+        #[cfg(windows)]
+        {
+            let mica = match theme.as_deref() {
+                Some("dark") => Effect::MicaDark,
+                Some("light") => Effect::MicaLight,
+                _ => Effect::Mica,
+            };
+            let config = EffectsBuilder::new()
+                .effects([mica, Effect::Acrylic])
+                .build();
+            window
+                .set_effects(config)
+                .map_err(|e| format!("设置 Windows 毛玻璃材质失败：{e}"))?;
+            return Ok(true);
+        }
+    }
+
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (app, theme);
+        Ok(enabled)
+    }
+}

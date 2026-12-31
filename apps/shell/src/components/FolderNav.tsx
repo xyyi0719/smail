@@ -460,7 +460,7 @@ export default function FolderNav({
           }
         }}
       >
-        <Icon size={16} strokeWidth={1.9} aria-hidden="true" />
+        <Icon size={16} strokeWidth={active ? 2.15 : 1.75} aria-hidden="true" />
         <span className="folder-link-label">{displayLabel}</span>
         {showSpinner ? (
           <RefreshCw
@@ -559,7 +559,11 @@ export default function FolderNav({
             }
             onClick={onSelectUnifiedInbox}
           >
-            <Layers size={16} strokeWidth={1.9} aria-hidden="true" />
+            <Layers
+              size={16}
+              strokeWidth={unifiedInboxActive ? 2.15 : 1.75}
+              aria-hidden="true"
+            />
             <span className="folder-link-label">所有收件箱</span>
             {unifiedInboxSyncing ? (
               <RefreshCw
@@ -670,7 +674,7 @@ export default function FolderNav({
                 title={collapsed ? "全部附件" : undefined}
                 onClick={onOpenAttachments}
               >
-                <Paperclip size={16} strokeWidth={1.9} aria-hidden="true" />
+                <Paperclip size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span className="folder-link-label">全部附件</span>
               </button>
             )}
@@ -690,7 +694,7 @@ export default function FolderNav({
                 }
                 onClick={onOpenTodos}
               >
-                <CheckSquare size={16} strokeWidth={1.9} aria-hidden="true" />
+                <CheckSquare size={16} strokeWidth={1.75} aria-hidden="true" />
                 <span className="folder-link-label">待办事项</span>
                 {todoCount > 0 && (
                   <>

@@ -787,6 +787,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
       backend.sentEntries.splice(index, 1);
       return true;
     },
+    set_window_glass_effect: (args) => Boolean(args.enabled),
   };
 
   backend.impl = async (cmd: string, args?: InvokeArgs): Promise<unknown> => {
