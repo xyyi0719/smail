@@ -37,11 +37,18 @@ function backendWithAccount() {
   });
 }
 
+async function openDkimSection(user: Awaited<ReturnType<typeof renderApp>>["user"]) {
+  await user.click(await screen.findByRole("button", { name: ACCOUNT_EMAIL }));
+  await user.click(screen.getByTestId("account-advanced-toggle"));
+  await settle();
+}
+
 describe("DKIM 配置面板", () => {
   it("未配置时显示「未配置」，输入框里没有私钥", async () => {
     const backend = backendWithAccount();
-    const { openSettings } = await renderApp(backend);
+    const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await openDkimSection(user);
 
     const status = await screen.findByTestId("dkim-status");
     expect(status).toHaveTextContent("DKIM：未配置");
@@ -57,6 +64,7 @@ describe("DKIM 配置面板", () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await openDkimSection(user);
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "Example.COM");
@@ -97,6 +105,7 @@ describe("DKIM 配置面板", () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await openDkimSection(user);
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "example.com");
@@ -125,6 +134,7 @@ describe("DKIM 配置面板", () => {
     const backend = backendWithAccount();
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await openDkimSection(user);
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "example.com");
@@ -146,6 +156,7 @@ describe("DKIM 配置面板", () => {
     backend.dkimSaveError = new Error("私钥太短：只接受 2048 位以上的 RSA 私钥");
     const { user, openSettings } = await renderApp(backend);
     await openSettings();
+    await openDkimSection(user);
 
     await user.type(await screen.findByLabelText(/选择器/), "default");
     await user.type(screen.getByLabelText(/签名域名/), "example.com");

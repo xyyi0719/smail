@@ -317,6 +317,7 @@ describe("Issue #63：自动收信间隔配置与文案清晰化", () => {
       <AccountList
         accounts={backend.accounts}
         selectedId="acc-poll"
+        initialDetailId="acc-poll"
         onSelect={vi.fn()}
         onDelete={vi.fn()}
         onSynced={vi.fn()}
@@ -356,6 +357,7 @@ describe("Issue #63：自动收信间隔配置与文案清晰化", () => {
       <AccountList
         accounts={backend.accounts}
         selectedId="acc-idle"
+        initialDetailId="acc-idle"
         onSelect={vi.fn()}
         onDelete={vi.fn()}
         onSynced={vi.fn()}
@@ -366,12 +368,6 @@ describe("Issue #63：自动收信间隔配置与文案清晰化", () => {
       />,
     );
     expect(screen.getByTestId("account-sync-mode").textContent).toBe("实时推送（IDLE）");
-    await waitFor(() => {
-      expect(backend.callsTo("get_dkim_config").some((c) => c.args.accountId === "acc-idle")).toBe(
-        true,
-      );
-    });
-    // 等待 DkimPanel 状态更新落定，避免未包裹 act() 警告。
     await act(async () => {
       await Promise.resolve();
     });

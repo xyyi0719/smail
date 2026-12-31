@@ -112,12 +112,11 @@ export default function StoragePanel({ accounts }: { accounts: Account[] }) {
             <span className="settings-kv-key">
               品牌图标缓存（{usage?.avatarFileCount ?? 0} 个）
             </span>
-            <span className="settings-kv-val tabular">
+            <span className="settings-kv-val storage-inline-val tabular">
               <span>{usage ? fmtBytes(usage.avatarsBytes) : "—"}</span>
               <button
                 type="button"
-                className="vault-secondary-btn"
-                style={{ marginLeft: 10 }}
+                className="vault-secondary-btn storage-clear-btn"
                 disabled={clearing}
                 onClick={() => void handleClearAvatars()}
               >

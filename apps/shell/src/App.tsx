@@ -56,6 +56,11 @@ import { defaultFolderRank, displayFolderName, VIRTUAL_STARRED_ID } from "./fold
 import { isAutoCloseOnAccountSwitchEnabled } from "./readingPrefs";
 import { groupMessagesIntoThreads } from "./threading";
 import {
+  deleteLastSyncAt,
+  loadLastSyncAtByAccount,
+  persistLastSyncAt,
+} from "./accountStatus";
+import {
   addTodoFromMessage,
   loadTodos,
   removeTodo,
@@ -115,6 +120,7 @@ type ToastAction = { label: string; onClick: () => void };
 function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("accounts");
+  const [settingsDetailAccountId, setSettingsDetailAccountId] = useState<string | null>(null);
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [shortcutsHoldOpen, setShortcutsHoldOpen] = useState(false);
@@ -205,6 +211,13 @@ function App() {
   const [noticeAction, setNoticeAction] = useState<ToastAction | null>(null);
   const [syncStates, setSyncStates] = useState<Record<string, SyncState>>({});
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
+  const [lastSyncAtByAccount, setLastSyncAtByAccount] = useState<Record<string, number>>(() =>
+    loadLastSyncAtByAccount(),
+  );
+
+  const recordLastSyncAt = useCallback((targetAccountId: string, epochMs: number = Date.now()) => {
+    setLastSyncAtByAccount((prev) => persistLastSyncAt(prev, targetAccountId, epochMs));
+  }, []);
 
   useEffect(() => {
     if (notice === null || (notice.kind !== "ok" && notice.kind !== "info")) {
@@ -587,6 +600,7 @@ function App() {
       if (accId && state) {
         setSyncStates((prev) => ({ ...prev, [accId]: state }));
         if (state === SYNC_DONE_STATE) {
+          recordLastSyncAt(accId, Date.now());
           setSyncErrors((prev) => {
             if (!(accId in prev)) return prev;
             const next = { ...prev };
@@ -739,6 +753,7 @@ function App() {
     refreshFolderCount,
     nextFolderCountSeq,
     recordFolderCount,
+    recordLastSyncAt,
   ]);
 
   useEffect(() => {
@@ -1035,6 +1050,19 @@ function App() {
     async (id: string) => {
       try {
         await invoke<boolean>("delete_account", { id });
+        setLastSyncAtByAccount((prev) => deleteLastSyncAt(prev, id));
+        setSyncStates((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setSyncErrors((prev) => {
+          if (!(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
         showNotice({ kind: "ok", text: "账户已删除" });
         await refresh();
       } catch (e) {
@@ -1045,7 +1073,18 @@ function App() {
   );
 
   const handleSynced = useCallback(
-    async (result: SyncResult) => {
+    async (result: SyncResult, syncedAccountId?: string) => {
+      const targetId = syncedAccountId ?? activeScopeRef.current.accountId;
+      if (targetId) {
+        recordLastSyncAt(targetId, Date.now());
+        setSyncStates((prev) => ({ ...prev, [targetId]: "online" }));
+        setSyncErrors((prev) => {
+          if (!(targetId in prev)) return prev;
+          const next = { ...prev };
+          delete next[targetId];
+          return next;
+        });
+      }
       const {
         accountId: currentAccountId,
         folderId: currentFolderId,
@@ -1146,8 +1185,14 @@ function App() {
       refreshFolderCount,
       nextFolderCountSeq,
       recordFolderCount,
+      recordLastSyncAt,
     ],
   );
+
+  const handleSyncFailed = useCallback((targetAccountId: string, message: string) => {
+    setSyncStates((prev) => ({ ...prev, [targetAccountId]: "failed" }));
+    setSyncErrors((prev) => ({ ...prev, [targetAccountId]: message }));
+  }, []);
 
   const handleError = useCallback((msg: string) => setError(msg), []);
   const handleAttachmentError = useCallback((msg: string) => setAttachmentError(msg), []);
@@ -1167,6 +1212,7 @@ function App() {
           credential: null,
         });
         setSyncStates((prev) => ({ ...prev, [targetAccountId]: "online" }));
+        recordLastSyncAt(targetAccountId, Date.now());
         setSyncErrors((prev) => {
           if (!(targetAccountId in prev)) return prev;
           const next = { ...prev };
@@ -1206,7 +1252,7 @@ function App() {
         setSyncingAccountIds(new Set(syncingAccountsRef.current));
       }
     },
-    [handleSynced, refresh, showNotice],
+    [handleSynced, refresh, showNotice, recordLastSyncAt],
   );
 
   const handleSync = useCallback(async () => {
@@ -1712,7 +1758,12 @@ function App() {
   }, [accountId]);
 
   const openSettingsTab = useCallback((tab: SettingsTab, targetAccountId?: string) => {
-    if (targetAccountId) setAccountId(targetAccountId);
+    if (targetAccountId) {
+      setAccountId(targetAccountId);
+      setSettingsDetailAccountId(targetAccountId);
+    } else {
+      setSettingsDetailAccountId(null);
+    }
     setSettingsTab(tab);
     setSettingsOpen(true);
   }, []);
@@ -2128,13 +2179,21 @@ function App() {
     <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
       <SettingsModal
         open={settingsOpen}
-        onOpenChange={setSettingsOpen}
+        onOpenChange={(nextOpen) => {
+          setSettingsOpen(nextOpen);
+          if (!nextOpen) setSettingsDetailAccountId(null);
+        }}
         initialTab={settingsTab}
+        initialDetailAccountId={settingsDetailAccountId}
         accounts={accounts ?? []}
         accountId={accountId}
+        syncStates={syncStates}
+        syncErrors={syncErrors}
+        lastSyncAtByAccount={lastSyncAtByAccount}
         onSelectAccount={(account) => handleSelectAccount(account.id)}
         onDeleteAccount={(id) => void handleDeleteAccount(id)}
         onSynced={handleSynced}
+        onSyncFailed={handleSyncFailed}
         onError={handleError}
         onNotice={handleNotice}
         onChanged={refresh}
