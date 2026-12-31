@@ -1276,6 +1276,8 @@
 .about-check-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  min-width: 112px;
   height: 34px;
   padding: 0 16px;
   font-size: 13px;
@@ -1436,6 +1438,10 @@
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
+.update-checking-wrap {
+  width: 100%;
+  margin-top: 12px;
+}
 .update-progress-wrap {
   margin-top: 10px;
 }
@@ -1459,6 +1465,30 @@
   border-radius: 999px;
   background: var(--brand);
   transition: width 0.16s ease-out;
+}
+.update-progress-fill-indeterminate {
+  width: 38%;
+  transition: none;
+  animation: smail-indeterminate 1.25s ease-in-out infinite;
+}
+@keyframes smail-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(275%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-check-btn .spin {
+    animation: none;
+  }
+  .update-progress-fill-indeterminate {
+    width: 100%;
+    opacity: 0.45;
+    transform: none;
+    animation: none;
+  }
 }
 
 /* ---- 两步添加账户弹窗（z-index: 80 / 81） ---- */
@@ -1868,6 +1898,11 @@
   box-shadow: none;
   background: transparent;
 }
+.settings-nav-search input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
+}
 
 .att-center-modal,
 .todo-modal {
@@ -1923,6 +1958,11 @@
   outline: none;
   box-shadow: none;
   background: transparent;
+}
+.att-center-search input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
 }
 .att-center-empty {
   display: flex;
@@ -2061,6 +2101,11 @@
   outline: none;
   box-shadow: none;
   background: transparent;
+}
+.contacts-search-row input:focus-visible {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
 }
 .contacts-empty {
   display: flex;
