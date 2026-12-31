@@ -144,6 +144,14 @@ export default function AttachmentCenterModal({
               event.preventDefault();
             }
           }}
+          onInteractOutside={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest(".mob-select-backdrop, .toast-stack")
+            ) {
+              event.preventDefault();
+            }
+          }}
           onCloseAutoFocus={(event) => {
             const skip = skipReturnFocusRef.current;
             skipReturnFocusRef.current = false;

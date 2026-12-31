@@ -2094,7 +2094,10 @@
 }
 .settings-mob-pager,
 .settings-mob-grid-btn,
-.settings-mob-grid {
+.settings-mob-grid,
+.settings-mob-back,
+.settings-mob-menu,
+.settings-mob-dock {
   display: none;
 }
 
@@ -2163,6 +2166,22 @@
     align-items: center;
     min-width: 0;
   }
+  .settings-mob-back {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    margin: 0 6px 0 -6px;
+    border: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+  .settings-mob-back:active {
+    background: var(--wash);
+  }
   .settings-modal[data-platform] .settings-mob-kicker {
     display: inline;
     flex: none;
@@ -2174,18 +2193,16 @@
     color: var(--text-primary);
   }
   .settings-modal[data-platform] .settings-title {
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text-tertiary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: none;
+  }
+  .settings-close-hide-mob-menu {
+    display: none;
   }
   .settings-mob-pager {
     display: inline-flex;
     align-items: center;
     flex: none;
-    margin-left: 8px;
+    margin-left: 4px;
     height: 20px;
     padding: 0 7px;
     border-radius: var(--radius-pill);
@@ -2204,6 +2221,133 @@
     background: var(--surface-canvas);
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+  .settings-modal[data-mob-level="menu"] > .settings-nav {
+    padding: 0 16px 8px;
+    border-bottom: 0;
+  }
+  .settings-modal[data-mob-level="menu"] .settings-nav-row,
+  .settings-modal[data-mob-level="menu"] .settings-mob-grid,
+  .settings-modal[data-mob-level="menu"] > .settings-main {
+    display: none;
+  }
+  .settings-modal[data-mob-level="detail"] .settings-nav-search {
+    display: none;
+  }
+  .settings-modal[data-mob-level="menu"] > .settings-mob-menu {
+    order: 3;
+    display: block;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 4px 16px 102px;
+  }
+  .settings-mob-menu-section + .settings-mob-menu-section {
+    margin-top: 16px;
+  }
+  .settings-mob-menu-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 60px;
+    padding: 11px 14px;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+  .settings-mob-menu-row + .settings-mob-menu-row {
+    border-top: 1px solid var(--line);
+  }
+  .settings-mob-menu-row:active {
+    background: var(--wash);
+  }
+  .settings-mob-menu-icon {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    margin-right: 12px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    background: var(--brand-soft);
+    color: var(--brand);
+  }
+  .settings-mob-menu-icon-notifications,
+  .settings-mob-menu-icon-ai {
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+  .settings-mob-menu-icon-network,
+  .settings-mob-menu-icon-backup {
+    background: var(--success-soft);
+    color: var(--success);
+  }
+  .settings-mob-menu-icon-storage,
+  .settings-mob-menu-icon-about {
+    background: var(--wash);
+    color: var(--text-secondary);
+  }
+  .settings-mob-menu-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .settings-mob-menu-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text-primary);
+  }
+  .settings-mob-menu-sub {
+    margin-top: 2px;
+    font-size: 12px;
+    line-height: 1.35;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .settings-mob-menu-right {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+  }
+  .settings-mob-menu-badge {
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    margin-right: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--wash);
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .settings-mob-menu-pill {
+    height: 20px;
+    padding: 0 7px;
+    margin-right: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--success-soft);
+    color: var(--success);
+    font-size: 11px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+  }
+  .settings-mob-menu-chevron {
+    color: var(--text-tertiary);
+  }
+  .settings-modal[data-mob-level="menu"] > .settings-mob-dock {
+    display: flex;
+    z-index: 90;
   }
   .settings-modal[data-platform] > .settings-main {
     order: 3;
