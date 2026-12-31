@@ -1588,6 +1588,10 @@ pub async fn clear_avatar_cache(state: State<'_, AppState>) -> Result<usize, Str
 pub async fn check_for_update(
     app: tauri::AppHandle,
 ) -> Result<crate::service::updater::UpdateCheckResult, String> {
+    if let Some(err) = crate::service::updater::current_rate_limit_error() {
+        return Err(err);
+    }
+
     let current = env!("CARGO_PKG_VERSION").to_string();
 
     #[cfg(desktop)]
@@ -1637,7 +1641,17 @@ pub async fn check_for_update(
                         signed_updater: true,
                     });
                 }
-                Err(_) => {}
+                Err(err) => {
+                    let lower = err.to_string().to_ascii_lowercase();
+                    if lower.contains("429")
+                        || lower.contains("too many requests")
+                        || lower.contains("rate limit")
+                    {
+                        let secs = crate::service::updater::DEFAULT_RATE_LIMIT_COOLDOWN_SECS;
+                        crate::service::updater::record_rate_limit_cooldown(secs);
+                        return Err(crate::service::updater::format_rate_limited_error(secs));
+                    }
+                }
             }
         }
     }

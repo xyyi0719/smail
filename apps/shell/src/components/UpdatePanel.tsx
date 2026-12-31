@@ -57,65 +57,107 @@ export function setAutoCheckUpdateEnabled(enabled: boolean): void {
   }
 }
 
+export interface ParsedUpdateError {
+  kind: "rate_limited" | "forbidden" | "http" | "network";
+  message: string;
+  retryAfterSecs?: number;
+  statusCode?: number;
+}
+
+const DEFAULT_RATE_LIMIT_SECS = 300;
+let inFlightUpdateCheck: Promise<UpdateCheckResult> | null = null;
+let hasCompletedOrStartedCheck = false;
+
+function formatWaitDuration(secs: number): string {
+  if (secs >= 60) {
+    return `约 ${Math.ceil(secs / 60)} 分钟`;
+  }
+  return `约 ${secs} 秒`;
+}
+
+function formatCooldownClock(secs: number): string {
+  const safe = Math.max(0, Math.floor(secs));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${mins}:${String(rem).padStart(2, "0")}`;
+}
+
+/**
+ * 解析后端 `check_for_update` 返回的结构化错误前缀，区分限流、访问被拒、HTTP 异常与网络故障。
+ */
+export function parseUpdateError(raw: unknown): ParsedUpdateError {
+  const text =
+    typeof raw === "string" ? raw : raw instanceof Error ? raw.message : String(raw ?? "");
+  const trimmed = text.trim();
+
+  const rateMatch = /^\[rate_limited:(\d+)\]/i.exec(trimmed);
+  if (rateMatch) {
+    const parsedSecs = Number.parseInt(rateMatch[1] ?? "", 10);
+    const retryAfterSecs =
+      Number.isFinite(parsedSecs) && parsedSecs > 0 ? parsedSecs : DEFAULT_RATE_LIMIT_SECS;
+    return {
+      kind: "rate_limited",
+      retryAfterSecs,
+      message: `GitHub 更新接口请求过于频繁，请${formatWaitDuration(retryAfterSecs)}后再试。`,
+    };
+  }
+
+  if (trimmed.includes("请求过于频繁") || /rate\s*limit/i.test(trimmed)) {
+    return {
+      kind: "rate_limited",
+      retryAfterSecs: DEFAULT_RATE_LIMIT_SECS,
+      message: `GitHub 更新接口请求过于频繁，请${formatWaitDuration(DEFAULT_RATE_LIMIT_SECS)}后再试。`,
+    };
+  }
+
+  if (/^\[forbidden\]/i.test(trimmed)) {
+    return {
+      kind: "forbidden",
+      message: "GitHub 拒绝访问更新接口，请稍后再试或前往发布页查看。",
+    };
+  }
+
+  const httpMatch = /^\[http:(\d+)\]/i.exec(trimmed);
+  if (httpMatch) {
+    const statusCode = Number.parseInt(httpMatch[1] ?? "", 10);
+    return {
+      kind: "http",
+      statusCode: Number.isFinite(statusCode) ? statusCode : undefined,
+      message: Number.isFinite(statusCode)
+        ? `GitHub 更新服务返回异常（HTTP ${statusCode}），请稍后重试。`
+        : "GitHub 更新服务返回异常，请稍后重试。",
+    };
+  }
+
+  return {
+    kind: "network",
+    message: "暂时无法连接 GitHub 检查更新，请检查网络或代理设置后重试。",
+  };
+}
+
+/** 复用同进程正在进行的更新检查，避免启动自动检查与手动点击并发重复请求 GitHub。 */
+export function runSharedUpdateCheck(): Promise<UpdateCheckResult> {
+  if (inFlightUpdateCheck) {
+    return inFlightUpdateCheck;
+  }
+  hasCompletedOrStartedCheck = true;
+  const pending = invoke<UpdateCheckResult>("check_for_update").finally(() => {
+    if (inFlightUpdateCheck === pending) {
+      inFlightUpdateCheck = null;
+    }
+  });
+  inFlightUpdateCheck = pending;
+  return pending;
+}
+
+/** 若本会话尚未触发过检查，才允许启动后的延迟自动检查发出请求。 */
+export function shouldRunStartupAutoCheck(): boolean {
+  return !hasCompletedOrStartedCheck;
+}
+
 function formatSize(bytes: number | null): string {
   if (!bytes || bytes <= 0) return "";
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-let inFlightUpdateCheck: Promise<UpdateCheckResult> | null = null;
-let updateCheckStarted = false;
-
-/** 判断本会话是否已经发起过更新检查（避免启动延迟自动检查重复请求）。 */
-export function hasUpdateCheckStarted(): boolean {
-  return updateCheckStarted;
-}
-
-/** 单飞复用检查更新请求，避免启动自动检查、StrictMode 或连点重复调用后端。 */
-export function runUpdateCheck(): Promise<UpdateCheckResult> {
-  if (inFlightUpdateCheck) return inFlightUpdateCheck;
-  updateCheckStarted = true;
-  inFlightUpdateCheck = invoke<UpdateCheckResult>("check_for_update").finally(() => {
-    inFlightUpdateCheck = null;
-  });
-  return inFlightUpdateCheck;
-}
-
-/** 根据后端错误信息生成准确的用户主提示，仅在网络/连接异常时才建议检查网络或代理。 */
-export function describeUpdateCheckError(raw: unknown): string {
-  const detail = String(raw ?? "")
-    .replace(/^Error:\s*/i, "")
-    .trim();
-  const lower = detail.toLowerCase();
-
-  if (
-    detail.includes("请求过于频繁") ||
-    detail.includes("限流") ||
-    lower.includes("rate limit") ||
-    /\bhttp\s*429\b/i.test(detail)
-  ) {
-    if (detail.includes("请在") || detail.includes("冷却中") || detail.includes("请稍后再试")) {
-      return detail;
-    }
-    return "GitHub 接口请求过于频繁，请稍后再试。";
-  }
-
-  if (
-    detail.includes("拒绝了检查更新请求") ||
-    detail.includes("访问受限") ||
-    /\bhttp\s*403\b/i.test(detail)
-  ) {
-    return "GitHub 拒绝了检查更新请求，可能是服务限制或访问策略导致，请稍后重试或前往发布页查看。";
-  }
-
-  if (/\bhttp\s*\d{3}\b/i.test(detail)) {
-    return "GitHub 更新服务返回异常，请稍后重试或前往发布页查看。";
-  }
-
-  if (detail.includes("超时") || lower.includes("timed out") || lower.includes("timeout")) {
-    return "检查更新超时，请稍后重试或检查网络连接。";
-  }
-
-  return "暂时无法连接 GitHub 检查更新，请检查网络或代理设置后重试。";
 }
 
 /**
@@ -128,12 +170,18 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<UpdateProgressEvent | null>(null);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
+  const [cooldownUntilMs, setCooldownUntilMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [feedback, setFeedback] = useState<{
     kind: "ok" | "err";
     text: string;
     detail?: string;
   } | null>(null);
   const [errorExpanded, setErrorExpanded] = useState(false);
+
+  const cooldownRemainingSecs =
+    cooldownUntilMs !== null ? Math.max(0, Math.ceil((cooldownUntilMs - nowMs) / 1000)) : 0;
+  const isCoolingDown = cooldownRemainingSecs > 0;
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -149,6 +197,23 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
     };
   }, []);
 
+  useEffect(() => {
+    if (cooldownUntilMs === null) return;
+    const current = Date.now();
+    if (current >= cooldownUntilMs) {
+      setCooldownUntilMs(null);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const tickNow = Date.now();
+      setNowMs(tickNow);
+      if (tickNow >= cooldownUntilMs) {
+        setCooldownUntilMs(null);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntilMs]);
+
   const handleToggleAutoCheck = () => {
     const next = !autoCheck;
     setAutoCheck(next);
@@ -156,19 +221,28 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
   };
 
   const handleCheck = async () => {
+    if (checking || installing || isCoolingDown) return;
     setChecking(true);
     setFeedback(null);
     setErrorExpanded(false);
     try {
-      const res = await runUpdateCheck();
+      const res = await runSharedUpdateCheck();
+      setCooldownUntilMs(null);
       setResult(res);
       if (!res.hasUpdate) {
         setFeedback({ kind: "ok", text: `当前已是最新版本 v${res.currentVersion}` });
       }
     } catch (e) {
+      const parsed = parseUpdateError(e);
+      if (parsed.kind === "rate_limited") {
+        const waitSecs = parsed.retryAfterSecs ?? DEFAULT_RATE_LIMIT_SECS;
+        const now = Date.now();
+        setNowMs(now);
+        setCooldownUntilMs(now + waitSecs * 1000);
+      }
       setFeedback({
         kind: "err",
-        text: describeUpdateCheckError(e),
+        text: parsed.message,
         detail: String(e),
       });
     } finally {
@@ -222,7 +296,7 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
           type="button"
           className="btn-primary about-check-btn"
           data-testid="check-update-btn"
-          disabled={checking || installing}
+          disabled={checking || installing || isCoolingDown}
           onClick={() => void handleCheck()}
         >
           <RefreshCw
@@ -231,7 +305,13 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
             className={checking ? "spin" : undefined}
             aria-hidden="true"
           />
-          <span>{checking ? "检查中…" : "检查更新"}</span>
+          <span className={isCoolingDown && !checking ? "tabular" : undefined}>
+            {checking
+              ? "检查中…"
+              : isCoolingDown
+                ? `冷却中 ${formatCooldownClock(cooldownRemainingSecs)}`
+                : "检查更新"}
+          </span>
         </button>
 
         <label className="about-auto-check">
@@ -247,16 +327,21 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
       </div>
 
       {checking && (
-        <div className="update-checking-wrap" data-testid="update-checking-progress">
-          <div className="update-progress-head">
-            <span>正在获取最新版本信息…</span>
+        <div
+          className="update-checking-progress"
+          data-testid="update-checking-progress"
+        >
+          <div className="update-checking-status" role="status" aria-live="polite">
+            正在连接 GitHub 检查新版本…
           </div>
           <div
-            className="update-progress-track update-progress-track-indeterminate"
+            className="update-progress-track update-checking-track"
             role="progressbar"
             aria-label="正在检查更新"
+            aria-valuemin={0}
+            aria-valuemax={100}
           >
-            <div className="update-progress-fill update-progress-fill-indeterminate" />
+            <div className="update-checking-bar" />
           </div>
         </div>
       )}

@@ -37,9 +37,9 @@ import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
 import AttachmentCenterModal from "./components/AttachmentCenterModal";
 import TodoModal from "./components/TodoModal";
 import {
-  hasUpdateCheckStarted,
   isAutoCheckUpdateEnabled,
-  runUpdateCheck,
+  runSharedUpdateCheck,
+  shouldRunStartupAutoCheck,
 } from "./components/UpdatePanel";
 import AddAccountModal from "./components/AddAccountModal";
 import ShortcutsDialog from "./components/ShortcutsDialog";
@@ -1548,8 +1548,8 @@ function App() {
     if (!isAutoCheckUpdateEnabled()) return;
     let disposed = false;
     const timer = window.setTimeout(() => {
-      if (hasUpdateCheckStarted()) return;
-      void runUpdateCheck()
+      if (disposed || !shouldRunStartupAutoCheck()) return;
+      void runSharedUpdateCheck()
         .then((res) => {
           if (!disposed && res?.hasUpdate) {
             setNotice({
