@@ -74,6 +74,7 @@ export default function FolderNav({
   selectedId,
   starredActive = false,
   unifiedInboxActive = false,
+  unifiedInboxCount = 0,
   counts,
   onSelect,
   onSelectStarred,
@@ -103,6 +104,7 @@ export default function FolderNav({
   selectedId: string | null;
   starredActive?: boolean;
   unifiedInboxActive?: boolean;
+  unifiedInboxCount?: number;
   counts?: Record<string, number>;
   onSelect: (folder: Folder) => void;
   onSelectStarred?: () => void;
@@ -411,12 +413,35 @@ export default function FolderNav({
               unifiedInboxActive ? "folder-link folder-link-active" : "folder-link"
             }
             data-testid="unified-inbox-btn"
+            data-badge-tone="inbox"
+            data-has-count={unifiedInboxCount > 0 ? "true" : undefined}
             aria-current={unifiedInboxActive ? "page" : undefined}
-            title="所有账号的收件箱汇总"
+            title={
+              unifiedInboxCount > 0
+                ? `所有账号的收件箱汇总（${unifiedInboxCount}）`
+                : "所有账号的收件箱汇总"
+            }
             onClick={onSelectUnifiedInbox}
           >
             <Layers size={16} strokeWidth={1.9} aria-hidden="true" />
             <span className="folder-link-label">所有收件箱</span>
+            {unifiedInboxCount > 0 && (
+              <>
+                <span
+                  className="folder-link-count folder-link-count-inbox"
+                  data-badge-tone="inbox"
+                  aria-label={`${unifiedInboxCount} 封`}
+                >
+                  {formatBadgeCount(unifiedInboxCount)}
+                </span>
+                {collapsed && (
+                  <span
+                    className="folder-link-dot folder-link-dot-inbox"
+                    aria-hidden="true"
+                  />
+                )}
+              </>
+            )}
           </button>
         )}
 

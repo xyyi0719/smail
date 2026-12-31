@@ -273,10 +273,10 @@ describe("星标邮件实时计数更新（Issue #44）", () => {
     await settle();
     expect(getNavBadge(/^收件箱/)).toBe("1");
 
-    // 切到账号 B（此时仍停留在已发送）→ 不会沿用账号 A 的收件箱计数 1
+    // 切到账号 B（此时仍停留在已发送）→ 自动预加载并显示账号 B 自己的收件箱计数 3（不沿用账号 A 的 1）
     await user.click(screen.getByRole("button", { name: "切换到 bob@example.com" }));
     await settle();
-    expect(getNavBadge(/^收件箱/)).toBeNull();
+    expect(getNavBadge(/^收件箱/)).toBe("3");
     expect(getNavBadge(/^星标邮件/)).toBeNull();
 
     // 在账号 B 进入收件箱后显示 B 自己的计数 3
