@@ -13,8 +13,8 @@ use sqlx::SqlitePool;
 
 use crate::service::sync_vault::SavedVaultSession;
 use crate::service::{
-    AccountService, AttachmentService, AvatarStore, ComposeService, MessageService, ProxyStore,
-    SyncService,
+    AccountService, AiManager, AttachmentService, AvatarStore, ComposeService, MessageService,
+    ProxyStore, SyncService,
 };
 
 /// 本次会话的账户凭据（**只在内存里**，不落盘）。
@@ -89,6 +89,8 @@ pub struct AppState {
     pub proxy: ProxyStore,
     /// 发件人品牌域名 Logo 本地缓存仓库。
     pub avatars: AvatarStore,
+    /// AI 配置、本机 CLI 与本地 MCP 服务管理器（#10 / #11 / #14）。
+    pub ai: Arc<AiManager>,
     /// 后台同步调度器：一个账户一个 actor。
     ///
     /// 它是**唯一的长期同步循环**。Command 里那种「点一下同步一次」
@@ -116,6 +118,7 @@ impl AppState {
         pool: SqlitePool,
     ) -> Self {
         let avatars = AvatarStore::new(data_dir.clone());
+        let ai = Arc::new(AiManager::load(data_dir.clone()));
         Self {
             data_dir,
             accounts: services.accounts,
@@ -125,6 +128,7 @@ impl AppState {
             attachments: services.attachments,
             proxy: ProxyStore::in_memory(),
             avatars,
+            ai,
             scheduler,
             pool,
             credentials,

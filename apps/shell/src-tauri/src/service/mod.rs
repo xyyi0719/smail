@@ -14,6 +14,7 @@
 //! [ARCHITECTURE §1.6](../../../../../docs/ARCHITECTURE.md)）。
 
 pub mod account;
+pub mod ai;
 pub mod attachment;
 pub mod avatar;
 pub mod compose;
@@ -28,6 +29,7 @@ pub mod sync_vault;
 pub mod updater;
 
 pub use account::AccountService;
+pub use ai::AiManager;
 pub use attachment::{AttachmentDownload, AttachmentService};
 pub use avatar::AvatarStore;
 pub use compose::{ComposeService, DraftDto, DraftInput, SendResult, SendResultState};

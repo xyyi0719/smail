@@ -40,6 +40,9 @@ import MoveFolderMenu from "./components/MoveFolderMenu";
 import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
 import AttachmentCenterModal from "./components/AttachmentCenterModal";
 import TodoModal from "./components/TodoModal";
+import AiSidebar from "./components/AiSidebar";
+import HomeBriefingModal from "./components/HomeBriefingModal";
+import { getSearchShortcutKeycap } from "./shortcutsPlatform";
 import {
   isAutoCheckUpdateEnabled,
   runSharedUpdateCheck,
@@ -159,6 +162,8 @@ function App() {
   }, [clearHoldShortcutTimer]);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [todosOpen, setTodosOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [aiSidebarOpen, setAiSidebarOpen] = useState(false);
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
   const [threadMode, setThreadMode] = useState<boolean>(() => {
     try {
@@ -2758,6 +2763,44 @@ function App() {
         onJumpToMessage={handleJumpToMessage}
       />
 
+      <HomeBriefingModal
+        open={briefingOpen}
+        onOpenChange={setBriefingOpen}
+        accountId={accountId}
+        messages={messages}
+        onOpenMessage={(msg) => setMessage(msg)}
+        onAddTodo={handleAddTodo}
+        onMarkMessagesRead={async (msgs) => {
+          for (const m of msgs) {
+            await handleSetFlag(m, "seen", true, { silent: true });
+          }
+          showNotice({ kind: "ok", text: `已将 ${msgs.length} 封邮件标为已读。` });
+        }}
+      />
+
+      <AiSidebar
+        open={aiSidebarOpen}
+        onClose={() => setAiSidebarOpen(false)}
+        accountId={message?.accountId || accountId}
+        message={message}
+        body={activeBodyRef.current}
+        onInsertReply={(replyText) => {
+          const targetAccount = message?.accountId || accountId;
+          if (!targetAccount) return;
+          setComposeSeed({
+            to: message?.from?.[0]?.email ?? "",
+            subject: message?.subject
+              ? message.subject.startsWith("Re:")
+                ? message.subject
+                : `Re: ${message.subject}`
+              : "",
+            bodyText: replyText,
+          });
+          setComposeAccountId(targetAccount);
+        }}
+        onOpenAiSettings={() => openSettingsTab("ai")}
+      />
+
       <ConfirmDialog
         open={emptyConfirm !== null}
         onOpenChange={(open) => {
@@ -3023,6 +3066,9 @@ function App() {
                 onOpenAttachments={() => setAttachmentsOpen(true)}
                 onOpenTodos={() => setTodosOpen(true)}
                 todoCount={pendingTodoCount}
+                onOpenBriefing={() => setBriefingOpen(true)}
+                onToggleAiSidebar={() => setAiSidebarOpen((v) => !v)}
+                aiSidebarOpen={aiSidebarOpen}
                 onCompose={openCompose}
                 composeDisabled={!accountId}
                 onSync={() => void handleSync()}
@@ -3395,7 +3441,7 @@ function App() {
                   <Mail size={44} strokeWidth={1.1} aria-hidden="true" />
                   <p className="reader-empty-title">选择一封邮件</p>
                   <p className="reader-empty-hint">
-                    按 <kbd>⌘K</kbd> 搜索，<kbd>c</kbd> 写邮件，<kbd>?</kbd> 查看全部快捷键。
+                    按 <kbd>{getSearchShortcutKeycap()}</kbd> 搜索，<kbd>c</kbd> 写邮件，<kbd>?</kbd> 查看全部快捷键。
                   </p>
                 </div>
               )}
