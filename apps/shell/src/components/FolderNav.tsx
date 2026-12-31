@@ -371,7 +371,6 @@ export default function FolderNav({
   ) => {
     if (item.kind !== "folder") return;
     const rank = defaultFolderRank(item.folder, accountId, effectiveRoles);
-    if (rank === 0 && !onSync) return;
     if (rank === 0) return;
     event.preventDefault();
     const maxX = Math.max(8, window.innerWidth - 200);

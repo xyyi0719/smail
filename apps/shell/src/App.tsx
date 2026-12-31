@@ -1609,56 +1609,94 @@ function App() {
   const handleMarkJunk = useCallback(
     async (targets: Message[]) => {
       if (targets.length === 0) return;
-      const targetAccountId = targets[0]!.accountId;
-      const targetFolders =
-        targetAccountId === accountId
-          ? folders
-          : (foldersByAccount[targetAccountId] ?? []);
-      const roles = folderRolesByAccount[targetAccountId] ?? loadFolderRoleOverrides(targetAccountId);
-      const junkFolder = findJunkFolder(targetFolders, targetAccountId, roles);
-      if (!junkFolder) {
-        showNotice({
-          kind: "info",
-          text: "未识别到「垃圾箱」文件夹，请在侧栏右键对应文件夹选择「设为垃圾箱」",
-        });
-        return;
-      }
-      const movable = targets.filter((item) => item.folderId !== junkFolder.id);
-      if (movable.length === 0) return;
-      const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
-      for (const item of movable) {
-        const key = `${item.accountId}\0${item.folderId}`;
+      const groups = new Map<
+        string,
+        { accountId: string; folderId: string; destinationFolderId: string; uids: number[] }
+      >();
+      const movable: Message[] = [];
+      const destByMessageId = new Map<string, string>();
+      let missingJunkCount = 0;
+
+      for (const item of targets) {
+        const targetFolders =
+          item.accountId === accountId
+            ? folders
+            : (foldersByAccount[item.accountId] ?? []);
+        const roles =
+          folderRolesByAccount[item.accountId] ?? loadFolderRoleOverrides(item.accountId);
+        const junkFolder = findJunkFolder(targetFolders, item.accountId, roles);
+        if (!junkFolder) {
+          missingJunkCount += 1;
+          continue;
+        }
+        if (item.folderId === junkFolder.id) continue;
+        movable.push(item);
+        destByMessageId.set(item.id, junkFolder.id);
+        const key = `${item.accountId}\0${item.folderId}\0${junkFolder.id}`;
         const existing = groups.get(key);
         if (existing) existing.uids.push(item.uid);
-        else groups.set(key, { accountId: item.accountId, folderId: item.folderId, uids: [item.uid] });
+        else {
+          groups.set(key, {
+            accountId: item.accountId,
+            folderId: item.folderId,
+            destinationFolderId: junkFolder.id,
+            uids: [item.uid],
+          });
+        }
       }
+
+      if (movable.length === 0) {
+        if (missingJunkCount > 0) {
+          showNotice({
+            kind: "info",
+            text: "未识别到「垃圾箱」文件夹，请在侧栏右键对应文件夹选择「设为垃圾箱」",
+          });
+        }
+        return;
+      }
+
       try {
-        let lastResult: TransferIntentResult | null = null;
+        const combined: TransferIntentResult = {
+          queued: false,
+          applied: 0,
+          retryable: 0,
+          failed: 0,
+          uncertain: 0,
+          message: null,
+        };
         for (const group of groups.values()) {
-          lastResult = await invoke<TransferIntentResult>("move_messages", {
+          const res = await invoke<TransferIntentResult>("move_messages", {
             accountId: group.accountId,
             folderId: group.folderId,
             uids: group.uids,
-            destinationFolderId: junkFolder.id,
+            destinationFolderId: group.destinationFolderId,
           });
+          combined.queued = combined.queued || res.queued;
+          combined.applied += res.applied;
+          combined.retryable += res.retryable;
+          combined.failed += res.failed;
+          combined.uncertain += res.uncertain;
+          if (!combined.message && res.message) combined.message = res.message;
         }
-        if (lastResult) {
-          if (
-            lastResult.uncertain === 0 &&
-            lastResult.failed === 0 &&
-            lastResult.retryable === 0 &&
-            lastResult.applied > 0
-          ) {
-            showNotice({
-              kind: "ok",
-              text:
-                movable.length === 1
-                  ? "已移到垃圾箱"
-                  : `已将 ${movable.length} 封邮件移到垃圾箱`,
-            });
-          } else {
-            showNotice(describeTransferIntent(lastResult, "移到垃圾箱"));
-          }
+        if (
+          combined.uncertain === 0 &&
+          combined.failed === 0 &&
+          combined.retryable === 0 &&
+          combined.applied > 0
+        ) {
+          const suffix =
+            missingJunkCount > 0
+              ? `（另有 ${missingJunkCount} 封因未设置垃圾箱跳过）`
+              : "";
+          showNotice({
+            kind: missingJunkCount > 0 ? "info" : "ok",
+            text:
+              movable.length === 1
+                ? `已移到垃圾箱${suffix}`
+                : `已将 ${movable.length} 封邮件移到垃圾箱${suffix}`,
+          });
+        } else {
+          showNotice(describeTransferIntent(combined, "移到垃圾箱"));
         }
         const removedIds = movable.map((item) => item.id);
         const affectsCurrentList =
@@ -1671,10 +1709,11 @@ function App() {
         if (affectsCurrentList && accountId && (folderId || starredView || unifiedInboxView)) {
           const next = await reloadMessages(accountId, folderId ?? "");
           if (next) advanceAfterRemoval(removedIds, next);
-        } else if (message && removedIds.includes(message.id)) {
+        } else if (message && destByMessageId.has(message.id)) {
+          const nextFolderId = destByMessageId.get(message.id)!;
           setMessage((prev) =>
-            prev && removedIds.includes(prev.id)
-              ? { ...prev, folderId: junkFolder.id }
+            prev && destByMessageId.has(prev.id)
+              ? { ...prev, folderId: nextFolderId }
               : prev,
           );
         }
@@ -1688,8 +1727,8 @@ function App() {
           if (starredView || unifiedInboxView || group.folderId !== folderId) {
             void refreshFolderCount(group.accountId, group.folderId);
           }
-          if (junkFolder.id !== folderId || starredView || unifiedInboxView) {
-            void refreshFolderCount(group.accountId, junkFolder.id);
+          if (group.destinationFolderId !== folderId || starredView || unifiedInboxView) {
+            void refreshFolderCount(group.accountId, group.destinationFolderId);
           }
         }
       } catch (e) {
@@ -1717,41 +1756,82 @@ function App() {
   const handleNotJunk = useCallback(
     async (targets: Message[]) => {
       if (targets.length === 0) return;
-      const targetAccountId = targets[0]!.accountId;
-      const targetFolders =
-        targetAccountId === accountId
-          ? folders
-          : (foldersByAccount[targetAccountId] ?? []);
-      const inboxFolder = findInboxFolder(targetFolders);
-      if (!inboxFolder) {
-        showNotice({
-          kind: "info",
-          text: "未识别到「收件箱」文件夹，请使用「移动到」选择目标文件夹",
-        });
-        return;
-      }
-      const movable = targets.filter((item) => item.folderId !== inboxFolder.id);
-      if (movable.length === 0) return;
-      const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
-      for (const item of movable) {
-        const key = `${item.accountId}\0${item.folderId}`;
+      const groups = new Map<
+        string,
+        { accountId: string; folderId: string; destinationFolderId: string; uids: number[] }
+      >();
+      const movable: Message[] = [];
+      const destByMessageId = new Map<string, string>();
+      let missingInboxCount = 0;
+
+      for (const item of targets) {
+        const targetFolders =
+          item.accountId === accountId
+            ? folders
+            : (foldersByAccount[item.accountId] ?? []);
+        const inboxFolder = findInboxFolder(targetFolders);
+        if (!inboxFolder) {
+          missingInboxCount += 1;
+          continue;
+        }
+        if (item.folderId === inboxFolder.id) continue;
+        movable.push(item);
+        destByMessageId.set(item.id, inboxFolder.id);
+        const key = `${item.accountId}\0${item.folderId}\0${inboxFolder.id}`;
         const existing = groups.get(key);
         if (existing) existing.uids.push(item.uid);
-        else groups.set(key, { accountId: item.accountId, folderId: item.folderId, uids: [item.uid] });
+        else {
+          groups.set(key, {
+            accountId: item.accountId,
+            folderId: item.folderId,
+            destinationFolderId: inboxFolder.id,
+            uids: [item.uid],
+          });
+        }
       }
+
+      if (movable.length === 0) {
+        if (missingInboxCount > 0) {
+          showNotice({
+            kind: "info",
+            text: "未识别到「收件箱」文件夹，请使用「移动到」选择目标文件夹",
+          });
+        }
+        return;
+      }
+
       try {
-        let lastResult: TransferIntentResult | null = null;
+        const combined: TransferIntentResult = {
+          queued: false,
+          applied: 0,
+          retryable: 0,
+          failed: 0,
+          uncertain: 0,
+          message: null,
+        };
+        const undoGroups: Array<{
+          accountId: string;
+          folderId: string;
+          destinationFolderId: string;
+          uids: number[];
+        }> = [];
         for (const group of groups.values()) {
-          lastResult = await invoke<TransferIntentResult>("move_messages", {
+          const res = await invoke<TransferIntentResult>("move_messages", {
             accountId: group.accountId,
             folderId: group.folderId,
             uids: group.uids,
-            destinationFolderId: inboxFolder.id,
+            destinationFolderId: group.destinationFolderId,
           });
+          combined.queued = combined.queued || res.queued;
+          combined.applied += res.applied;
+          combined.retryable += res.retryable;
+          combined.failed += res.failed;
+          combined.uncertain += res.uncertain;
+          if (!combined.message && res.message) combined.message = res.message;
+          if (res.applied > 0) undoGroups.push(group);
         }
-        const undoGroups = Array.from(groups.values());
         const undoAction: ToastAction | undefined =
-          lastResult && lastResult.applied > 0
+          undoGroups.length > 0
             ? {
                 label: "撤销",
                 onClick: () => {
@@ -1760,21 +1840,27 @@ function App() {
                       for (const group of undoGroups) {
                         await invoke<TransferIntentResult>("move_messages", {
                           accountId: group.accountId,
-                          folderId: inboxFolder.id,
+                          folderId: group.destinationFolderId,
                           uids: group.uids,
                           destinationFolderId: group.folderId,
                         });
                       }
                       const scope = activeScopeRef.current;
-                      if (scope.accountId && (scope.folderId || scope.starredView || scope.unifiedInboxView)) {
+                      if (
+                        scope.accountId &&
+                        (scope.folderId || scope.starredView || scope.unifiedInboxView)
+                      ) {
                         await reloadMessages(scope.accountId, scope.folderId ?? "");
                       }
                       for (const group of undoGroups) {
                         void refreshFolderCount(group.accountId, group.folderId);
-                        void refreshFolderCount(group.accountId, inboxFolder.id);
+                        void refreshFolderCount(group.accountId, group.destinationFolderId);
                       }
                       if (scope.accountId) {
                         void refreshStarredCount(scope.accountId);
+                      }
+                      if ((accountsRef.current?.length ?? 0) >= 2) {
+                        void refreshUnifiedInboxCount();
                       }
                       showNotice({ kind: "ok", text: "已撤销，邮件已移回垃圾箱" });
                     } catch (e) {
@@ -1784,26 +1870,28 @@ function App() {
                 },
               }
             : undefined;
-        if (lastResult) {
-          if (
-            lastResult.uncertain === 0 &&
-            lastResult.failed === 0 &&
-            lastResult.retryable === 0 &&
-            lastResult.applied > 0
-          ) {
-            showNotice(
-              {
-                kind: "ok",
-                text:
-                  movable.length === 1
-                    ? "已移回收件箱"
-                    : `已将 ${movable.length} 封邮件移回收件箱`,
-              },
-              undoAction,
-            );
-          } else {
-            showNotice(describeTransferIntent(lastResult, "移回收件箱"), undoAction);
-          }
+        if (
+          combined.uncertain === 0 &&
+          combined.failed === 0 &&
+          combined.retryable === 0 &&
+          combined.applied > 0
+        ) {
+          const suffix =
+            missingInboxCount > 0
+              ? `（另有 ${missingInboxCount} 封因未识别收件箱跳过）`
+              : "";
+          showNotice(
+            {
+              kind: missingInboxCount > 0 ? "info" : "ok",
+              text:
+                movable.length === 1
+                  ? `已移回收件箱${suffix}`
+                  : `已将 ${movable.length} 封邮件移回收件箱${suffix}`,
+            },
+            undoAction,
+          );
+        } else {
+          showNotice(describeTransferIntent(combined, "移回收件箱"), undoAction);
         }
         const removedIds = movable.map((item) => item.id);
         const affectsCurrentList =
@@ -1816,10 +1904,11 @@ function App() {
         if (affectsCurrentList && accountId && (folderId || starredView || unifiedInboxView)) {
           const next = await reloadMessages(accountId, folderId ?? "");
           if (next) advanceAfterRemoval(removedIds, next);
-        } else if (message && removedIds.includes(message.id)) {
+        } else if (message && destByMessageId.has(message.id)) {
+          const nextFolderId = destByMessageId.get(message.id)!;
           setMessage((prev) =>
-            prev && removedIds.includes(prev.id)
-              ? { ...prev, folderId: inboxFolder.id }
+            prev && destByMessageId.has(prev.id)
+              ? { ...prev, folderId: nextFolderId }
               : prev,
           );
         }
@@ -1833,8 +1922,8 @@ function App() {
           if (starredView || unifiedInboxView || group.folderId !== folderId) {
             void refreshFolderCount(group.accountId, group.folderId);
           }
-          if (inboxFolder.id !== folderId || starredView || unifiedInboxView) {
-            void refreshFolderCount(group.accountId, inboxFolder.id);
+          if (group.destinationFolderId !== folderId || starredView || unifiedInboxView) {
+            void refreshFolderCount(group.accountId, group.destinationFolderId);
           }
         }
       } catch (e) {

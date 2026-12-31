@@ -356,4 +356,72 @@ describe("Issue #64 & #65：「我的文件夹」真实层级与垃圾箱分流�
     const subBtn = within(mySection).getByRole("button", { name: /QQ邮件订阅/ });
     expect(subBtn).toHaveAttribute("title", "其他文件夹/QQ邮件订阅");
   });
+
+  it("#65：所有收件箱跨账号批量「移到垃圾箱」按各自账号垃圾箱投递，缺映射时跳过并提示", async () => {
+    const foldersA = [
+      makeFolder({ id: "a-inbox", name: "INBOX", rawName: "INBOX" }),
+      makeFolder({ id: "a-junk", name: "垃圾邮件", rawName: "Junk" }),
+    ];
+    const foldersB = [
+      makeFolder({ id: "b-inbox", name: "INBOX", rawName: "INBOX" }),
+      makeFolder({ id: "b-junk", name: "Spam", rawName: "Spam" }),
+    ];
+    const foldersC = [makeFolder({ id: "c-inbox", name: "INBOX", rawName: "INBOX" })];
+    const backend = createBackend({
+      accounts: [
+        makeAccount({ id: "acc-a", email: "a@example.com" }),
+        makeAccount({ id: "acc-b", email: "b@example.com" }),
+        makeAccount({ id: "acc-c", email: "c@example.com" }),
+      ],
+      folders: [...foldersA, ...foldersB, ...foldersC],
+      messages: [
+        makeMessage({ id: "m-a", accountId: "acc-a", folderId: "a-inbox", uid: 1, subject: "A信" }),
+        makeMessage({ id: "m-b", accountId: "acc-b", folderId: "b-inbox", uid: 2, subject: "B信" }),
+        makeMessage({ id: "m-c", accountId: "acc-c", folderId: "c-inbox", uid: 3, subject: "C信" }),
+      ],
+    });
+    const baseImpl = backend.impl;
+    backend.impl = async (cmd, args) => {
+      if (cmd === "list_folders") {
+        backend.calls.push({ cmd, args: args ?? {} });
+        if (args?.accountId === "acc-b") return foldersB.map((f) => ({ ...f }));
+        if (args?.accountId === "acc-c") return foldersC.map((f) => ({ ...f }));
+        return foldersA.map((f) => ({ ...f }));
+      }
+      if (cmd === "list_unified_inbox") {
+        backend.calls.push({ cmd, args: args ?? {} });
+        return backend.messages.map((m) => ({ ...m }));
+      }
+      return baseImpl(cmd, args);
+    };
+
+    const { user } = await renderApp(backend);
+    await settle();
+
+    // 预切换一次 acc-b 与 acc-c 让前端缓存各自文件夹映射，再回到「所有收件箱」批量移到垃圾箱。
+    await user.click(screen.getByRole("button", { name: "切换到 b@example.com" }));
+    await settle();
+    await user.click(screen.getByRole("button", { name: "切换到 c@example.com" }));
+    await settle();
+    await user.click(screen.getByRole("button", { name: /所有收件箱/ }));
+    await settle();
+
+    await user.click(screen.getByRole("button", { name: "进入批量选择" }));
+    for (const subject of ["A信", "B信", "C信"]) {
+      const row = screen.getByText(subject).closest(".message-row") as HTMLElement;
+      await user.click(within(row).getByRole("button", { name: "勾选此邮件" }));
+    }
+    await user.click(screen.getByRole("button", { name: "移到垃圾箱" }));
+    await settle();
+
+    const moveCalls = backend.callsTo("move_messages");
+    expect(moveCalls).toHaveLength(2);
+    expect(moveCalls.find((c) => c.args.accountId === "acc-a")?.args.destinationFolderId).toBe(
+      "a-junk",
+    );
+    expect(moveCalls.find((c) => c.args.accountId === "acc-b")?.args.destinationFolderId).toBe(
+      "b-junk",
+    );
+    expect(screen.getByTestId("app-notice")).toHaveTextContent("另有 1 封因未设置垃圾箱跳过");
+  });
 });
