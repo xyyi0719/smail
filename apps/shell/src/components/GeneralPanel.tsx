@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertCircle, CheckCircle2, Clock, Image as ImageIcon, Palette, Trash2 } from "lucide-react";
 import {
@@ -20,6 +20,11 @@ import {
   setSendDelaySeconds,
   type SendDelaySeconds,
 } from "../composeGuards";
+import {
+  isAutoCloseOnAccountSwitchEnabled,
+  setAutoCloseOnAccountSwitchEnabled,
+  subscribeReadingPrefs,
+} from "../readingPrefs";
 
 /**
  * 通用与显示设置面板：控制品牌域名 Logo 头像开关与本地图标缓存清理。
@@ -28,7 +33,24 @@ export default function GeneralPanel() {
   const [domainAvatar, setDomainAvatar] = useState<boolean>(() => isDomainAvatarEnabled());
   const [sendDelay, setSendDelay] = useState<SendDelaySeconds>(() => getSendDelaySeconds());
   const [appearance, setAppearance] = useState<AppearancePrefs>(() => loadAppearance());
+  const [autoCloseOnSwitch, setAutoCloseOnSwitch] = useState<boolean>(() =>
+    isAutoCloseOnAccountSwitchEnabled(),
+  );
   const [clearing, setClearing] = useState(false);
+
+  useEffect(
+    () =>
+      subscribeReadingPrefs(() => {
+        setAutoCloseOnSwitch(isAutoCloseOnAccountSwitchEnabled());
+      }),
+    [],
+  );
+
+  const handleToggleAutoCloseOnSwitch = () => {
+    const next = !autoCloseOnSwitch;
+    setAutoCloseOnSwitch(next);
+    setAutoCloseOnAccountSwitchEnabled(next);
+  };
 
   const updateAppearance = <K extends keyof AppearancePrefs>(
     key: K,
@@ -130,6 +152,28 @@ export default function GeneralPanel() {
               <option value="comfortable">舒适</option>
               <option value="compact">紧凑</option>
             </select>
+          </div>
+
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">切换账号时自动关闭已打开的邮件</div>
+              <div className="settings-row-desc">
+                从当前邮箱切换到其他邮箱时，自动清空右侧阅读区正文，避免跨账号误操作；关闭后可保留正文方便对照查看。
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoCloseOnSwitch}
+              aria-label="切换账号时自动关闭已打开的邮件"
+              data-testid="auto-close-account-switch"
+              className={
+                autoCloseOnSwitch ? "settings-switch settings-switch-on" : "settings-switch"
+              }
+              onClick={handleToggleAutoCloseOnSwitch}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
           </div>
         </section>
       </div>

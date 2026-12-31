@@ -1,15 +1,19 @@
 import { Check } from "lucide-react";
+import { buildFolderLayout } from "../folderOrder";
 import type { Account, Folder } from "../types";
-import { defaultFolderRank, displayFolderName } from "../folderOrder";
-import { iconForLabel } from "./FolderNav";
+import { badgeToneForItem, formatBadgeCount, iconForLabel } from "./FolderNav";
 
 interface Props {
   accounts: Account[];
   folders: Folder[];
   accountId: string | null;
   folderId: string | null;
+  starredActive?: boolean;
+  unifiedInboxActive?: boolean;
+  counts?: Record<string, number>;
   onSelectAccount: (account: Account) => void;
   onSelectFolder: (folder: Folder) => void;
+  onSelectStarred?: () => void;
   onClose: () => void;
 }
 
@@ -25,10 +29,17 @@ export default function MobileMailboxSheet({
   folders,
   accountId,
   folderId,
+  starredActive = false,
+  unifiedInboxActive = false,
+  counts,
   onSelectAccount,
   onSelectFolder,
+  onSelectStarred,
   onClose,
 }: Props) {
+  const layout = buildFolderLayout(folders, null);
+  const items = [...layout.primary, ...layout.other];
+
   return (
     <div
       className="mob-sheet-backdrop"
@@ -68,20 +79,29 @@ export default function MobileMailboxSheet({
 
         <section className="mob-sheet-section">
           <p className="mob-sheet-label">文件夹</p>
-          {folders.map((folder) => {
-            const label = displayFolderName(folder);
-            const Icon = iconForLabel(label);
-            const active = folder.id === folderId;
-            const rank = defaultFolderRank(folder);
-            const tone =
-              rank === 0 ? "inbox" : rank === 1 ? "starred" : rank === 3 ? "alert" : "neutral";
+          {items.map((item) => {
+            const Icon = iconForLabel(item.label);
+            const tone = badgeToneForItem(item);
+            const active = unifiedInboxActive
+              ? false
+              : item.kind === "starred"
+                ? starredActive
+                : !starredActive && item.folder.id === folderId;
+            const count = counts?.[item.id];
             return (
               <button
-                key={folder.id}
+                key={item.id}
                 type="button"
                 data-badge-tone={tone}
                 className={active ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"}
-                onClick={() => onSelectFolder(folder)}
+                aria-current={active ? "page" : undefined}
+                onClick={() => {
+                  if (item.kind === "starred") {
+                    onSelectStarred?.();
+                  } else {
+                    onSelectFolder(item.folder);
+                  }
+                }}
               >
                 <span className="mob-sheet-item-main">
                   <Icon
@@ -90,11 +110,21 @@ export default function MobileMailboxSheet({
                     className="mob-sheet-item-icon"
                     aria-hidden="true"
                   />
-                  <span className="mob-sheet-item-text">{label}</span>
+                  <span className="mob-sheet-item-text">{item.label}</span>
                 </span>
-                {active && (
-                  <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
-                )}
+                <span className="mob-sheet-item-meta">
+                  {count !== undefined && count > 0 && (
+                    <span
+                      className={`mob-sheet-item-count folder-link-count folder-link-count-${tone}`}
+                      data-badge-tone={tone}
+                    >
+                      {formatBadgeCount(count)}
+                    </span>
+                  )}
+                  {active && (
+                    <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+                  )}
+                </span>
               </button>
             );
           })}

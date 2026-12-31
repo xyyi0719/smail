@@ -2506,9 +2506,20 @@
   .mob-sheet-item-active[data-badge-tone="starred"] .mob-sheet-item-icon {
     color: var(--star);
   }
+  .mob-sheet-item-meta {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    margin-left: 8px;
+  }
+  .mob-sheet-item-meta > * + * {
+    margin-left: 6px;
+  }
+  .mob-sheet-item-count {
+    margin-left: 0;
+  }
   .mob-sheet-item-check {
     flex: none;
-    margin-left: 8px;
     color: var(--brand);
   }
 

@@ -388,7 +388,12 @@ export function createBackend(options: BackendOptions = {}): Backend {
         throw backend.flagError;
       }
       const uid = Number(args.uid);
-      const message = backend.messages.find((m) => m.uid === uid);
+      const message = backend.messages.find(
+        (m) =>
+          m.uid === uid &&
+          (!args.accountId || m.accountId === args.accountId) &&
+          (!args.folderId || m.folderId === args.folderId),
+      );
       if (!message) {
         throw new Error(`没有 uid=${uid} 的邮件`);
       }
@@ -406,7 +411,11 @@ export function createBackend(options: BackendOptions = {}): Backend {
       const uids = Array.isArray(args.uids) ? (args.uids as number[]) : [];
       const destId = String(args.destinationFolderId ?? "");
       for (const message of backend.messages) {
-        if (uids.includes(message.uid)) {
+        if (
+          uids.includes(message.uid) &&
+          (!args.accountId || message.accountId === args.accountId) &&
+          (!args.folderId || message.folderId === args.folderId)
+        ) {
           message.folderId = destId;
         }
       }
@@ -421,7 +430,14 @@ export function createBackend(options: BackendOptions = {}): Backend {
     },
     delete_messages: (args) => {
       const uids = Array.isArray(args.uids) ? (args.uids as number[]) : [];
-      backend.messages = backend.messages.filter((m) => !uids.includes(m.uid));
+      backend.messages = backend.messages.filter(
+        (m) =>
+          !(
+            uids.includes(m.uid) &&
+            (!args.accountId || m.accountId === args.accountId) &&
+            (!args.folderId || m.folderId === args.folderId)
+          ),
+      );
       return {
         queued: false,
         applied: uids.length,

@@ -71,7 +71,7 @@ windows = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Linux 的 Secret Service 钥匙串适配（见 src/secrets/linux_store.rs）。
-# 只在 Linux 上编译；Windows 走 windows crate，Android/macOS 仍是明确的桩。
+# 只在 Linux 上编译；Windows 走 windows crate，macOS 走 Security.framework。
 # Linux 用 D-Bus（Secret Service）；其它平台不带这个特性。
 # Android 的构建器由下面的 android-keyring 提供。
 keyring = { workspace = true, features = ["sync-secret-service"] }
@@ -104,3 +104,7 @@ tauri = { version = "2", features = ["test", "tray-icon"] }
 android-keyring = "0.2"
 # Android 下的 keyring 本体：**不带** Linux 的 D-Bus 特性。
 keyring = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
+security-framework-sys = "2"
