@@ -686,11 +686,11 @@ async fn a_broken_keychain_makes_forget_fail_instead_of_silently_forgetting() {
 ///
 /// * **Windows**：默认实现是真凭据管理器，前提不成立，跳过——
 ///   那边的真实往返由 `tests/windows_credential_manager.rs` 负责。
-/// * **Linux**：默认实现是 Secret Service。**这台机器上有没有守护进程是不一定的**
-///   （CI 上通常没有，桌面用户那里有），所以两种结局都要接受，但**必须二选一**：
+/// * **Linux / macOS**：默认实现分别是 Secret Service / 系统 Keychain。
+///   无头环境（如 CI）上可能没有可用钥匙串服务，所以两种结局都要接受，但**必须二选一**：
 ///   要么真的存进了钥匙串（读完立刻删掉，不污染用户会话），要么明确报
 ///   `Unavailable`；绝不允许「set 说成功、get 却从别处冒出来」。
-/// * **其它平台**（Android / macOS）：仍是桩，存取都必须报错。
+/// * **尚未适配的平台**：仍是桩，存取都必须报错。
 #[cfg(not(windows))]
 #[tokio::test]
 async fn the_platform_default_store_never_silently_degrades() {
@@ -748,9 +748,11 @@ async fn the_platform_default_store_never_silently_degrades() {
                 // 恒返回 `None`）。用 cfg 分支而不是 `assert!(cfg!(..))`：
                 // 后者在编译期就是常量，clippy 会（正确地）报「断言恒为真」。
                 Ok(None) => {
-                    #[cfg(target_os = "linux")]
-                    panic!("Linux 上取不到钥匙串必须如实报错，不能返回 None 冒充「没存过」");
-                    #[cfg(not(target_os = "linux"))]
+                    #[cfg(any(target_os = "linux", target_os = "macos"))]
+                    panic!(
+                        "已接入系统钥匙串的平台取不到钥匙串时必须如实报错，不能返回 None 冒充「没存过」"
+                    );
+                    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                     {} // 纯桩平台：`get` 恒为 None，这是它的契约。
                 }
             }

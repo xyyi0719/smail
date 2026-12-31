@@ -4451,6 +4451,8 @@ dependencies = [
  "dbus-secret-service",
  "keyring",
  "ring",
+ "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "smail-api",

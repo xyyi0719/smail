@@ -169,26 +169,51 @@ test.describe("性能：切换邮件", () => {
 
     // 列表按 uid 倒序排，所以**不能**假设第 i 项就是「第 i+1 封」。
     //
-    // **虚拟化之后**只有视口里那二十几行在 DOM 里，`items.nth(11)` 压根不存在。
-    // 所以每一步都先 `scrollIntoViewIfNeeded`——这本身也是真实用户会做的事
-    // （想点第 15 封就滚下去）。量的是「滚到 + 点开 + 正文换过来」的总时间，
-    // 用它当「切一封邮件要多久」是合理的。
+    // **虚拟化之后** DOM 里始终只挂载「一屏 + 缓冲」的行（视口 1280×900 下可能少于
+    // 20 行），因此不能对尚未挂载的 `items.nth(i)` 死等 `scrollIntoViewIfNeeded`。
+    // 这里通过逐步滚动虚拟列表容器 `[data-testid="message-list"]`，每次从当前
+    // 视口已挂载的行里挑选下一封未点过的邮件并测量「点击 + 等正文切换」耗时，
+    // 既还原真实用户翻阅操作，也不依赖虚拟列表一次挂载行数。
+    const listPane = page.getByTestId("message-list");
+    const visited = new Set<string>();
     const timings: number[] = [];
-    for (let i = 0; i < 20; i += 1) {
+
+    for (let step = 0; timings.length < 20 && step < 80; step += 1) {
+      const visibleCount = await items.count();
+      let pickedIndex = -1;
+      let pickedTitle = "";
+
+      for (let idx = 0; idx < visibleCount; idx += 1) {
+        const candidate = items.nth(idx);
+        const title = (await candidate.locator(".row-subject").innerText()).trim();
+        if (title && !visited.has(title)) {
+          pickedIndex = idx;
+          pickedTitle = title;
+          break;
+        }
+      }
+
+      if (pickedIndex === -1) {
+        await listPane.evaluate((el) => {
+          el.scrollTop += Math.max(72, Math.floor(el.clientHeight * 0.6));
+        });
+        continue;
+      }
+
+      visited.add(pickedTitle);
       const started = Date.now();
-      const item = items.nth(i);
+      const item = items.nth(pickedIndex);
       await item.scrollIntoViewIfNeeded();
-      // 取主题要用 `.row-subject`：**不要**读整行 innerText 的第一行——
-      // 主题行右侧还有时间（"季度预算评审安排 10:24"），拿去匹配正文标题会失配。
-      const title = (await item.locator(".row-subject").innerText()).trim();
       await item.click();
       await page
         .getByRole("heading", { level: 2 })
-        .filter({ hasText: title })
+        .filter({ hasText: pickedTitle })
         .first()
         .waitFor({ state: "visible" });
       timings.push(Date.now() - started);
     }
+
+    expect(timings.length, "应完成 20 封不同邮件的切换采样").toBe(20);
 
     const sorted = [...timings].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)]!;
