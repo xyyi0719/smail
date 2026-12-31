@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "./icons";
 import type { Account } from "../types";
-import { setAiMasterEnabled } from "../aiMaster";
+import { isAiMasterEnabled, setAiMasterEnabled } from "../aiMaster";
 
 export type AiProviderKind = "local_cli" | "custom_api";
 
@@ -83,7 +83,10 @@ export default function AiSettingsPanel({
 }: {
   accounts?: Account[];
 }) {
-  const [view, setView] = useState<AiSettingsView>(DEFAULT_VIEW);
+  const [view, setView] = useState<AiSettingsView>(() => ({
+    ...DEFAULT_VIEW,
+    enabled: isAiMasterEnabled(),
+  }));
   const [clis, setClis] = useState<DetectedAiCli[]>([]);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [models, setModels] = useState<string[]>([]);
@@ -102,6 +105,7 @@ export default function AiSettingsPanel({
         invoke<DetectedAiCli[]>("detect_local_ai_clis"),
       ]);
       setView(settings);
+      setAiMasterEnabled(settings.enabled);
       setClis(detected);
       if (clientAccounts.length === 0 && accounts.length > 0) {
         setClientAccounts(accounts.map((a) => a.id));
@@ -292,13 +296,13 @@ export default function AiSettingsPanel({
               aria-label="启用 AI 助手"
               data-testid="ai-enabled-switch"
               className={view.enabled ? "settings-switch settings-switch-on" : "settings-switch"}
-              disabled={busy}
-              onClick={() =>
+              onClick={() => {
+                if (busy) return;
                 void persist({
                   enabled: !view.enabled,
                   consentAcknowledged: true,
-                })
-              }
+                });
+              }}
             >
               <span className="settings-switch-thumb" aria-hidden="true" />
             </button>
@@ -527,8 +531,10 @@ export default function AiSettingsPanel({
                   className={
                     view.mcpRunning ? "settings-switch settings-switch-on" : "settings-switch"
                   }
-                  disabled={busy}
-                  onClick={() => void handleToggleMcp()}
+                  onClick={() => {
+                    if (busy) return;
+                    void handleToggleMcp();
+                  }}
                 >
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>
@@ -670,10 +676,10 @@ export default function AiSettingsPanel({
                       ? "settings-switch settings-switch-on"
                       : "settings-switch"
                   }
-                  disabled={busy}
-                  onClick={() =>
-                    void persist({ includeAttachments: !view.includeAttachments })
-                  }
+                  onClick={() => {
+                    if (busy) return;
+                    void persist({ includeAttachments: !view.includeAttachments });
+                  }}
                 >
                   <span className="settings-switch-thumb" aria-hidden="true" />
                 </button>

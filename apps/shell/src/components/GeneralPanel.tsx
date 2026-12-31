@@ -42,11 +42,6 @@ import {
   setAutoCloseOnAccountSwitchEnabled,
   subscribeReadingPrefs,
 } from "../readingPrefs";
-import {
-  isAiMasterEnabled,
-  setAiMasterEnabled,
-  subscribeAiMaster,
-} from "../aiMaster";
 
 /**
  * 通用与显示设置面板：控制品牌域名 Logo 头像开关、自动收信默认间隔与本地图标缓存清理。
@@ -68,9 +63,6 @@ export default function GeneralPanel({
   const [autoCloseOnSwitch, setAutoCloseOnSwitch] = useState<boolean>(() =>
     isAutoCloseOnAccountSwitchEnabled(),
   );
-  const [aiMasterEnabled, setAiMasterState] = useState<boolean>(() =>
-    isAiMasterEnabled(),
-  );
   const [clearing, setClearing] = useState(false);
 
   useEffect(
@@ -80,29 +72,6 @@ export default function GeneralPanel({
       }),
     [],
   );
-
-  useEffect(
-    () =>
-      subscribeAiMaster(() => {
-        setAiMasterState(isAiMasterEnabled());
-      }),
-    [],
-  );
-
-  const handleToggleAiMaster = () => {
-    const next = !aiMasterEnabled;
-    setAiMasterState(next);
-    setAiMasterEnabled(next);
-    if (!next) {
-      void invoke("stop_mcp_server").catch(() => undefined);
-    }
-    setFeedback({
-      kind: "ok",
-      text: next
-        ? "已开启 AI 功能，可在左侧「AI」选项卡配置服务来源与本地 MCP。"
-        : "已关闭 AI 功能，所有 AI 设置与主界面 AI 入口已隐藏。",
-    });
-  };
 
   const handleToggleAutoCloseOnSwitch = () => {
     const next = !autoCloseOnSwitch;
@@ -528,35 +497,6 @@ export default function GeneralPanel({
                 </option>
               ))}
             </select>
-          </div>
-        </section>
-      </div>
-
-      <div className="settings-block">
-        <h4 className="settings-group-label">AI 功能</h4>
-        <section className="settings-group">
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">启用 AI 功能（总开关）</div>
-              <div className="settings-row-desc">
-                关闭后将隐藏设置中的「AI」选项卡及全部 AI 配置，并隐藏主界面的「今日简报」与「AI 助手」入口，普通收发不受任何影响。
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={aiMasterEnabled}
-              aria-label="启用 AI 功能（总开关）"
-              data-testid="ai-master-switch"
-              className={
-                aiMasterEnabled
-                  ? "settings-switch settings-switch-on"
-                  : "settings-switch"
-              }
-              onClick={handleToggleAiMaster}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
           </div>
         </section>
       </div>
