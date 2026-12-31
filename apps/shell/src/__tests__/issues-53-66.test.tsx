@@ -235,8 +235,8 @@ describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件�
     await settle();
     expect(getFolderBadge(/^收件箱/)).toBe("2");
 
-    // 展开「其他 1 个文件夹」并打开一次「归档」记录其计数（0）
-    await user.click(within(nav).getByRole("button", { name: /其他 1 个文件夹/ }));
+    // 展开「我的文件夹」并打开一次「归档」记录其计数（0）
+    await user.click(within(nav).getByRole("button", { name: "我的文件夹" }));
     await settle();
     await user.click(within(nav).getByRole("button", { name: /^归档/ }));
     await settle();
@@ -342,7 +342,9 @@ describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件�
     expect(within(readerPane).getByRole("button", { name: "回复" })).toBeInTheDocument();
     expect(within(readerPane).getByRole("button", { name: "删除" })).toBeInTheDocument();
 
-    // 切换到空的「QQ邮件订阅」文件夹
+    // 切换到空的「QQ邮件订阅」文件夹（先展开「我的文件夹」）
+    await user.click(screen.getByRole("button", { name: "我的文件夹" }));
+    await settle();
     await user.click(screen.getByRole("button", { name: /QQ邮件订阅/ }));
     await settle();
 
@@ -417,7 +419,9 @@ describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件�
     await settle();
     expect(screen.getByRole("heading", { name: "收件箱旧信" })).toBeInTheDocument();
 
-    // 切到空文件夹（慢请求尚未返回）：右侧应立即清空，不残留旧信
+    // 切到空文件夹（慢请求尚未返回）：先展开「我的文件夹」，右侧应立即清空，不残留旧信
+    await user.click(screen.getByRole("button", { name: "我的文件夹" }));
+    await settle();
     await user.click(screen.getByRole("button", { name: /QQ邮件订阅/ }));
     expect(screen.getByTestId("reading-empty")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "收件箱旧信" })).toBeNull();
@@ -501,7 +505,7 @@ describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件�
 
     // 2. 在账号 B 中切到 B 的空文件夹：因为打开的是 A 账号跨账号保留的邮件，依然保留
     const nav = screen.getByRole("navigation", { name: "文件夹" });
-    await user.click(within(nav).getByRole("button", { name: /其他 1 个文件夹/ }));
+    await user.click(within(nav).getByRole("button", { name: "我的文件夹" }));
     await settle();
     await user.click(within(nav).getByRole("button", { name: /^B空文件夹/ }));
     await settle();

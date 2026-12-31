@@ -18,6 +18,8 @@ import {
   MoreHorizontal,
   Reply,
   ReplyAll,
+  ShieldAlert,
+  ShieldCheck,
   Star,
   Trash2,
 } from "lucide-react";
@@ -40,8 +42,11 @@ interface Props {
   onAttachmentError: (message: string) => void;
   onBack: () => void;
   accountEmail?: string | null;
+  isJunk?: boolean;
   onToggleStar?: () => void;
   onArchive?: (message: Message) => void | Promise<void>;
+  onMarkJunk?: (message: Message) => void | Promise<void>;
+  onNotJunk?: (message: Message) => void | Promise<void>;
   onMove?: (message: Message, destination: Folder) => void | Promise<void>;
   onDelete?: (message: Message) => void | Promise<void>;
   onReply?: (kind: "reply" | "reply_all" | "forward", body: MessageBody | null) => void;
@@ -68,8 +73,11 @@ function MessageView({
   onAttachmentError,
   onBack,
   accountEmail = null,
+  isJunk = false,
   onToggleStar,
   onArchive,
+  onMarkJunk,
+  onNotJunk,
   onMove,
   onDelete,
   onReply,
@@ -269,6 +277,33 @@ function MessageView({
                   {canDirectArchive ? "归档" : "移动到…"}
                 </button>
               )}
+              {isJunk
+                ? onNotJunk && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        void onNotJunk(message);
+                      }}
+                    >
+                      <ShieldCheck size={16} strokeWidth={1.9} aria-hidden="true" />
+                      不是垃圾邮件
+                    </button>
+                  )
+                : onMarkJunk && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        void onMarkJunk(message);
+                      }}
+                    >
+                      <ShieldAlert size={16} strokeWidth={1.9} aria-hidden="true" />
+                      移到垃圾箱
+                    </button>
+                  )}
               {onMove && moveTargets.length > 0 && (
                 <button
                   type="button"
@@ -381,6 +416,30 @@ function MessageView({
             <Archive size={17} strokeWidth={1.9} />
           </button>
         )}
+
+        {isJunk
+          ? onNotJunk && (
+              <button
+                type="button"
+                className="tool-btn"
+                title="不是垃圾邮件（移回收件箱）"
+                aria-label="移回收件箱"
+                onClick={() => void onNotJunk(message)}
+              >
+                <ShieldCheck size={17} strokeWidth={1.9} />
+              </button>
+            )
+          : onMarkJunk && (
+              <button
+                type="button"
+                className="tool-btn"
+                title="移到垃圾箱"
+                aria-label="移到垃圾箱"
+                onClick={() => void onMarkJunk(message)}
+              >
+                <ShieldAlert size={17} strokeWidth={1.9} />
+              </button>
+            )}
 
         {onMove && (
           <div className="move-menu-anchor">
@@ -498,6 +557,23 @@ function MessageView({
 
       <div className="reader-scroll">
         <div className="reader-inner">
+          {isJunk && onNotJunk && (
+            <div className="reader-junk-banner" data-testid="junk-notice-banner" role="region" aria-label="垃圾箱提示">
+              <span className="reader-junk-banner-text">
+                <ShieldAlert size={15} strokeWidth={1.9} aria-hidden="true" />
+                <span>此邮件位于垃圾箱中</span>
+              </span>
+              <button
+                type="button"
+                className="reader-junk-banner-btn"
+                onClick={() => void onNotJunk(message)}
+              >
+                <ShieldCheck size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>不是垃圾邮件</span>
+              </button>
+            </div>
+          )}
+
           <h2 className="reader-subject">{message.subject || "（无主题）"}</h2>
 
           {/* ---- 发件人行（点击展开/收起完整元信息） ---- */}
