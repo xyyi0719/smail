@@ -34,7 +34,7 @@ export default function TodoModal({
           aria-describedby={undefined}
           data-testid="todo-modal"
         >
-          <div className="settings-main" style={{ width: "100%" }}>
+          <div className="settings-main">
             <header className="settings-head">
               <div className="settings-head-copy">
                 <Dialog.Title className="settings-title">
