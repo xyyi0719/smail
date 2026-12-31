@@ -574,38 +574,56 @@
 .list-caption {
   flex: none;
   display: flex;
+  flex-direction: column;
+  padding: 0 12px 8px;
+}
+.list-caption-row {
+  display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 34px;
-  padding: 0 12px 6px;
+  min-height: 28px;
+  min-width: 0;
 }
 .list-count {
   display: inline-flex;
   align-items: baseline;
+  min-width: 0;
+  overflow: hidden;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-secondary);
+}
+.list-count-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .list-count-num {
+  flex: none;
   margin-left: 6px;
   font-size: 11.5px;
   font-weight: 500;
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.list-caption-right {
+.list-caption-actions {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
+  margin-left: 8px;
 }
-.list-caption-right > * + * {
+.list-caption-actions > * + * {
   margin-left: 6px;
 }
+.list-caption-filters {
+  display: flex;
+  align-items: center;
+  margin-top: 6px;
+}
 .list-action-btn {
+  flex: none;
   display: inline-flex;
   align-items: center;
   height: 24px;
@@ -651,6 +669,7 @@
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.12s, color 0.12s;
 }
@@ -661,7 +680,7 @@
   background: var(--surface-paper);
   color: var(--text-primary);
   font-weight: 600;
-  box-shadow: 0 1px 2px rgb(15 23 42 / 7%);
+  box-shadow: var(--shadow-card);
 }
 
 /* ---- 多选批量操作条（替换 list-caption） ---- */

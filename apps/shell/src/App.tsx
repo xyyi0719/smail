@@ -2265,79 +2265,83 @@ function App() {
                 </div>
               ) : (
                 <div className="list-caption">
-                  <span className="list-count">
-                    {folderName ?? "邮件"}
-                    {messages.length > 0 && (
-                      <span className="list-count-num">{messages.length} 封</span>
-                    )}
-                  </span>
-                  {(accountId && folderId || unifiedInboxView) && (
-                    <div className="list-caption-right">
-                      <button
-                        type="button"
-                        className={
-                          threadMode ? "list-action-btn list-action-btn-active" : "list-action-btn"
-                        }
-                        data-testid="thread-mode-toggle"
-                        aria-pressed={threadMode}
-                        title={threadMode ? "当前按会话折叠，点击切回逐封" : "按会话折叠同主题来往邮件"}
-                        onClick={toggleThreadMode}
-                      >
-                        会话
-                      </button>
-                      <button
-                        type="button"
-                        className="list-action-btn"
-                        aria-label="进入批量选择"
-                        title="批量选择邮件"
-                        disabled={displayedMessages.length === 0}
-                        onClick={() => setSelectionMode(true)}
-                      >
-                        选择
-                      </button>
-                      <button
-                        type="button"
-                        className="list-action-btn"
-                        data-testid="mark-all-read-btn"
-                        aria-label="全部标为已读"
-                        title={
-                          visibleUnreadCount > 0
-                            ? `将${filter === "all" ? "当前已加载" : "当前筛选下"} ${visibleUnreadCount} 封未读标为已读`
-                            : "当前列表没有未读邮件"
-                        }
-                        disabled={visibleUnreadCount === 0}
-                        onClick={() => void handleMarkAllVisibleRead()}
-                      >
-                        全部已读
-                        {visibleUnreadCount > 0 && (
-                          <span className="list-action-badge tabular">{visibleUnreadCount}</span>
-                        )}
-                      </button>
-                      {!narrow && (
-                        <div className="list-filters" role="group" aria-label="邮件筛选">
-                          {(
-                            [
-                              ["all", "全部"],
-                              ["unread", "未读"],
-                              ["starred", "星标"],
-                            ] as const
-                          ).map(([value, label]) => (
-                            <button
-                              key={value}
-                              type="button"
-                              className={
-                                filter === value
-                                  ? "list-filter-btn list-filter-btn-active"
-                                  : "list-filter-btn"
-                              }
-                              aria-pressed={filter === value}
-                              onClick={() => setFilter(value)}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
+                  <div className="list-caption-row">
+                    <span className="list-count">
+                      <span className="list-count-title">{folderName ?? "邮件"}</span>
+                      {messages.length > 0 && (
+                        <span className="list-count-num">{messages.length} 封</span>
                       )}
+                    </span>
+                    {((accountId && folderId) || unifiedInboxView) && (
+                      <div className="list-caption-actions">
+                        <button
+                          type="button"
+                          className={
+                            threadMode ? "list-action-btn list-action-btn-active" : "list-action-btn"
+                          }
+                          data-testid="thread-mode-toggle"
+                          aria-pressed={threadMode}
+                          title={threadMode ? "当前按会话折叠，点击切回逐封" : "按会话折叠同主题来往邮件"}
+                          onClick={toggleThreadMode}
+                        >
+                          会话
+                        </button>
+                        <button
+                          type="button"
+                          className="list-action-btn"
+                          aria-label="进入批量选择"
+                          title="批量选择邮件"
+                          disabled={displayedMessages.length === 0}
+                          onClick={() => setSelectionMode(true)}
+                        >
+                          选择
+                        </button>
+                        <button
+                          type="button"
+                          className="list-action-btn"
+                          data-testid="mark-all-read-btn"
+                          aria-label="全部标为已读"
+                          title={
+                            visibleUnreadCount > 0
+                              ? `将${filter === "all" ? "当前已加载" : "当前筛选下"} ${visibleUnreadCount} 封未读标为已读`
+                              : "当前列表没有未读邮件"
+                          }
+                          disabled={visibleUnreadCount === 0}
+                          onClick={() => void handleMarkAllVisibleRead()}
+                        >
+                          全部已读
+                          {visibleUnreadCount > 0 && (
+                            <span className="list-action-badge tabular">{visibleUnreadCount}</span>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {((accountId && folderId) || unifiedInboxView) && !narrow && (
+                    <div className="list-caption-filters">
+                      <div className="list-filters" role="group" aria-label="邮件筛选">
+                        {(
+                          [
+                            ["all", "全部"],
+                            ["unread", "未读"],
+                            ["starred", "星标"],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <button
+                            key={value}
+                            type="button"
+                            className={
+                              filter === value
+                                ? "list-filter-btn list-filter-btn-active"
+                                : "list-filter-btn"
+                            }
+                            aria-pressed={filter === value}
+                            onClick={() => setFilter(value)}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
