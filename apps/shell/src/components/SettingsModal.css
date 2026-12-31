@@ -1778,3 +1778,225 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---- 设置导航搜索 + 通讯录 + 跨邮箱附件中心 + 待办面板 ---- */
+.settings-nav-search {
+  display: flex;
+  align-items: center;
+  margin: 0 10px 8px;
+  padding: 0 8px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-paper);
+  color: var(--text-tertiary);
+}
+.settings-nav-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.att-center-modal,
+.todo-modal {
+  width: min(760px, calc(100vw - 36px));
+  max-height: min(640px, calc(100vh - 48px));
+}
+.att-center-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-canvas);
+}
+.att-center-search {
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-paper);
+  color: var(--text-tertiary);
+}
+.att-center-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+}
+.att-center-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 20px;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  text-align: center;
+}
+.att-center-empty p {
+  margin: 10px 0 0;
+}
+.att-center-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.att-center-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.att-center-row:last-child {
+  border-bottom: 0;
+}
+.att-center-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: grid;
+  place-items: center;
+}
+.att-center-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.att-center-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.att-center-meta {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.att-center-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.todo-check-btn {
+  flex: none;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  cursor: pointer;
+}
+.todo-row-done .att-center-name {
+  text-decoration: line-through;
+  color: var(--text-tertiary);
+}
+
+.contacts-add-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 0.8fr) auto;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.contacts-add-form input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+.contacts-add-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.contacts-add-btn svg {
+  margin-right: 4px;
+}
+.contacts-search-row {
+  display: flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-tertiary);
+}
+.contacts-search-row input {
+  flex: 1 1 auto;
+  margin-left: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+}
+.contacts-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px 14px;
+  color: var(--text-tertiary);
+  font-size: 12.5px;
+}
+.contacts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.contacts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.contacts-row:last-child {
+  border-bottom: 0;
+}
+.contacts-row-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.contacts-group-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 500;
+}
+.contacts-row-email {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}

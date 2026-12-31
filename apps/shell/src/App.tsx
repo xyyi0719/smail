@@ -34,6 +34,8 @@ import MessageView from "./components/MessageView";
 import HeaderSearch, { type SearchHit } from "./components/HeaderSearch";
 import MoveFolderMenu from "./components/MoveFolderMenu";
 import SettingsModal, { type SettingsTab } from "./components/SettingsModal";
+import AttachmentCenterModal from "./components/AttachmentCenterModal";
+import TodoModal from "./components/TodoModal";
 import { isAutoCheckUpdateEnabled, type UpdateCheckResult } from "./components/UpdatePanel";
 import AddAccountModal from "./components/AddAccountModal";
 import ShortcutsDialog from "./components/ShortcutsDialog";
@@ -42,6 +44,14 @@ import { useNarrow } from "./useNarrow";
 import { buildReplySeed } from "./quote";
 import { loadAttachmentLimits } from "./attachmentLimits";
 import { displayFolderName, VIRTUAL_STARRED_ID } from "./folderOrder";
+import { groupMessagesIntoThreads } from "./threading";
+import {
+  addTodoFromMessage,
+  loadTodos,
+  removeTodo,
+  toggleTodoDone,
+  type MailTodo,
+} from "./todoAndContacts";
 import type {
   Account,
   FlagIntentResult,
@@ -97,6 +107,27 @@ function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("accounts");
   const [addAccountOpen, setAddAccountOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [todosOpen, setTodosOpen] = useState(false);
+  const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
+  const [threadMode, setThreadMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("smail.threadMode") === "true";
+    } catch {
+      return false;
+    }
+  });
+  const toggleThreadMode = useCallback(() => {
+    setThreadMode((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("smail.threadMode", String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
   const narrow = useNarrow();
 
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -165,6 +196,7 @@ function App() {
   const [folders, setFolders] = useState<Folder[]>([]);
   const [folderId, setFolderId] = useState<string | null>(null);
   const [starredView, setStarredView] = useState(false);
+  const [unifiedInboxView, setUnifiedInboxView] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [message, setMessage] = useState<Message | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -181,12 +213,14 @@ function App() {
     accountId: string | null;
     folderId: string | null;
     starredView: boolean;
+    unifiedInboxView: boolean;
   }>({
     accountId: null,
     folderId: null,
     starredView: false,
+    unifiedInboxView: false,
   });
-  activeScopeRef.current = { accountId, folderId, starredView };
+  activeScopeRef.current = { accountId, folderId, starredView, unifiedInboxView };
   const handleBodyChange = useCallback((body: MessageBody | null) => {
     activeBodyRef.current = body;
   }, []);
@@ -201,6 +235,14 @@ function App() {
     [accounts, accountId],
   );
   const accountEmail = activeAccount?.email ?? null;
+  const accountEmailsById = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const acc of accounts ?? []) {
+      map[acc.id] = acc.email;
+    }
+    return map;
+  }, [accounts]);
+  const pendingTodoCount = useMemo(() => todos.filter((t) => !t.done).length, [todos]);
 
   const unreadCount = useMemo(
     () => messages.filter((item) => isUnread(item)).length,
@@ -220,10 +262,11 @@ function App() {
   }, [folderId, starredView, messages.length]);
 
   const folderName = useMemo(() => {
+    if (unifiedInboxView) return "所有收件箱";
     if (starredView) return "星标邮件";
     const current = folders.find((f) => f.id === folderId);
     return current ? displayFolderName(current) : null;
-  }, [folders, folderId, starredView]);
+  }, [folders, folderId, starredView, unifiedInboxView]);
 
   const refresh = useCallback(async () => {
     try {
@@ -236,6 +279,12 @@ function App() {
 
   const reloadMessages = useCallback(
     async (targetAccountId: string, targetFolderId: string) => {
+      if (unifiedInboxView) {
+        const next = await invoke<Message[]>("list_unified_inbox");
+        if (!unifiedInboxView) return null;
+        setMessages(next);
+        return next;
+      }
       if (starredView) {
         const next = await invoke<Message[]>("list_starred_messages", {
           accountId: targetAccountId,
@@ -256,7 +305,7 @@ function App() {
       setMessages(next);
       return next;
     },
-    [accountId, folderId, starredView],
+    [accountId, folderId, starredView, unifiedInboxView],
   );
 
   // 自动选中首个账户；当前账户被删除后回退到下一个账户（或置空）。
@@ -351,7 +400,11 @@ function App() {
     register<OpsChangedEvent>(OPS_CHANGED_EVENT, (event) => {
       const accId = event.payload?.payload?.account_id;
       const scope = activeScopeRef.current;
-      if (accId && accId === scope.accountId) {
+      if (scope.unifiedInboxView) {
+        void invoke<Message[]>("list_unified_inbox")
+          .then(setMessages)
+          .catch(() => undefined);
+      } else if (accId && accId === scope.accountId) {
         if (scope.starredView) {
           void invoke<Message[]>("list_starred_messages", { accountId: accId })
             .then(setMessages)
@@ -375,6 +428,7 @@ function App() {
 
   useEffect(() => {
     setStarredView(false);
+    setUnifiedInboxView(false);
     if (!accountId) {
       setFolders([]);
       setFolderId(null);
@@ -392,6 +446,12 @@ function App() {
     setSelectedIds(new Set());
     setSelectionMode(false);
     setBatchMoveOpen(false);
+    if (unifiedInboxView) {
+      void invoke<Message[]>("list_unified_inbox")
+        .then(setMessages)
+        .catch((e) => setError(String(e)));
+      return;
+    }
     if (!accountId) {
       setMessages([]);
       setMessage(null);
@@ -411,7 +471,7 @@ function App() {
     void invoke<Message[]>("list_messages", { accountId, folderId })
       .then(setMessages)
       .catch((e) => setError(String(e)));
-  }, [accountId, folderId, starredView]);
+  }, [accountId, folderId, starredView, unifiedInboxView]);
 
   // 切邮件时清掉上一封的附件错误。
   useEffect(() => {
@@ -420,10 +480,44 @@ function App() {
 
   const handleOpenHit = useCallback((hit: SearchHit) => {
     setStarredView(false);
+    setUnifiedInboxView(false);
     setPendingOpen(hit);
     setAccountId(hit.accountId);
     setFolderId(hit.folderId);
   }, []);
+
+  const handleJumpToMessage = useCallback(
+    (target: { accountId: string; folderId: string; uid: number }) => {
+      handleOpenHit({
+        messageId: `${target.accountId}:${target.folderId}:${target.uid}`,
+        accountId: target.accountId,
+        folderId: target.folderId,
+        uid: target.uid,
+        subject: "",
+        from: "",
+        snippet: "",
+        dateSent: null,
+      });
+    },
+    [handleOpenHit],
+  );
+
+  const handleAddTodo = useCallback(
+    (target: Message) => {
+      const sender = target.from[0];
+      const next = addTodoFromMessage({
+        messageId: target.id,
+        accountId: target.accountId,
+        folderId: target.folderId,
+        uid: target.uid,
+        title: target.subject || "（无主题邮件）",
+        sender: sender ? sender.name || sender.email : "未知发件人",
+      });
+      setTodos(next);
+      showNotice({ kind: "ok", text: "已加入待办事项" });
+    },
+    [showNotice],
+  );
 
   useEffect(() => {
     if (!pendingOpen || folderId !== pendingOpen.folderId || messages.length === 0) {
@@ -528,6 +622,21 @@ function App() {
         .sort((a, b) => b.uid - a.uid),
     [messages, filter],
   );
+
+  const { displayedMessages, threadCounts } = useMemo(() => {
+    if (!threadMode) {
+      return { displayedMessages: ordered, threadCounts: null as Record<string, number> | null };
+    }
+    const threads = groupMessagesIntoThreads(ordered);
+    const counts: Record<string, number> = {};
+    for (const t of threads) {
+      if (t.members.length > 1) counts[t.head.id] = t.members.length;
+    }
+    return {
+      displayedMessages: threads.map((t) => t.head),
+      threadCounts: counts,
+    };
+  }, [ordered, threadMode]);
 
   const handleSetFlag = useCallback(
     async (
@@ -844,11 +953,14 @@ function App() {
 
   const handleReply = useCallback(
     (kind: "reply" | "reply_all" | "forward", body: MessageBody | null) => {
-      if (!message || !accountId) return;
-      setComposeSeed(buildReplySeed(kind, message, body, accountEmail));
-      setComposeAccountId(accountId);
+      if (!message) return;
+      const targetAccountId = message.accountId || accountId;
+      if (!targetAccountId) return;
+      const replyEmail = accountEmailsById[targetAccountId] ?? accountEmail;
+      setComposeSeed(buildReplySeed(kind, message, body, replyEmail));
+      setComposeAccountId(targetAccountId);
     },
-    [message, accountId, accountEmail],
+    [message, accountId, accountEmail, accountEmailsById],
   );
 
   /** 列表右键菜单触发的回复 / 回复全部 / 转发（不要求先打开该封邮件）。 */
@@ -870,10 +982,11 @@ function App() {
           uid: target.uid,
         }).catch(() => null);
       }
-      setComposeSeed(buildReplySeed(kind, target, body, accountEmail));
+      const replyEmail = accountEmailsById[target.accountId] ?? accountEmail;
+      setComposeSeed(buildReplySeed(kind, target, body, replyEmail));
       setComposeAccountId(target.accountId);
     },
-    [message, accountEmail],
+    [message, accountEmail, accountEmailsById],
   );
 
   const openCompose = useCallback(() => {
@@ -1237,6 +1350,23 @@ function App() {
 
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
 
+      <AttachmentCenterModal
+        open={attachmentsOpen}
+        onOpenChange={setAttachmentsOpen}
+        accounts={accounts ?? []}
+        onJumpToMessage={handleJumpToMessage}
+        onError={handleError}
+      />
+
+      <TodoModal
+        open={todosOpen}
+        onOpenChange={setTodosOpen}
+        todos={todos}
+        onToggleDone={(id) => setTodos(toggleTodoDone(id))}
+        onRemove={(id) => setTodos(removeTodo(id))}
+        onJumpToMessage={handleJumpToMessage}
+      />
+
       {/* ---- 全局左下角浮层 Toast 栈（仅在无模态弹窗接管时渲染） ---- */}
       {!settingsOpen && !addAccountOpen && feedbackContent && (
         <div className="toast-stack">{feedbackContent}</div>
@@ -1397,16 +1527,27 @@ function App() {
                 folders={folders}
                 selectedId={folderId}
                 starredActive={starredView}
+                unifiedInboxActive={unifiedInboxView}
                 counts={folderCounts}
                 onSelect={(folder) => {
+                  setUnifiedInboxView(false);
                   setStarredView(false);
                   setFolderId(folder.id);
                   setFilter("all");
                 }}
                 onSelectStarred={() => {
+                  setUnifiedInboxView(false);
                   setStarredView(true);
                   setFilter("all");
                 }}
+                onSelectUnifiedInbox={() => {
+                  setStarredView(false);
+                  setUnifiedInboxView(true);
+                  setFilter("all");
+                }}
+                onOpenAttachments={() => setAttachmentsOpen(true)}
+                onOpenTodos={() => setTodosOpen(true)}
+                todoCount={pendingTodoCount}
                 onCompose={openCompose}
                 composeDisabled={!accountId}
                 onSync={() => void handleSync()}
@@ -1560,14 +1701,26 @@ function App() {
                       <span className="list-count-num">{messages.length} 封</span>
                     )}
                   </span>
-                  {accountId && folderId && (
+                  {(accountId && folderId || unifiedInboxView) && (
                     <div className="list-caption-right">
+                      <button
+                        type="button"
+                        className={
+                          threadMode ? "list-action-btn list-action-btn-active" : "list-action-btn"
+                        }
+                        data-testid="thread-mode-toggle"
+                        aria-pressed={threadMode}
+                        title={threadMode ? "当前按会话折叠，点击切回逐封" : "按会话折叠同主题来往邮件"}
+                        onClick={toggleThreadMode}
+                      >
+                        会话
+                      </button>
                       <button
                         type="button"
                         className="list-action-btn"
                         aria-label="进入批量选择"
                         title="批量选择邮件"
-                        disabled={ordered.length === 0}
+                        disabled={displayedMessages.length === 0}
                         onClick={() => setSelectionMode(true)}
                       >
                         选择
@@ -1620,9 +1773,9 @@ function App() {
                 </div>
               )}
 
-              {accountId && folderId && (
+              {((accountId && folderId) || unifiedInboxView) && (
                 <MessageList
-                  ordered={ordered}
+                  ordered={displayedMessages}
                   selectedUid={message?.uid ?? null}
                   selectedId={message?.id ?? null}
                   onSelect={setMessage}
@@ -1631,7 +1784,7 @@ function App() {
                   onQuickArchive={(item) => handleArchiveMessages([item])}
                   onQuickDelete={(item) => handleDeleteMessages([item])}
                   folders={folders}
-                  currentFolderId={folderId}
+                  currentFolderId={unifiedInboxView ? null : folderId}
                   onMove={(item, dest) => handleMoveMessages([item], dest)}
                   onReply={handleQuickReply}
                   onBatchFlag={handleBatchFlag}
@@ -1644,6 +1797,8 @@ function App() {
                   filter={filter}
                   onClearFilter={() => setFilter("all")}
                   accountEmail={accountEmail}
+                  accountEmailsById={unifiedInboxView ? accountEmailsById : null}
+                  threadCounts={threadCounts}
                 />
               )}
 
@@ -1676,9 +1831,9 @@ function App() {
             </section>
 
             <section className="reader-pane" aria-label="邮件正文">
-              {accountId && message ? (
+              {message && (message.accountId || accountId) ? (
                 <MessageView
-                  accountId={accountId}
+                  accountId={message.accountId || accountId!}
                   folderId={message.folderId}
                   folders={folders}
                   message={message}
@@ -1686,12 +1841,14 @@ function App() {
                   onError={handleError}
                   onAttachmentError={handleAttachmentError}
                   onBack={() => setMessage(null)}
-                  accountEmail={accountEmail}
+                  accountEmail={accountEmailsById[message.accountId] ?? accountEmail}
                   onToggleStar={() => void handleToggleStar(message)}
                   onArchive={(item) => handleArchiveMessages([item])}
                   onMove={(item, dest) => handleMoveMessages([item], dest)}
                   onDelete={(item) => handleDeleteMessages([item])}
                   onReply={handleReply}
+                  onAddTodo={handleAddTodo}
+                  onNotice={(text) => showNotice({ kind: "ok", text })}
                   onBodyChange={handleBodyChange}
                 />
               ) : (

@@ -14,6 +14,7 @@ import "./ComposePanel.css";
 import ConfirmDialog from "./ConfirmDialog";
 import RichTextEditor, { htmlToPlainText, textToHtml } from "./RichTextEditor";
 import { detectMissingAttachment, getSendDelaySeconds } from "../composeGuards";
+import { loadContacts } from "../todoAndContacts";
 import type {
   DraftAttachment,
   DraftDetail,
@@ -274,6 +275,7 @@ function isMacDesktop(): boolean {
  */
 function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }: Props) {
   const macDesktop = isMacDesktop();
+  const [contacts] = useState(() => loadContacts());
   const [form, setForm] = useState<ComposeForm>(() => ({
     ...EMPTY_FORM,
     ...(seed ?? {}),
@@ -939,10 +941,20 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                   <input
                     id="compose-to"
                     type="text"
+                    list={contacts.length > 0 ? "compose-contacts-list" : undefined}
                     value={form.to}
                     onChange={(e) => update("to", e.target.value)}
                     placeholder="多个地址用逗号分开"
                   />
+                  {contacts.length > 0 && (
+                    <datalist id="compose-contacts-list">
+                      {contacts.map((c) => (
+                        <option key={c.id} value={c.email}>
+                          {c.name} ({c.group})
+                        </option>
+                      ))}
+                    </datalist>
+                  )}
                   <div className="compose-cc-toggles">
                     <button
                       type="button"
@@ -979,6 +991,7 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                       <input
                         id="compose-cc"
                         type="text"
+                        list={contacts.length > 0 ? "compose-contacts-list" : undefined}
                         value={form.cc}
                         onChange={(e) => update("cc", e.target.value)}
                         placeholder="多个地址用逗号分开"
@@ -1001,6 +1014,7 @@ function ComposePanel({ accountId, accountEmail, onClose, onSent, seed = null }:
                       <input
                         id="compose-bcc"
                         type="text"
+                        list={contacts.length > 0 ? "compose-contacts-list" : undefined}
                         value={form.bcc}
                         onChange={(e) => update("bcc", e.target.value)}
                         placeholder="多个地址用逗号分开"

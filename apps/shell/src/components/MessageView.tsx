@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Archive,
@@ -7,9 +8,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   FolderInput,
   Forward,
   Image as ImageIcon,
+  ListTodo,
   Mail,
   MailOpen,
   MoreHorizontal,
@@ -42,6 +45,8 @@ interface Props {
   onMove?: (message: Message, destination: Folder) => void | Promise<void>;
   onDelete?: (message: Message) => void | Promise<void>;
   onReply?: (kind: "reply" | "reply_all" | "forward", body: MessageBody | null) => void;
+  onAddTodo?: (message: Message) => void;
+  onNotice?: (text: string) => void;
   /** 正文加载完通知外层（便于快捷键 r/a/f 引用正文）。 */
   onBodyChange?: (body: MessageBody | null) => void;
 }
@@ -68,6 +73,8 @@ function MessageView({
   onMove,
   onDelete,
   onReply,
+  onAddTodo,
+  onNotice,
   onBodyChange,
 }: Props) {
   const [body, setBody] = useState<MessageBody | null>(null);
@@ -175,6 +182,29 @@ function MessageView({
     }
   };
 
+  const handleExportEml = async () => {
+    const safeName = (message.subject || `message-${message.uid}`)
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .slice(0, 60);
+    try {
+      const targetPath = await saveFileDialog({
+        title: "导出邮件为 .eml",
+        defaultPath: `${safeName}.eml`,
+        filters: [{ name: "EML 邮件", extensions: ["eml"] }],
+      });
+      if (!targetPath) return;
+      await invoke<string>("export_message_eml", {
+        accountId,
+        folderId,
+        uid: message.uid,
+        targetPath,
+      });
+      onNotice?.("已导出为 .eml 文件");
+    } catch (e) {
+      onError(String(e));
+    }
+  };
+
   const moveTargets = folders.filter((folder) => folder.id !== folderId);
 
   return (
@@ -252,7 +282,29 @@ function MessageView({
                   移动到文件夹…
                 </button>
               )}
-              {onDelete && (
+              {onAddTodo && (
+          <button
+            type="button"
+            className="tool-btn"
+            title="加入待办"
+            aria-label="加入待办"
+            onClick={() => onAddTodo(message)}
+          >
+            <ListTodo size={17} strokeWidth={1.9} />
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="tool-btn"
+          title="导出 .eml 原文"
+          aria-label="导出邮件"
+          onClick={() => void handleExportEml()}
+        >
+          <Download size={17} strokeWidth={1.9} />
+        </button>
+
+        {onDelete && (
                 <button
                   type="button"
                   role="menuitem"
@@ -408,6 +460,28 @@ function MessageView({
             </button>
           </>
         )}
+
+        {onAddTodo && (
+          <button
+            type="button"
+            className="tool-btn"
+            title="加入待办"
+            aria-label="加入待办"
+            onClick={() => onAddTodo(message)}
+          >
+            <ListTodo size={17} strokeWidth={1.9} />
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="tool-btn"
+          title="导出 .eml 原文"
+          aria-label="导出邮件"
+          onClick={() => void handleExportEml()}
+        >
+          <Download size={17} strokeWidth={1.9} />
+        </button>
 
         {onDelete && (
           <button

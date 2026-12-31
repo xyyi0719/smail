@@ -9,58 +9,90 @@ import {
   CloudUpload,
   Copy,
   Globe,
+  HardDrive,
   Info,
   Mail,
+  Search,
   ShieldCheck,
   SlidersHorizontal,
+  Users,
   X,
 } from "lucide-react";
 import type { Account, Notice, ProxySettings, SyncResult } from "../types";
 import AccountList from "./AccountList";
+import ContactsPanel from "./ContactsPanel";
 import GeneralPanel from "./GeneralPanel";
 import ProxyPanel from "./ProxyPanel";
+import StoragePanel from "./StoragePanel";
 import UpdatePanel from "./UpdatePanel";
 import VaultSyncPanel, {
   loadVaultSyncStatus,
   type VaultSyncStatus,
 } from "./VaultSyncPanel";
 
-export type SettingsTab = "accounts" | "general" | "network" | "backup" | "about";
+export type SettingsTab =
+  | "accounts"
+  | "general"
+  | "contacts"
+  | "network"
+  | "backup"
+  | "storage"
+  | "about";
 
 const TABS: Array<{
   id: SettingsTab;
   label: string;
   subtitle: string;
+  keywords: string;
   icon: typeof Mail;
 }> = [
   {
     id: "accounts",
     label: "账户",
     subtitle: "管理邮箱连接、系统钥匙串授权码与发信签名",
+    keywords: "账户 邮箱 授权码 签名 同步 imap smtp dkim",
     icon: Mail,
   },
   {
     id: "general",
     label: "通用",
-    subtitle: "发件人品牌 Logo、显示偏好与本地图标缓存",
+    subtitle: "外观主题、字体、密度、延迟发送与发件人图标",
+    keywords: "通用 外观 主题 深色 浅色 字体 密度 延迟发送 撤回 头像 logo",
     icon: SlidersHorizontal,
+  },
+  {
+    id: "contacts",
+    label: "通讯录",
+    subtitle: "管理常用联系人与分组，写信时自动联想收件人",
+    keywords: "通讯录 联系人 地址簿 分组 收件人",
+    icon: Users,
   },
   {
     id: "network",
     label: "网络与代理",
     subtitle: "配置 SOCKS5 / HTTP / HTTPS 代理与按邮箱类型分流",
+    keywords: "网络 代理 socks5 http https gmail 代理服务器",
     icon: Globe,
   },
   {
     id: "backup",
     label: "备份与迁移",
     subtitle: "通过 WebDAV 端到端加密同步多设备账户配置",
+    keywords: "备份 迁移 webdav 坚果云 同步 加密",
     icon: CloudUpload,
+  },
+  {
+    id: "storage",
+    label: "用量与存储",
+    subtitle: "查看本机数据库、附件与图标缓存占用及服务器容量说明",
+    keywords: "用量 存储 空间 缓存 附件 清理 容量 配额",
+    icon: HardDrive,
   },
   {
     id: "about",
     label: "关于",
     subtitle: "",
+    keywords: "关于 版本 更新 检查更新 日志 隐私 诊断",
     icon: Info,
   },
 ];
@@ -129,6 +161,7 @@ export default function SettingsModal({
   feedback,
 }: Props) {
   const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const [navFilter, setNavFilter] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copiedDir, setCopiedDir] = useState(false);
   const [expandedChangelog, setExpandedChangelog] = useState<string>("0.4.1");
@@ -141,6 +174,7 @@ export default function SettingsModal({
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
+    setNavFilter("");
     setCopiedDir(false);
     setVaultStatus(loadVaultSyncStatus());
     let disposed = false;
@@ -166,6 +200,17 @@ export default function SettingsModal({
       disposed = true;
     };
   }, [open, tab]);
+
+  const visibleTabs = navFilter.trim()
+    ? TABS.filter((item) => {
+        const q = navFilter.trim().toLowerCase();
+        return (
+          item.label.toLowerCase().includes(q) ||
+          item.subtitle.toLowerCase().includes(q) ||
+          item.keywords.toLowerCase().includes(q)
+        );
+      })
+    : TABS;
 
   const currentTab = TABS.find((item) => item.id === tab) ?? TABS[0]!;
 
@@ -204,8 +249,19 @@ export default function SettingsModal({
               </span>
             </div>
 
+            <div className="settings-nav-search">
+              <Search size={13} strokeWidth={2} aria-hidden="true" />
+              <input
+                type="text"
+                aria-label="搜索设置项"
+                placeholder="搜索设置…"
+                value={navFilter}
+                onChange={(e) => setNavFilter(e.target.value)}
+              />
+            </div>
+
             <div className="settings-nav-list">
-              {TABS.map((item) => {
+              {visibleTabs.map((item) => {
                 const Icon = item.icon;
                 const active = item.id === tab;
                 return (
@@ -286,6 +342,8 @@ export default function SettingsModal({
 
                 {tab === "general" && <GeneralPanel />}
 
+                {tab === "contacts" && <ContactsPanel />}
+
                 {tab === "network" && (
                   <ProxyPanel onStatusChange={setProxyActive} />
                 )}
@@ -296,6 +354,8 @@ export default function SettingsModal({
                     onStatusChange={setVaultStatus}
                   />
                 )}
+
+                {tab === "storage" && <StoragePanel accounts={accounts} />}
 
                 {tab === "about" && (
                   <div className="about-clean" data-testid="about-panel">

@@ -284,6 +284,73 @@ export function createBackend(options: BackendOptions = {}): Backend {
       dataDir: null,
     }),
     list_folders: () => backend.folders.map((folder) => ({ ...folder })),
+    list_unified_inbox: () =>
+      backend.messages
+        .filter((message) => {
+          const folder = backend.folders.find((f) => f.id === message.folderId);
+          if (!folder) return true;
+          const n = (folder.rawName || folder.name).toLowerCase();
+          return n === "inbox" || n.includes("收件");
+        })
+        .map((message) => ({ ...message })),
+    list_all_attachments: (args) => {
+      const q = String(args.query ?? "").trim().toLowerCase();
+      const accFilter = args.accountId ? String(args.accountId) : null;
+      const out: Array<Record<string, unknown>> = [];
+      for (const msg of backend.messages) {
+        if (accFilter && msg.accountId !== accFilter) continue;
+        const acc = backend.accounts.find((a) => a.id === msg.accountId);
+        const list = backend.attachments[msg.id] ?? [];
+        for (const att of list) {
+          if (att.isInline) continue;
+          const sender = msg.from[0]?.name || msg.from[0]?.email || "";
+          const hay = `${att.filename} ${msg.subject ?? ""} ${sender}`.toLowerCase();
+          if (q && !hay.includes(q)) continue;
+          out.push({
+            attachmentId: att.id,
+            messageId: msg.id,
+            accountId: msg.accountId,
+            accountEmail: acc?.email ?? "",
+            folderId: msg.folderId,
+            uid: msg.uid,
+            filename: att.filename,
+            contentType: att.contentType,
+            size: att.size,
+            downloaded: att.downloaded,
+            localPath: att.localPath ?? null,
+            subject: msg.subject ?? "（无主题）",
+            sender,
+            dateMs: msg.dateSent ?? msg.internalDate ?? null,
+          });
+        }
+      }
+      return out;
+    },
+    storage_usage: () => ({
+      databaseBytes: 1024 * 512,
+      attachmentsBytes: 1024 * 1024 * 2,
+      avatarsBytes: 1024 * 64,
+      totalBytes: 1024 * 512 + 1024 * 1024 * 2 + 1024 * 64,
+      accountCount: backend.accounts.length,
+      attachmentFileCount: 3,
+      avatarFileCount: 4,
+    }),
+    clear_avatar_cache: () => 4,
+    export_message_eml: (args) => String(args.targetPath ?? "/tmp/exported.eml"),
+    check_for_update: () => ({
+      currentVersion: "0.4.1",
+      latestVersion: "0.4.1",
+      hasUpdate: false,
+      releaseName: null,
+      releaseNotes: null,
+      releaseUrl: null,
+      downloadUrl: null,
+      assetName: null,
+      assetSize: null,
+      sha256: null,
+      canSilentInstall: false,
+      canTauriUpdate: false,
+    }),
     list_starred_messages: (args) =>
       backend.messages
         .filter((message) => {
