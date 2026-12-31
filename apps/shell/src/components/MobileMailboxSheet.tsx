@@ -1,7 +1,14 @@
-import { Check, CheckSquare, Layers, Paperclip } from "lucide-react";
-import { buildFolderLayout } from "../folderOrder";
+import { Check, CheckSquare, Folder as FolderIcon, Layers, Paperclip } from "lucide-react";
+import {
+  buildFolderLayout,
+  buildMyFolderTree,
+  flattenMyFolderTree,
+  type FolderRoleOverrides,
+  type MyFolderTreeNode,
+  type NavFolderItem,
+} from "../folderOrder";
 import type { Account, Folder } from "../types";
-import { badgeToneForItem, formatBadgeCount, iconForLabel } from "./FolderNav";
+import { badgeToneForItem, formatBadgeCount, iconForFolderItem } from "./FolderNav";
 
 interface Props {
   accounts: Account[];
@@ -12,6 +19,7 @@ interface Props {
   unifiedInboxActive?: boolean;
   unifiedInboxCount?: number;
   counts?: Record<string, number>;
+  folderRoles?: FolderRoleOverrides;
   todoCount?: number;
   onSelectAccount: (account: Account) => void;
   onSelectFolder: (folder: Folder) => void;
@@ -38,6 +46,7 @@ export default function MobileMailboxSheet({
   unifiedInboxActive = false,
   unifiedInboxCount = 0,
   counts,
+  folderRoles,
   todoCount = 0,
   onSelectAccount,
   onSelectFolder,
@@ -47,8 +56,69 @@ export default function MobileMailboxSheet({
   onOpenTodos,
   onClose,
 }: Props) {
-  const layout = buildFolderLayout(folders, null);
-  const items = [...layout.primary, ...layout.other];
+  const layout = buildFolderLayout(folders, null, accountId, folderRoles);
+  const myFolderTree = buildMyFolderTree(layout.other, counts);
+  const flatMyFolders = flattenMyFolderTree(myFolderTree.roots);
+
+  const renderNavItem = (
+    item: NavFolderItem,
+    options?: { displayLabel?: string; fullPath?: string; depth?: number },
+  ) => {
+    const displayLabel = options?.displayLabel ?? item.label;
+    const fullPath = options?.fullPath ?? item.label;
+    const depth = options?.depth ?? 0;
+    const Icon = iconForFolderItem(item, accountId, folderRoles);
+    const tone = badgeToneForItem(item, accountId, folderRoles);
+    const active = unifiedInboxActive
+      ? false
+      : item.kind === "starred"
+        ? starredActive
+        : !starredActive && item.folder.id === folderId;
+    const count = counts?.[item.id];
+    const indentStyle = depth > 0 ? { paddingLeft: 10 + depth * 14 } : undefined;
+
+    return (
+      <button
+        key={item.id}
+        type="button"
+        style={indentStyle}
+        data-badge-tone={tone}
+        className={active ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"}
+        aria-current={active ? "page" : undefined}
+        title={fullPath}
+        onClick={() => {
+          if (item.kind === "starred") {
+            onSelectStarred?.();
+          } else {
+            onSelectFolder(item.folder);
+          }
+        }}
+      >
+        <span className="mob-sheet-item-main">
+          <Icon
+            size={16}
+            strokeWidth={1.9}
+            className="mob-sheet-item-icon"
+            aria-hidden="true"
+          />
+          <span className="mob-sheet-item-text">{displayLabel}</span>
+        </span>
+        <span className="mob-sheet-item-meta">
+          {count !== undefined && count > 0 && (
+            <span
+              className={`mob-sheet-item-count folder-link-count folder-link-count-${tone}`}
+              data-badge-tone={tone}
+            >
+              {formatBadgeCount(count)}
+            </span>
+          )}
+          {active && (
+            <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+          )}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div
@@ -130,56 +200,39 @@ export default function MobileMailboxSheet({
 
         <section className="mob-sheet-section">
           <p className="mob-sheet-label">文件夹</p>
-          {items.map((item) => {
-            const Icon = iconForLabel(item.label);
-            const tone = badgeToneForItem(item);
-            const active = unifiedInboxActive
-              ? false
-              : item.kind === "starred"
-                ? starredActive
-                : !starredActive && item.folder.id === folderId;
-            const count = counts?.[item.id];
-            return (
-              <button
-                key={item.id}
-                type="button"
-                data-badge-tone={tone}
-                className={active ? "mob-sheet-item mob-sheet-item-active" : "mob-sheet-item"}
-                aria-current={active ? "page" : undefined}
-                onClick={() => {
-                  if (item.kind === "starred") {
-                    onSelectStarred?.();
-                  } else {
-                    onSelectFolder(item.folder);
-                  }
-                }}
-              >
-                <span className="mob-sheet-item-main">
-                  <Icon
-                    size={16}
-                    strokeWidth={1.9}
+          {layout.primary.map((item) => renderNavItem(item))}
+        </section>
+
+        {flatMyFolders.length > 0 && (
+          <section className="mob-sheet-section" data-testid="mob-my-folders-section">
+            <p className="mob-sheet-label">我的文件夹</p>
+            {flatMyFolders.map((node: MyFolderTreeNode) => {
+              if (node.item) {
+                return renderNavItem(node.item, {
+                  displayLabel: node.label,
+                  fullPath: node.fullPath,
+                  depth: node.depth,
+                });
+              }
+              return (
+                <div
+                  key={node.key}
+                  className="mob-sheet-group-label"
+                  style={{ paddingLeft: 10 + node.depth * 14 }}
+                  title={node.fullPath}
+                >
+                  <FolderIcon
+                    size={15}
+                    strokeWidth={1.8}
                     className="mob-sheet-item-icon"
                     aria-hidden="true"
                   />
-                  <span className="mob-sheet-item-text">{item.label}</span>
-                </span>
-                <span className="mob-sheet-item-meta">
-                  {count !== undefined && count > 0 && (
-                    <span
-                      className={`mob-sheet-item-count folder-link-count folder-link-count-${tone}`}
-                      data-badge-tone={tone}
-                    >
-                      {formatBadgeCount(count)}
-                    </span>
-                  )}
-                  {active && (
-                    <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
-                  )}
-                </span>
-              </button>
-            );
-          })}
-        </section>
+                  <span className="mob-sheet-item-text">{node.label}</span>
+                </div>
+              );
+            })}
+          </section>
+        )}
 
         {(onOpenAttachments || onOpenTodos) && (
           <section className="mob-sheet-section">
