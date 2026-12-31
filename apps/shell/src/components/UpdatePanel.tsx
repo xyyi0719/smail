@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertCircle,
@@ -23,6 +24,14 @@ export interface UpdateCheckResult {
   assetSize: number | null;
   assetSha256: string | null;
   supportsSilentUpdate: boolean;
+  signedUpdater?: boolean;
+}
+
+export interface UpdateProgressEvent {
+  downloaded: number;
+  total: number | null;
+  percent: number | null;
+  stage: "downloading" | "verifying" | "installing" | string;
 }
 
 export interface UpdateInstallResult {
@@ -61,6 +70,7 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
   const [autoCheck, setAutoCheck] = useState<boolean>(() => isAutoCheckUpdateEnabled());
   const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [progress, setProgress] = useState<UpdateProgressEvent | null>(null);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: "ok" | "err";
@@ -68,6 +78,20 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
     detail?: string;
   } | null>(null);
   const [errorExpanded, setErrorExpanded] = useState(false);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen<UpdateProgressEvent>("update://progress", (event) => {
+      setProgress(event.payload);
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      unlisten?.();
+    };
+  }, []);
 
   const handleToggleAutoCheck = () => {
     const next = !autoCheck;
@@ -99,6 +123,7 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
   const handleInstall = async (silent: boolean) => {
     if (!result?.assetUrl || !result.assetName) return;
     setInstalling(true);
+    setProgress({ downloaded: 0, total: result.assetSize, percent: 0, stage: "downloading" });
     setFeedback(null);
     setErrorExpanded(false);
     try {
@@ -107,6 +132,7 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
         assetName: result.assetName,
         expectedSha256: result.assetSha256,
         silent,
+        useSignedUpdater: result.signedUpdater === true,
       });
       if (installed.status === "launched") {
         setFeedback({
@@ -122,6 +148,7 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
         });
       }
     } catch (e) {
+      setProgress(null);
       setFeedback({
         kind: "err",
         text: "下载或校验更新包失败，可稍后重试或前往发布页手动下载。",
@@ -171,6 +198,37 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
             )}
           </div>
           {result.notes && <pre className="update-notes">{result.notes.slice(0, 600)}</pre>}
+          {(installing || progress) && (
+            <div className="update-progress-wrap" data-testid="update-progress">
+              <div className="update-progress-head">
+                <span>
+                  {progress?.stage === "installing"
+                    ? "正在安装并准备重启…"
+                    : progress?.stage === "verifying"
+                      ? "正在校验签名与完整性…"
+                      : "正在下载更新包…"}
+                </span>
+                <span className="tabular">
+                  {progress?.downloaded
+                    ? `${formatSize(progress.downloaded)}${progress.total ? ` / ${formatSize(progress.total)}` : ""}`
+                    : ""}
+                  {progress?.percent != null ? ` · ${progress.percent}%` : ""}
+                </span>
+              </div>
+              <div
+                className="update-progress-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={progress?.percent ?? 0}
+              >
+                <div
+                  className="update-progress-fill"
+                  style={{ width: `${Math.min(100, Math.max(4, progress?.percent ?? 8))}%` }}
+                />
+              </div>
+            </div>
+          )}
           <div className="update-actions">
             {result.assetUrl && result.assetName && (
               <button

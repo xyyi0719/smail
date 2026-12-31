@@ -65,6 +65,7 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // 窗口事件钩子只有 builder 级（`App::on_window_event` 不存在），
         // 所以「关闭窗口 = 退到托盘」在这里挂上，托盘本身在 `setup` 里才建。
         .on_window_event(crate::tray::handle_window_event);

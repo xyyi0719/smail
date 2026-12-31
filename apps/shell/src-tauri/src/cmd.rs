@@ -1579,19 +1579,49 @@ pub async fn clear_avatar_cache(state: State<'_, AppState>) -> Result<usize, Str
 }
 
 // ===========================================================================
-// GitHub Releases 检查更新与静默更新
+// GitHub Releases 检查更新与 Tauri 官方签名在线更新（含实时进度事件）
 // ===========================================================================
 
-/// 检查 GitHub 最新正式 Release 是否有新版本。
+/// 检查更新：桌面端优先走 Tauri 官方 Ed25519 签名更新器（`latest.json`），
+/// 旧版 Release 尚无 `latest.json` 时平滑回退到 GitHub Releases API。
 #[tauri::command]
-pub async fn check_for_update() -> Result<crate::service::updater::UpdateCheckResult, String> {
+pub async fn check_for_update(
+    app: tauri::AppHandle,
+) -> Result<crate::service::updater::UpdateCheckResult, String> {
     let current = env!("CARGO_PKG_VERSION").to_string();
+
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_updater::UpdaterExt;
+        if let Ok(updater) = app.updater()
+            && let Ok(Some(update)) = updater.check().await
+        {
+            let tag = format!("v{}", update.version.trim_start_matches(['v', 'V']));
+            return Ok(crate::service::updater::UpdateCheckResult {
+                current_version: current,
+                latest_version: update.version.clone(),
+                has_update: true,
+                release_url: format!("https://github.com/xyyi0719/smail/releases/tag/{tag}"),
+                notes: update.body.clone().unwrap_or_default().trim().to_string(),
+                published_at: update.date.map(|d| d.to_string()),
+                asset_name: Some(format!("Smail {tag}（官方签名更新包）")),
+                asset_url: Some(update.download_url.to_string()),
+                asset_size: None,
+                asset_sha256: None,
+                supports_silent_update: true,
+                signed_updater: true,
+            });
+        }
+    }
+
+    let _ = app;
     tokio::task::spawn_blocking(move || crate::service::updater::check_latest_release(&current))
         .await
         .map_err(|e| format!("检查更新任务异常：{e}"))?
 }
 
-/// 下载并校验 GitHub Release 安装包；Windows 下默认以静默/自动进度条模式拉起更新并重启。
+/// 下载并安装更新：命中官方签名更新器时走 `tauri-plugin-updater` 验签并重启，
+/// 否则走 SHA-256 校验直连下载，两条链路均通过 `update://progress` 实时汇报进度。
 #[tauri::command]
 pub async fn install_update(
     app: tauri::AppHandle,
@@ -1599,14 +1629,103 @@ pub async fn install_update(
     asset_name: String,
     expected_sha256: Option<String>,
     silent: Option<bool>,
+    use_signed_updater: Option<bool>,
 ) -> Result<crate::service::updater::UpdateInstallResult, String> {
+    use crate::service::updater::{UPDATE_PROGRESS_EVENT, UpdateProgressEvent};
+    use tauri::Emitter;
+
+    #[cfg(desktop)]
+    if use_signed_updater.unwrap_or(false) {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use tauri_plugin_updater::UpdaterExt;
+
+        let updater = app
+            .updater()
+            .map_err(|e| format!("初始化官方更新器失败：{e}"))?;
+        let Some(update) = updater
+            .check()
+            .await
+            .map_err(|e| format!("获取签名更新信息失败：{e}"))?
+        else {
+            return Err("当前已是最新版本".to_string());
+        };
+
+        let _ = app.emit(
+            UPDATE_PROGRESS_EVENT,
+            UpdateProgressEvent {
+                downloaded: 0,
+                total: None,
+                percent: Some(0),
+                stage: "downloading".to_string(),
+            },
+        );
+
+        let downloaded_acc = Arc::new(AtomicU64::new(0));
+        let emit_handle = app.clone();
+        let finish_handle = app.clone();
+        let acc_clone = Arc::clone(&downloaded_acc);
+
+        update
+            .download_and_install(
+                move |chunk_len, content_length| {
+                    let prev = acc_clone.fetch_add(chunk_len as u64, Ordering::Relaxed);
+                    let total_down = prev.saturating_add(chunk_len as u64);
+                    let percent = content_length
+                        .filter(|&len| len > 0)
+                        .map(|len| ((total_down.saturating_mul(100)) / len).min(100) as u8);
+                    let _ = emit_handle.emit(
+                        UPDATE_PROGRESS_EVENT,
+                        UpdateProgressEvent {
+                            downloaded: total_down,
+                            total: content_length,
+                            percent,
+                            stage: "downloading".to_string(),
+                        },
+                    );
+                },
+                move || {
+                    let total_down = downloaded_acc.load(Ordering::Relaxed);
+                    let _ = finish_handle.emit(
+                        UPDATE_PROGRESS_EVENT,
+                        UpdateProgressEvent {
+                            downloaded: total_down,
+                            total: Some(total_down),
+                            percent: Some(100),
+                            stage: "installing".to_string(),
+                        },
+                    );
+                },
+            )
+            .await
+            .map_err(|e| format!("签名校验或安装更新失败：{e}"))?;
+
+        let restart_handle = app.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            restart_handle.restart();
+        });
+
+        return Ok(crate::service::updater::UpdateInstallResult {
+            status: "launched".to_string(),
+            path: "tauri-updater".to_string(),
+            sha256: "ed25519-verified".to_string(),
+            verified: true,
+        });
+    }
+
+    let _ = use_signed_updater;
     let current = env!("CARGO_PKG_VERSION").to_string();
+    let progress_app = app.clone();
     let (path, sha256, verified) = tokio::task::spawn_blocking(move || {
-        crate::service::updater::download_and_verify(
+        crate::service::updater::download_and_verify_with_progress(
             &asset_url,
             &asset_name,
             expected_sha256.as_deref(),
             &current,
+            |ev| {
+                let _ = progress_app.emit(UPDATE_PROGRESS_EVENT, ev);
+            },
         )
     })
     .await
@@ -1616,6 +1735,15 @@ pub async fn install_update(
     let can_launch = cfg!(windows) && path_str.to_ascii_lowercase().ends_with("-setup.exe");
 
     if can_launch {
+        let _ = app.emit(
+            UPDATE_PROGRESS_EVENT,
+            UpdateProgressEvent {
+                downloaded: 0,
+                total: None,
+                percent: Some(100),
+                stage: "installing".to_string(),
+            },
+        );
         crate::service::updater::launch_windows_updater(&path, silent.unwrap_or(false))?;
         let handle = app.clone();
         tokio::spawn(async move {
