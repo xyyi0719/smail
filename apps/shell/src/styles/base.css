@@ -409,6 +409,41 @@ select:focus-visible {
   color: var(--text-primary);
   font: 11px/1.3 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
+.shortcuts-overlay-temp {
+  opacity: 0.52;
+  animation: shortcuts-overlay-in 0.14s ease-out;
+}
+.shortcuts-dialog-temp {
+  animation: shortcuts-dialog-in 0.14s ease-out;
+}
+.shortcuts-hold-hint {
+  flex: none;
+  margin: 0;
+  padding: 9px 20px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-canvas);
+  color: var(--text-tertiary);
+  font-size: 12px;
+  text-align: center;
+}
+@keyframes shortcuts-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.52;
+  }
+}
+@keyframes shortcuts-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -48%) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
 
 /* ---- 0 账户首启欢迎页 ---- */
 .welcome-screen {
