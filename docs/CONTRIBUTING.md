@@ -252,18 +252,45 @@ AI 工作流与审查模板见 [AI_DEVELOPMENT_GUIDE.md](AI_DEVELOPMENT_GUIDE.md
 
 ---
 
+## 统一协作流程
+
+以 **GitHub Issues** 作为共同的需求池和进度管理入口，本地规划文档负责保留整体设计思路。日常缺陷修复与需求开发统一按以下闭环推进：
+
+```text
+发现问题或提出需求
+        ↓
+创建 Issue，明确验收标准
+        ↓
+认领 Issue，指派给自己
+        ↓
+创建独立开发分支
+        ↓
+提交 PR，关联 Issue
+        ↓
+双方 Review、测试验收
+        ↓
+合并代码、关闭 Issue
+        ↓
+发布版本、更新日志
+```
+
+- **认领防撞车**：动手开发前务必在对应 Issue 上指派给自己（Assignee）；大需求可拆分为多条可验收的子 PR，并在评论中注明已完成与剩余项。
+- **多端同步意识**：Smail 覆盖桌面端（macOS / Windows / Linux）与移动端/窄屏（Android / iOS）。涉及交互、设置或视觉变更时，需同步考虑桌面端（含侧栏折叠、三栏/两栏、浅/深色）与移动端（`MobileMailboxSheet`、窄屏视图等），并在 PR 中如实列明已验证与未覆盖的平台。
+
+---
+
 ## PR 流程
 
-1. 从 `main` 切分支：`feat/xxx` / `fix/xxx` / `docs/xxx`
-2. 本地过一遍：`cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` + `npm run build --prefix apps/shell`
+1. 认领对应 Issue 并从最新 `main` 切独立分支：`feat/xxx` / `fix/xxx` / `docs/xxx`（并行开发多个 Issue 时优先使用 `git worktree` 隔离）
+2. 本地过一遍：`cargo fmt && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` + `npm run typecheck --prefix apps/shell && npm run test --prefix apps/shell && npm run build --prefix apps/shell`
    - 改了 `docs/` 或源码注释里的相对链接，再加一步 `python scripts/check_doc_links.py`
      （Windows 上用 `python`，CI 上用 `python3`；**本地与 CI 是同一份脚本**）
    - 链接层级写错一位不会有人立刻发现，所以靠这道闸门——2026-10-26 就靠它逮到过一次断链
-3. PR 描述写清：**改了什么 / 为什么 / 怎么验证 / 截图（UI 变更）**
+3. PR 描述写清：**改了什么 / 为什么 / 关联 Issue（`Closes #N` 或 `Refs #N`）/ 怎么验证（含多端覆盖情况）/ 截图（UI 变更）**
 4. CI 必须绿
-5. 至少一位 reviewer 批准（可自己 review 别人的）
+5. 双方 Review、测试验收通过后合并代码并关闭 Issue
 
-**分支保护**：`main` 不允许直接 push。
+**分支保护**：`main` 默认不直接 push（规范/文档同步等经明确授权的例外除外）。
 
 ---
 
