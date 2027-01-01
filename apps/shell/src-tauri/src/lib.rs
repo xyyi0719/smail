@@ -207,6 +207,8 @@ pub fn run() {
             cmd::verify_app_lock_passcode,
             cmd::authenticate_system_user,
             cmd::update_live_activity_status,
+            cmd::get_notification_permission_status,
+            cmd::send_test_notification,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Smail application")

@@ -188,10 +188,12 @@ pub async fn update_account_sync_interval<R: Runtime>(
 pub struct SyncResult {
     /// 同步了几个文件夹。
     pub folders: usize,
-    /// 新拉到多少封。
+    /// 新拉到多少封（全部文件夹汇总）。
     pub added: usize,
     /// 服务器已删、清掉多少封。
     pub removed: usize,
+    /// 收件箱（INBOX）真实新增封数（排除首次同步与 epoch 切换）。
+    pub inbox_added: usize,
 }
 
 /// 同步一个账户的全部文件夹。
@@ -260,10 +262,26 @@ pub async fn sync_account<R: Runtime>(
     let _ = app.emit(event.name(), &event);
 
     result
-        .map(|summary| SyncResult {
-            folders: summary.folders,
-            added: summary.added,
-            removed: summary.removed,
+        .map(|summary| {
+            let inbox_added = crate::notify::inbox_added(&summary.reports).unwrap_or(0);
+            if inbox_added > 0 {
+                crate::notify::notify_new_mail(
+                    &app,
+                    &account.id,
+                    &account.email,
+                    &summary.reports,
+                    crate::notify::NewMailSource::Manual,
+                );
+            } else {
+                #[cfg(desktop)]
+                crate::tray::reset_status_if_new_mail(&app);
+            }
+            SyncResult {
+                folders: summary.folders,
+                added: summary.added,
+                removed: summary.removed,
+                inbox_added,
+            }
         })
         .map_err(|e| user_error(&e))
 }
@@ -2034,7 +2052,7 @@ pub fn set_window_glass_effect(
             window
                 .set_effects(config)
                 .map_err(|e| format!("设置 macOS 液态玻璃材质失败：{e}"))?;
-            return Ok(true);
+            Ok(true)
         }
 
         #[cfg(windows)]
@@ -2050,7 +2068,7 @@ pub fn set_window_glass_effect(
             window
                 .set_effects(config)
                 .map_err(|e| format!("设置 Windows 毛玻璃材质失败：{e}"))?;
-            return Ok(true);
+            Ok(true)
         }
     }
 
@@ -2834,4 +2852,18 @@ pub fn update_live_activity_status(
         }),
     );
     Ok(())
+}
+
+/// 查询当前系统通知权限状态（`granted` / `denied` / `prompt` / `unsupported`）。
+#[tauri::command]
+pub fn get_notification_permission_status<R: Runtime>(app: AppHandle<R>) -> String {
+    crate::notify::query_permission_status(&app)
+}
+
+/// 主动申请通知权限（如尚未授权）并发送一条测试系统通知横幅。
+#[tauri::command]
+pub fn send_test_notification<R: Runtime>(
+    app: AppHandle<R>,
+) -> crate::notify::TestNotificationResult {
+    crate::notify::send_test_notification(&app)
 }

@@ -506,3 +506,38 @@ export function evaluateNotificationDecision(
     reason: isVip ? "命中 VIP 重要发件人，将弹出提醒" : "满足账号提醒规则，将弹出提醒",
   };
 }
+
+/**
+ * 判断 `sync://new-mail` 到信事件是否应展示应用内气泡。
+ * - 后台已弹出系统横幅（`!focused && systemNotified`）时不再重复弹气泡；
+ * - 该账号已关闭提醒或当前处于勿扰时段时保持安静；
+ * - 仅依赖计数与偏好设置，不接触发件人、主题或正文。
+ */
+export function shouldShowInAppNewMailNotice(
+  settings: NotificationSettings,
+  input: {
+    accountId: string;
+    focused: boolean;
+    systemNotified: boolean;
+    hour?: number;
+  },
+): boolean {
+  if (!input.focused && input.systemNotified) {
+    return false;
+  }
+  const accPref = settings.perAccount[input.accountId] ?? {
+    mode: "all",
+    badge: "all_unread",
+  };
+  if (accPref.mode === "muted") {
+    return false;
+  }
+  const hour = input.hour ?? new Date().getHours();
+  if (
+    settings.dndEnabled &&
+    isInDndWindow(hour, settings.dndStartHour, settings.dndEndHour)
+  ) {
+    return false;
+  }
+  return true;
+}

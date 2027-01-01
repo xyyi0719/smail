@@ -63,6 +63,11 @@ describe("第 4 类验收：偏好设置、用量统计、邮件迁移、多窗�
     const searchInput = screen.getByTestId("settings-search-input");
     fireEvent.change(searchInput, { target: { value: "静音" } });
     expect(screen.getByRole("heading", { name: "通知" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("notification-permission-status")).not.toHaveTextContent(
+        "检测中",
+      );
+    });
 
     fireEvent.change(searchInput, { target: { value: "不存在的xyz设置" } });
     expect(screen.getByTestId("settings-search-empty")).toBeInTheDocument();
