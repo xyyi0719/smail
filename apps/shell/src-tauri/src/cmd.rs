@@ -1204,6 +1204,18 @@ pub async fn withdraw_draft(state: State<'_, AppState>, entry_id: String) -> Res
         .map_err(|e| user_error(&e))
 }
 
+/// 删除一条尚未发送的草稿（仅 `draft` 状态可删）。
+///
+/// 供写信编辑器「丢弃草稿」使用：只清理指定草稿，不动原邮件、其他草稿或本地附件源文件。
+#[tauri::command]
+pub async fn delete_draft(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+    state
+        .compose
+        .delete_draft(&id)
+        .await
+        .map_err(|e| user_error(&e))
+}
+
 /// 把一封「结果未确认」的信**原样再提交一次**（「再发一次」）。
 ///
 /// 和 [`send_message`] 的区别是**发的是什么**：
@@ -2394,6 +2406,25 @@ pub fn open_detached_window(
         let _ = (app, label, title, url_path, width, height);
         Err("当前平台不支持独立多窗口".to_string())
     }
+}
+
+/// 将主窗口置前（用于独立写信窗口「放回右栏」接管草稿时）。
+#[tauri::command]
+pub fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri::Manager;
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+    }
+    Ok(())
 }
 
 /// 同步应用锁定状态至后端与全部窗口（#37）：锁定时默认暂停外部 MCP 读写，但不撤销授权。

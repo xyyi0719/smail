@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import MessageView from "./components/MessageView";
-import ComposePanel from "./components/ComposePanel";
+import ComposePanel, { type RedockComposePayload } from "./components/ComposePanel";
 import AppLockOverlay from "./components/AppLockOverlay";
 import type { Account, Folder, Message } from "./types";
 
@@ -24,6 +24,7 @@ export default function DetachedWindowApp({
   const folderId = params.get("folderId") ?? "";
   const uid = Number(params.get("uid") ?? "0");
   const draftId = params.get("draftId") ?? null;
+  const fromAlias = params.get("fromAlias") ?? null;
 
   const [account, setAccount] = useState<Account | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -100,12 +101,50 @@ export default function DetachedWindowApp({
     void invoke("set_app_lock_state", { locked: false }).catch(() => undefined);
   };
 
-  const handleRedockToMain = async (currentDraftId: string | null) => {
-    await emit("app://redock-compose", {
-      accountId,
-      draftId: currentDraftId ?? draftId,
-    }).catch(() => undefined);
-    closeSelf();
+  const handleRedockToMain = async (payload: RedockComposePayload): Promise<boolean> => {
+    const requestId = `redock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let unlisten: UnlistenFn | null = null;
+    let timer: number | null = null;
+    let resolveAck!: (accepted: boolean) => void;
+    try {
+      const ackPromise = new Promise<boolean>((resolve) => {
+        resolveAck = resolve;
+        timer = window.setTimeout(() => resolve(false), 15000);
+      });
+      unlisten = await listen<{ requestId?: string; accepted?: boolean }>(
+        "app://redock-compose-result",
+        (ev) => {
+          if (ev.payload?.requestId === requestId) {
+            if (timer !== null) {
+              window.clearTimeout(timer);
+              timer = null;
+            }
+            resolveAck(Boolean(ev.payload.accepted));
+          }
+        },
+      );
+
+      await emit("app://redock-compose", {
+        ...payload,
+        accountId,
+        draftId: payload.draftId ?? draftId,
+        requestId,
+      });
+
+      const accepted = await ackPromise;
+      if (accepted) {
+        closeSelf();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+      }
+      unlisten?.();
+    }
   };
 
   return (
@@ -170,9 +209,10 @@ export default function DetachedWindowApp({
         <ComposePanel
           accountId={account.id}
           accountEmail={account.email}
+          seed={fromAlias ? { fromAlias } : null}
           initialDraftId={draftId}
           standalone
-          onRedock={(curDraftId) => void handleRedockToMain(curDraftId)}
+          onRedock={handleRedockToMain}
           onClose={closeSelf}
           onSent={() => closeSelf()}
         />
