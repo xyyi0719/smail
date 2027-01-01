@@ -235,9 +235,11 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
       />,
     );
 
-    expect(screen.getByText("需要回复 · 1")).toBeInTheDocument();
-    expect(screen.getByText("交易与重要提醒 · 1")).toBeInTheDocument();
+    expect(screen.getByTestId("briefing-count-reply")).toHaveTextContent("1");
+    expect(screen.getByTestId("briefing-count-important")).toHaveTextContent("1");
 
+    // 切到「智能分类」页签操作 AI 已读标记（#99 双页签分工）
+    fireEvent.click(screen.getByTestId("briefing-tab-classify"));
     fireEvent.click(screen.getByTestId("briefing-mark-ai-read-btn"));
     expect(screen.getByTestId("briefing-notice")).toHaveTextContent(
       "未改动服务器未读状态",
@@ -246,7 +248,9 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
       "AI 已读但我未看（2）",
     );
 
-    fireEvent.click(screen.getAllByText("查看原信")[0]!);
+    // 回到「今日重点」直接点整行即可定位原信
+    fireEvent.click(screen.getByTestId("briefing-tab-focus"));
+    fireEvent.click(screen.getByText("请周五前确认报价"));
     expect(onOpen).toHaveBeenCalledWith(msgs[0]);
   });
 });

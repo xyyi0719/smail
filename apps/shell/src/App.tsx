@@ -45,6 +45,10 @@ import SubscriptionsModal from "./components/SubscriptionsModal";
 import OnboardingGuide from "./components/OnboardingGuide";
 import AiSidebar from "./components/AiSidebar";
 import HomeBriefingModal from "./components/HomeBriefingModal";
+import {
+  sanitizeDisplaySender,
+  sanitizeDisplaySubject,
+} from "./headerSanitizer";
 import AppLockOverlay from "./components/AppLockOverlay";
 import {
   loadDesktopPrefs,
@@ -1204,8 +1208,8 @@ function App() {
         accountId: target.accountId,
         folderId: target.folderId,
         uid: target.uid,
-        title: target.subject || "（无主题邮件）",
-        sender: sender ? sender.name || sender.email : "未知发件人",
+        title: sanitizeDisplaySubject(target.subject, "（无主题邮件）"),
+        sender: sanitizeDisplaySender(sender?.name, sender?.email, "未知发件人"),
       });
       setTodos(next);
       showNotice({ kind: "ok", text: "已加入待办事项" });
@@ -3088,9 +3092,13 @@ function App() {
         open={briefingOpen}
         onOpenChange={setBriefingOpen}
         accountId={accountId}
+        accountEmail={accountEmail}
+        accounts={accounts ?? []}
+        todos={todos}
         messages={messages}
         onOpenMessage={(msg) => setMessage(msg)}
         onAddTodo={handleAddTodo}
+        onJumpToMessage={handleJumpToMessage}
         onOpenSubscriptions={() => setSubscriptionsOpen(true)}
         onMarkMessagesRead={async (msgs) => {
           for (const m of msgs) {

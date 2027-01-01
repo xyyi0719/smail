@@ -1,0 +1,536 @@
+/* ===========================================================================
+   今日简报与智能分类独立样式（#99 / #100 / #101）
+   - 全量复用 tokens.css 变量，零硬编码 hex/rgb
+   - 兼容 Android WebView 83：禁用 color-mix()、flex gap、inset:、:has()
+   =========================================================================== */
+
+.shortcuts-dialog.briefing-dialog {
+  width: min(820px, 94vw);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* ---- 紧凑单行顶部栏 ---- */
+.briefing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-paper);
+  flex: none;
+}
+
+.briefing-head-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: none;
+}
+
+.briefing-head-left > * + * {
+  margin-left: 8px;
+}
+
+.briefing-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.briefing-title-icon {
+  margin-right: 6px;
+  color: var(--brand);
+  flex: none;
+}
+
+.briefing-head-right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.briefing-head-right > * {
+  margin-left: 8px;
+}
+
+.briefing-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+  border: 1px solid var(--line);
+}
+
+.briefing-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+  padding: 5px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.briefing-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.briefing-seg-btn-active {
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+.briefing-scope-pill {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 3px 9px;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-updated {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+/* ---- 双页签栏 ---- */
+.briefing-tabs {
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-canvas);
+  flex: none;
+}
+
+.briefing-tab {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 4px;
+  margin-right: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.briefing-tab:hover {
+  color: var(--text-primary);
+}
+
+.briefing-tab-active {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+  font-weight: 600;
+}
+
+.briefing-tab-count {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+}
+
+.briefing-tab-active .briefing-tab-count {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+/* ---- 主体滚动区 ---- */
+.briefing-content {
+  padding: 16px 20px 20px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+}
+
+/* ---- 自然语言摘要条 ---- */
+.briefing-summary-banner {
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  border: 1px solid var(--line);
+}
+
+.briefing-summary-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.briefing-summary-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+/* ---- 今日重点分组栅格 ---- */
+.briefing-focus-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-column-gap: 12px;
+  grid-row-gap: 12px;
+  align-items: start;
+}
+
+.briefing-focus-grid-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.briefing-group-card {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  background: var(--surface-canvas);
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+}
+
+.briefing-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.briefing-group-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.briefing-group-badge {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--badge-inbox-bg);
+  color: var(--badge-inbox-ink);
+}
+
+.briefing-group-badge-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.briefing-group-badge-neutral {
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-ink);
+}
+
+.briefing-focus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 6px;
+  margin: 0 -6px;
+  border-top: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.briefing-focus-row:hover {
+  background: var(--wash);
+}
+
+.briefing-focus-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin-right: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.briefing-focus-subject {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-focus-subject-garbled {
+  color: var(--warning);
+}
+
+.briefing-focus-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-focus-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  border-radius: 4px;
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+}
+
+.briefing-focus-tag-warn {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.briefing-row-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.briefing-row-action > svg {
+  margin-right: 4px;
+}
+
+.briefing-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.briefing-expand-btn:hover {
+  background: var(--brand-soft);
+}
+
+/* ---- 空分组极简单行收起条 ---- */
+.briefing-empty-strips {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.briefing-empty-strip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--text-tertiary);
+  background: var(--surface-canvas);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+
+.briefing-empty-state {
+  padding: 28px 16px;
+  text-align: center;
+  border-radius: var(--radius-md);
+  background: var(--surface-canvas);
+  border: 1px solid var(--line);
+}
+
+.briefing-empty-state-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.briefing-empty-state-desc {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* ---- 智能分类页签 ---- */
+.briefing-cats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.briefing-cats > * {
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+
+.briefing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.briefing-toolbar > * {
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+
+.briefing-notice {
+  margin: 0 0 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--text-primary);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.briefing-notice-action {
+  margin-left: 10px;
+  flex: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-paper);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.briefing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 4px;
+  border-top: 1px solid var(--line);
+}
+
+.briefing-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  margin-right: 10px;
+}
+
+.briefing-row-subject {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-row-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-cat-select {
+  flex: none;
+  max-width: 175px;
+}
+
+/* ---- 窄窗口响应式（≤760px） ---- */
+@media (max-width: 760px) {
+  .shortcuts-dialog.briefing-dialog {
+    width: 96vw;
+    max-height: 90vh;
+  }
+
+  .briefing-head {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+  }
+
+  .briefing-head-right {
+    margin-top: 8px;
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .briefing-head-right > * {
+    margin-left: 0;
+    margin-right: 8px;
+    margin-bottom: 4px;
+  }
+
+  .briefing-content {
+    padding: 12px 14px 16px;
+  }
+
+  .briefing-focus-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .briefing-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .briefing-row-main {
+    width: 100%;
+    margin-right: 0;
+    margin-bottom: 6px;
+  }
+
+  .briefing-cat-select {
+    max-width: 100%;
+    width: 100%;
+  }
+}
