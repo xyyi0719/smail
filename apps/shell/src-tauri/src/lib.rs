@@ -202,6 +202,7 @@ pub fn run() {
             cmd::export_folder_mbox,
             cmd::open_detached_window,
             cmd::focus_main_window,
+            cmd::redock_compose_to_main,
             cmd::set_app_lock_state,
             cmd::set_app_lock_passcode,
             cmd::has_app_lock_passcode,

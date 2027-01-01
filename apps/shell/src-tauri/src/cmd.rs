@@ -2427,6 +2427,35 @@ pub fn focus_main_window(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 独立写信窗口「放回右栏」Rust 侧双保险跨窗投递：
+/// 先将主窗口 show/unminimize/set_focus，再用 `emit_to("main", ...)` 精准投递，
+/// 避免仅靠前端跨窗事件受 ACL/WebView 时序影响而静默失败。
+#[tauri::command]
+pub fn redock_compose_to_main(
+    app: tauri::AppHandle,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        use tauri::{Emitter, Manager};
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        } else {
+            return Err("找不到主窗口".to_string());
+        }
+        app.emit_to("main", "app://redock-compose", payload)
+            .map_err(|e| format!("投递放回事件至主窗口失败：{e}"))?;
+        Ok(())
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (app, payload);
+        Err("当前平台不支持独立多窗口".to_string())
+    }
+}
+
 /// 同步应用锁定状态至后端与全部窗口（#37）：锁定时默认暂停外部 MCP 读写，但不撤销授权。
 #[tauri::command]
 pub fn set_app_lock_state(

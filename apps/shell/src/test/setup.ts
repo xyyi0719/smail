@@ -16,6 +16,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, vi } from "vitest";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { clearAllToasts } from "../toast";
 
 // 不开这个开关，React 19 的 `act(...)` 会警告「当前测试环境不支持 act」。
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -76,6 +77,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearAllToasts();
   restoreConsole?.();
   restoreConsole = null;
 

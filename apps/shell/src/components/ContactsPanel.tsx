@@ -6,6 +6,7 @@ import {
   upsertContact,
   type ContactItem,
 } from "../todoAndContacts";
+import { showToast } from "../toast";
 
 /**
  * 设置 → 通讯录面板（#32）：
@@ -17,7 +18,6 @@ export default function ContactsPanel() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [group, setGroup] = useState("");
-  const [err, setErr] = useState<string | null>(null);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -34,14 +34,24 @@ export default function ContactsPanel() {
     event.preventDefault();
     const cleaned = email.trim();
     if (!cleaned.includes("@")) {
-      setErr("请输入包含 @ 的有效邮箱地址");
+      showToast({
+        kind: "error",
+        text: "请输入包含 @ 的有效邮箱地址",
+        id: "contacts-error",
+        testId: "contacts-error",
+      });
       return;
     }
-    setErr(null);
     setContacts(upsertContact({ name, email: cleaned, group }));
     setName("");
     setEmail("");
     setGroup("");
+    showToast({
+      kind: "ok",
+      text: "联系人已保存",
+      id: "contacts-notice",
+      testId: "contacts-notice",
+    });
   };
 
   return (
@@ -77,11 +87,6 @@ export default function ContactsPanel() {
               保存
             </button>
           </form>
-          {err && (
-            <p className="vault-message vault-err" role="alert">
-              {err}
-            </p>
-          )}
         </section>
       </div>
 

@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SettingsModal from "../components/SettingsModal";
 import StoragePanel from "../components/StoragePanel";
+import ToastViewport from "../components/ToastViewport";
 import AppLockOverlay from "../components/AppLockOverlay";
 import AccountAliasesSection from "../components/AccountAliasesSection";
 import ComposePanel from "../components/ComposePanel";
@@ -140,7 +141,12 @@ describe("第 4 类验收：偏好设置、用量统计、邮件迁移、多窗�
     });
 
     const onOpenAttachments = vi.fn();
-    render(<StoragePanel accounts={[acc]} onOpenAttachments={onOpenAttachments} />);
+    render(
+      <>
+        <StoragePanel accounts={[acc]} onOpenAttachments={onOpenAttachments} />
+        <ToastViewport />
+      </>,
+    );
 
     await waitFor(() => {
       expect(screen.getByText(/清理预计释放 5.0 MB/)).toBeInTheDocument();

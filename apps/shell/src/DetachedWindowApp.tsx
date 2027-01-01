@@ -5,6 +5,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import MessageView from "./components/MessageView";
 import ComposePanel, { type RedockComposePayload } from "./components/ComposePanel";
 import AppLockOverlay from "./components/AppLockOverlay";
+import ToastViewport from "./components/ToastViewport";
+import { showToast } from "./toast";
 import type { Account, Folder, Message } from "./types";
 
 /**
@@ -65,7 +67,7 @@ export default function DetachedWindowApp({
           }
         }
       } catch (e) {
-        if (!disposed) setError(String(e));
+        if (!disposed) reportError(String(e));
       }
     };
 
@@ -101,8 +103,33 @@ export default function DetachedWindowApp({
     void invoke("set_app_lock_state", { locked: false }).catch(() => undefined);
   };
 
+  const reportError = (msg: string) => {
+    setError(msg);
+    showToast({
+      kind: "error",
+      text: msg,
+      id: "detached-error",
+      testId: "detached-error",
+    });
+  };
+
+  const reportActionError = (msg: string) => {
+    showToast({
+      kind: "error",
+      text: msg,
+      id: "detached-action-error",
+      testId: "app-error",
+    });
+  };
+
   const handleRedockToMain = async (payload: RedockComposePayload): Promise<boolean> => {
     const requestId = `redock-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const redockPayload: RedockComposePayload = {
+      ...payload,
+      accountId,
+      draftId: payload.draftId ?? draftId,
+      requestId,
+    };
     let unlisten: UnlistenFn | null = null;
     let timer: number | null = null;
     let resolveAck!: (accepted: boolean) => void;
@@ -124,12 +151,18 @@ export default function DetachedWindowApp({
         },
       );
 
-      await emit("app://redock-compose", {
-        ...payload,
-        accountId,
-        draftId: payload.draftId ?? draftId,
-        requestId,
-      });
+      // 优先走 Rust 侧双保险跨窗投递（先将主窗置前再 emit_to("main")）；
+      // 若单测 mock 未注册该 command 或不支持，则优雅回退到前端 emit。
+      let sentViaRust = false;
+      try {
+        await invoke("redock_compose_to_main", { payload: redockPayload });
+        sentViaRust = true;
+      } catch {
+        sentViaRust = false;
+      }
+      if (!sentViaRust) {
+        await emit("app://redock-compose", redockPayload);
+      }
 
       const accepted = await ackPromise;
       if (accepted) {
@@ -170,8 +203,8 @@ export default function DetachedWindowApp({
               message={message}
               accountEmail={account.email}
               onBack={closeSelf}
-              onError={setError}
-              onAttachmentError={setError}
+              onError={reportActionError}
+              onAttachmentError={reportActionError}
               onToggleSeen={async (m) => {
                 const isSeen = (m.flags & 1) !== 0;
                 await invoke("set_message_flag", {
@@ -180,7 +213,7 @@ export default function DetachedWindowApp({
                   uid: m.uid,
                   flag: "seen",
                   value: !isSeen,
-                }).catch((e) => setError(String(e)));
+                }).catch((e) => reportActionError(String(e)));
                 setMessage((prev) =>
                   prev ? { ...prev, flags: isSeen ? prev.flags & ~1 : prev.flags | 1 } : prev,
                 );
@@ -193,7 +226,7 @@ export default function DetachedWindowApp({
                   uid: message.uid,
                   flag: "flagged",
                   value: !isFlagged,
-                }).catch((e) => setError(String(e)));
+                }).catch((e) => reportActionError(String(e)));
                 setMessage((prev) =>
                   prev ? { ...prev, flags: isFlagged ? prev.flags & ~2 : prev.flags | 2 } : prev,
                 );
@@ -223,6 +256,7 @@ export default function DetachedWindowApp({
       )}
 
       <AppLockOverlay locked={locked} onUnlocked={handleUnlock} />
+      <ToastViewport />
     </main>
   );
 }

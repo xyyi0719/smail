@@ -26,6 +26,7 @@ import {
 } from "../syncInterval";
 import { ProviderBrandIcon } from "./BrandLogo";
 import { detectPlatform } from "./SettingsModal";
+import { dismissToast, showToast } from "../toast";
 
 /** 服务商画廊的顺序：国内常用的在前，各自使用柔和色相区分。 */
 const PROVIDERS: Array<{ id: ProviderKind; glyph: string; hue: number }> = [
@@ -88,7 +89,19 @@ export default function AddAccountModal({
   const [credential, setCredential] = useState("");
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  const setError = (msg: string | null) => {
+    if (msg) {
+      showToast({
+        kind: "error",
+        text: msg,
+        id: "add-account-error",
+        testId: "add-account-error",
+      });
+    } else {
+      dismissToast("add-account-error");
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -508,8 +521,6 @@ export default function AddAccountModal({
                 )}
               </form>
             )}
-
-            {error && <p className="add-error">{error}</p>}
           </div>
 
           {step === "form" && (

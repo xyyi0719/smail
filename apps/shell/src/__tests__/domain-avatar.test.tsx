@@ -10,6 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 import { clearClientAvatarCache, isDomainAvatarEnabled } from "../avatar";
 import SenderAvatar from "../components/SenderAvatar";
 import GeneralPanel from "../components/GeneralPanel";
+import ToastViewport from "../components/ToastViewport";
 
 describe("品牌域名 Logo 头像与开关", () => {
   beforeEach(() => {
@@ -63,6 +64,7 @@ describe("品牌域名 Logo 头像与开关", () => {
       <div>
         <SenderAvatar email="noicon@unknown-brand.io" name="测试品牌" />
         <GeneralPanel />
+        <ToastViewport />
       </div>,
     );
 

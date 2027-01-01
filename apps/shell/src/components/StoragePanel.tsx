@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { HardDrive, Paperclip, RefreshCw, Sparkle, Trash2 } from "./icons";
 import { formatBytes } from "../attachmentLimits";
 import { clearClientAvatarCache } from "../avatar";
+import { dismissToast, showToast } from "../toast";
 import type { Account } from "../types";
 
 export interface StorageUsageDto {
@@ -68,7 +69,19 @@ export default function StoragePanel({
   const [aiUsage, setAiUsage] = useState<AiUsageStatsDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState<"avatars" | "attachments" | "ai" | null>(null);
-  const [note, setNote] = useState<string | null>(null);
+
+  const setNote = (text: string | null, kind: "ok" | "error" = "ok") => {
+    if (text) {
+      showToast({
+        kind,
+        text,
+        id: "storage-note",
+        testId: "storage-note",
+      });
+    } else {
+      dismissToast("storage-note");
+    }
+  };
 
   const load = async () => {
     setLoading(true);
@@ -82,7 +95,7 @@ export default function StoragePanel({
       setQuotas(Array.isArray(q) ? q : []);
       setAiUsage(ai);
     } catch (e) {
-      setNote(`读取空间与用量统计失败：${String(e)}`);
+      setNote(`读取空间与用量统计失败：${String(e)}`, "error");
     } finally {
       setLoading(false);
     }
@@ -106,7 +119,7 @@ export default function StoragePanel({
           : "图标缓存已为空。",
       );
     } catch (e) {
-      setNote(String(e));
+      setNote(String(e), "error");
     } finally {
       setClearing(null);
     }
@@ -124,7 +137,7 @@ export default function StoragePanel({
           : "当前没有可清理的附件缓存。",
       );
     } catch (e) {
-      setNote(String(e));
+      setNote(String(e), "error");
     } finally {
       setClearing(null);
     }
@@ -138,7 +151,7 @@ export default function StoragePanel({
       await load();
       setNote("已清空本机 AI 调用统计记录。");
     } catch (e) {
-      setNote(String(e));
+      setNote(String(e), "error");
     } finally {
       setClearing(null);
     }
@@ -322,12 +335,6 @@ export default function StoragePanel({
           )}
         </section>
       </div>
-
-      {note && (
-        <p className="vault-message vault-ok" data-testid="storage-note">
-          {note}
-        </p>
-      )}
     </div>
   );
 }

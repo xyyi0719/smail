@@ -28,6 +28,7 @@ import {
   type EmailAlias,
 } from "../preferences";
 import { loadContacts } from "../todoAndContacts";
+import { dismissToast, showToast } from "../toast";
 import type {
   DraftAttachment,
   DraftDetail,
@@ -423,14 +424,49 @@ function ComposePanel({
   const [pendingDelayLeft, setPendingDelayLeft] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<SendOutcome | null>(null);
   const [pendingUncertain, setPendingUncertain] = useState<string[]>([]);
-  const [formError, setFormError] = useState<string | null>(null);
-
   const [drafts, setDrafts] = useState<DraftDto[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(true);
-  const [draftsError, setDraftsError] = useState<string | null>(null);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
-  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+
+  const setFormError = useCallback((msg: string | null) => {
+    if (msg) {
+      showToast({
+        kind: "error",
+        text: msg,
+        id: "compose-error",
+        testId: "compose-error",
+      });
+    } else {
+      dismissToast("compose-error");
+    }
+  }, []);
+
+  const setDraftsError = useCallback((msg: string | null) => {
+    if (msg) {
+      showToast({
+        kind: "error",
+        text: msg,
+        id: "compose-drafts-error",
+        testId: "compose-drafts-error",
+      });
+    } else {
+      dismissToast("compose-drafts-error");
+    }
+  }, []);
+
+  const setAttachmentNotice = useCallback((msg: string | null) => {
+    if (msg) {
+      showToast({
+        kind: "error",
+        text: msg,
+        id: "compose-attachment-notice",
+        testId: "compose-attachment-notice",
+      });
+    } else {
+      dismissToast("compose-attachment-notice");
+    }
+  }, []);
 
   const draftIdRef = useRef<string | null>(initialSnapshot?.draftId ?? initialDraftId ?? null);
   const skipAutosaveRef = useRef(0);
@@ -1587,12 +1623,7 @@ function ComposePanel({
                 </div>
 
                 {draftsLoading && <p className="compose-hint">正在加载草稿…</p>}
-                {draftsError && (
-                  <p className="compose-error" role="alert" data-testid="compose-drafts-error">
-                    {draftsError}
-                  </p>
-                )}
-                {!draftsLoading && !draftsError && drafts.length === 0 && (
+                {!draftsLoading && drafts.length === 0 && (
                   <p className="compose-hint" data-testid="compose-drafts-empty">
                     还没有草稿。写点什么，它会自动存下来。
                   </p>
@@ -1823,12 +1854,6 @@ function ComposePanel({
                 </ul>
               )}
 
-              {attachmentNotice && (
-                <p className="compose-error" role="alert" data-testid="compose-attachment-notice">
-                  {attachmentNotice}
-                </p>
-              )}
-
               {form.attachments.length > 0 && (
                 <p className="compose-hint" data-testid="compose-attachment-hint">
                   {attachmentHintText()}
@@ -1856,12 +1881,6 @@ function ComposePanel({
                     </button>
                   </div>
                 </div>
-              )}
-
-              {formError && (
-                <p className="compose-error" role="alert" data-testid="compose-error">
-                  {formError}
-                </p>
               )}
 
               {outcome && (

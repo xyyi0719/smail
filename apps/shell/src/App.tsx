@@ -3,10 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import * as tauriEvent from "@tauri-apps/api/event";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
-  AlertCircle,
-  AlertTriangle,
   Archive,
-  CheckCircle2,
   CheckSquare,
   ChevronDown,
   CloudUpload,
@@ -14,7 +11,6 @@ import {
   Columns3,
   Flag,
   FolderInput,
-  Info,
   Mail,
   MailOpen,
   Plus,
@@ -26,7 +22,6 @@ import {
   Square,
   Star,
   Trash2,
-  X,
 } from "./components/icons";
 import FolderNav from "./components/FolderNav";
 import MobileTabBar from "./components/MobileTabBar";
@@ -50,6 +45,8 @@ import OnboardingGuide from "./components/OnboardingGuide";
 import AiSidebar from "./components/AiSidebar";
 import HomeBriefingModal from "./components/HomeBriefingModal";
 import AppLockOverlay from "./components/AppLockOverlay";
+import ToastViewport from "./components/ToastViewport";
+import { dismissToast, showToast, type ToastAction } from "./toast";
 import {
   loadDesktopPrefs,
   resolveReplyIdentity,
@@ -151,8 +148,6 @@ type SyncErrorEvent = {
 type OpsChangedEvent = {
   payload?: { account_id?: string };
 };
-
-type ToastAction = { label: string; onClick: () => void };
 
 function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -376,10 +371,30 @@ function App() {
   }, []);
 
   const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [noticeAction, setNoticeAction] = useState<ToastAction | null>(null);
+  const setError = useCallback((next: string | null) => {
+    if (next) {
+      showToast({
+        kind: "error",
+        text: `操作失败：${next}`,
+        id: "app-error",
+        testId: "app-error",
+      });
+    } else {
+      dismissToast("app-error");
+    }
+  }, []);
+  const setAttachmentError = useCallback((next: string | null) => {
+    if (next) {
+      showToast({
+        kind: "error",
+        text: `附件：${next}`,
+        id: "attachment-error",
+        testId: "attachment-error",
+      });
+    } else {
+      dismissToast("attachment-error");
+    }
+  }, []);
   const [syncStates, setSyncStates] = useState<Record<string, SyncState>>({});
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
   const [lastSyncAtByAccount, setLastSyncAtByAccount] = useState<Record<string, number>>(() =>
@@ -389,17 +404,6 @@ function App() {
   const recordLastSyncAt = useCallback((targetAccountId: string, epochMs: number = Date.now()) => {
     setLastSyncAtByAccount((prev) => persistLastSyncAt(prev, targetAccountId, epochMs));
   }, []);
-
-  useEffect(() => {
-    if (notice === null || (notice.kind !== "ok" && notice.kind !== "info")) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setNotice(null);
-      setNoticeAction(null);
-    }, 6_000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   const [accountId, setAccountId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -550,8 +554,13 @@ function App() {
   }, []);
 
   const showNotice = useCallback((next: Notice, action?: ToastAction) => {
-    setNotice(next);
-    setNoticeAction(action ?? null);
+    showToast({
+      kind: next.kind,
+      text: next.text,
+      action,
+      id: "app-notice",
+      testId: "app-notice",
+    });
   }, []);
 
   const activeAccount = useMemo(
@@ -2619,7 +2628,7 @@ function App() {
       void runSharedUpdateCheck()
         .then((res) => {
           if (!disposed && res?.hasUpdate) {
-            setNotice({
+            showNotice({
               kind: "info",
               text: `发现新版本 v${res.latestVersion}，可在「设置 → 关于」中下载更新`,
             });
@@ -2945,81 +2954,6 @@ function App() {
   const visibleUnreadCount = useMemo(() => ordered.filter(isUnread).length, [ordered]);
   const allChecked = ordered.length > 0 && selectedCount === ordered.length;
 
-  const noticeIcon =
-    notice?.kind === "ok"
-      ? CheckCircle2
-      : notice?.kind === "warn" || notice?.kind === "unknown"
-        ? AlertTriangle
-        : notice?.kind === "error"
-          ? AlertCircle
-          : Info;
-  const NoticeIcon = noticeIcon;
-  const feedbackContent =
-    error || attachmentError || notice ? (
-      <>
-        {error && (
-          <div className="app-error" data-testid="app-error" role="alert">
-            <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-            <span className="app-notice-text">操作失败：{error}</span>
-            <button
-              type="button"
-              className="app-notice-close"
-              aria-label="关闭错误"
-              onClick={() => setError(null)}
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </div>
-        )}
-
-        {attachmentError && (
-          <div className="app-error" data-testid="attachment-error" role="alert">
-            <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-            <span className="app-notice-text">附件：{attachmentError}</span>
-            <button
-              type="button"
-              className="app-notice-close"
-              aria-label="关闭附件错误"
-              onClick={() => setAttachmentError(null)}
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </div>
-        )}
-
-        {notice && (
-          <div
-            className={`app-notice app-notice-${notice.kind}`}
-            role="status"
-            data-testid="app-notice"
-          >
-            <NoticeIcon size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-            <span className="app-notice-text">{notice.text}</span>
-            {noticeAction && (
-              <button
-                type="button"
-                className="app-notice-action"
-                onClick={noticeAction.onClick}
-              >
-                {noticeAction.label}
-              </button>
-            )}
-            <button
-              type="button"
-              className="app-notice-close"
-              aria-label="关闭提示"
-              onClick={() => {
-                setNotice(null);
-                setNoticeAction(null);
-              }}
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </div>
-        )}
-      </>
-    ) : null;
-
   return (
     <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
       <SettingsModal
@@ -3053,7 +2987,6 @@ function App() {
         onNotice={handleNotice}
         onChanged={refresh}
         onAddAccount={() => setAddAccountOpen(true)}
-        feedback={settingsOpen && !addAccountOpen ? feedbackContent : null}
       />
 
       <AddAccountModal
@@ -3068,8 +3001,6 @@ function App() {
               {
                 label: "立即同步",
                 onClick: () => {
-                  setNotice(null);
-                  setNoticeAction(null);
                   void handleSyncAccount(account.id);
                 },
               },
@@ -3077,7 +3008,6 @@ function App() {
           }
         }}
         onError={handleError}
-        feedback={addAccountOpen ? feedbackContent : null}
       />
 
       <ShortcutsDialog
@@ -3187,11 +3117,6 @@ function App() {
         testId="empty-folder-dialog"
         onConfirm={() => handleConfirmEmptyFolder()}
       />
-
-      {/* ---- 全局左下角浮层 Toast 栈（仅在无模态弹窗接管时渲染） ---- */}
-      {!settingsOpen && !addAccountOpen && feedbackContent && (
-        <div className="toast-stack">{feedbackContent}</div>
-      )}
 
       {/* ---- 骨架屏 ---- */}
       {accounts === null ? (
@@ -3951,6 +3876,7 @@ function App() {
 
       <MobileSelectSheet />
       <AppLockOverlay locked={appLocked} onUnlocked={() => triggerAppLock(false)} />
+      <ToastViewport />
     </main>
   );
 }

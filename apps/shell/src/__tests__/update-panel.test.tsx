@@ -26,6 +26,7 @@ import UpdatePanel, {
   parseUpdateError,
   runSharedUpdateCheck,
 } from "../components/UpdatePanel";
+import ToastViewport from "../components/ToastViewport";
 
 describe("UpdatePanel 检查与静默更新", () => {
   beforeEach(() => {
@@ -76,7 +77,12 @@ describe("UpdatePanel 检查与静默更新", () => {
     });
 
     const user = userEvent.setup();
-    render(<UpdatePanel currentVersion="0.4.0" />);
+    render(
+      <>
+        <UpdatePanel currentVersion="0.4.0" />
+        <ToastViewport />
+      </>,
+    );
 
     await user.click(screen.getByTestId("check-update-btn"));
 
@@ -117,7 +123,12 @@ describe("UpdatePanel 检查与静默更新", () => {
     });
 
     const user = userEvent.setup();
-    render(<UpdatePanel currentVersion="0.4.0" />);
+    render(
+      <>
+        <UpdatePanel currentVersion="0.4.0" />
+        <ToastViewport />
+      </>,
+    );
     await user.click(screen.getByTestId("check-update-btn"));
 
     await waitFor(() => {
@@ -196,7 +207,12 @@ describe("UpdatePanel 检查与静默更新", () => {
       };
     });
 
-    render(<UpdatePanel currentVersion="0.4.2" />);
+    render(
+      <>
+        <UpdatePanel currentVersion="0.4.2" />
+        <ToastViewport />
+      </>,
+    );
     const btn = screen.getByTestId("check-update-btn");
 
     await act(async () => {
@@ -240,7 +256,12 @@ describe("UpdatePanel 检查与静默更新", () => {
     invokeMock.mockRejectedValue("[forbidden] GitHub 拒绝访问更新接口（HTTP 403）");
 
     const user = userEvent.setup();
-    render(<UpdatePanel currentVersion="0.4.2" />);
+    render(
+      <>
+        <UpdatePanel currentVersion="0.4.2" />
+        <ToastViewport />
+      </>,
+    );
     await user.click(screen.getByTestId("check-update-btn"));
 
     await waitFor(() => {
@@ -253,7 +274,12 @@ describe("UpdatePanel 检查与静默更新", () => {
     invokeMock.mockRejectedValue("[network] 无法连接 GitHub 检查更新：timeout");
 
     const user = userEvent.setup();
-    render(<UpdatePanel currentVersion="0.4.2" />);
+    render(
+      <>
+        <UpdatePanel currentVersion="0.4.2" />
+        <ToastViewport />
+      </>,
+    );
     await user.click(screen.getByTestId("check-update-btn"));
 
     await waitFor(() => {
