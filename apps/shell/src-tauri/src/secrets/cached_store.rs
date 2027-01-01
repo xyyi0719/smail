@@ -164,7 +164,7 @@ impl<S> CachedSecretStore<S> {
     /// 返回本次解除的熔断条目数。
     pub fn reset_backoff(&self, key: Option<&str>) -> usize {
         let mut guard = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let cleared = match key {
+        match key {
             Some(target) => {
                 let removed = usize::from(guard.denied.remove(target).is_some());
                 if matches!(guard.cache.get(target), Some(None)) {
@@ -190,8 +190,7 @@ impl<S> CachedSecretStore<S> {
                 );
                 removed
             }
-        };
-        cleared
+        }
     }
 
     /// 查询某条 key 当前是否处于熔断状态（供诊断或测试使用）。
