@@ -3348,6 +3348,7 @@ function App() {
         accountId={message?.accountId || accountId}
         message={message}
         body={activeBodyRef.current}
+        accounts={accounts ?? []}
         onInsertReply={(replyText) => {
           const targetAccount = message?.accountId || accountId;
           if (!targetAccount) return;
@@ -3365,6 +3366,38 @@ function App() {
           setComposeAccountId(targetAccount);
         }}
         onOpenAiSettings={() => openSettingsTab("ai")}
+        onJumpToMessage={handleJumpToMessage}
+        onMailMutated={async (mutatedAccountId) => {
+          const scope = activeScopeRef.current;
+          const targetAcc = mutatedAccountId || scope.accountId;
+          if (scope.accountId) {
+            void reloadMessages(scope.accountId, scope.folderId ?? "");
+          }
+          if (targetAcc) {
+            void refreshStarredCount(targetAcc);
+            const accFolders = foldersByAccountRef.current[targetAcc] ?? [];
+            for (const f of accFolders) {
+              void refreshFolderCount(targetAcc, f.id);
+            }
+          }
+          if ((accountsRef.current?.length ?? 0) >= 2) {
+            void refreshUnifiedInboxCount();
+          }
+        }}
+        onAddTodoFromAgent={(item) => {
+          const next = addTodoFromMessage({
+            messageId: item.messageId,
+            accountId: item.accountId,
+            folderId: item.folderId,
+            uid: item.uid,
+            title: item.title,
+            sender: item.sender,
+            dueAt: item.dueAt ?? null,
+          });
+          setTodos(next);
+          showNotice({ kind: "ok", text: `已添加待办：${item.title}` });
+        }}
+        onNotice={showNotice}
       />
 
       <ConfirmDialog

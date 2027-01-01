@@ -1329,6 +1329,556 @@
   color: var(--primary-foreground);
 }
 
+/* ===========================================================================
+   内置 S Agent 扩展样式（#88）
+   - 严格使用 tokens.css CSS 变量，无硬编码 hex/rgb；
+   - 兼容 Android WebView 83：禁用 color-mix()、flex gap、inset:、:has()。
+   =========================================================================== */
+
+.ai-cli-dot-agent {
+  background: var(--brand);
+}
+
+.ai-cli-badge-agent {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-right: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 9.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+/* ---- 内联快速接入模型 API 卡片 ---- */
+.s-agent-setup-card {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-canvas);
+}
+
+.s-agent-setup-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.s-agent-setup-head > svg {
+  margin-right: 6px;
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.s-agent-setup-desc {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.s-agent-setup-field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 8px;
+}
+
+.s-agent-setup-label {
+  margin-bottom: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.s-agent-setup-input {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: 0;
+}
+
+.s-agent-setup-input:focus {
+  border-color: var(--brand);
+}
+
+.s-agent-setup-error {
+  margin: 4px 0 8px;
+  font-size: 11.5px;
+  color: var(--danger);
+}
+
+.s-agent-setup-actions {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.s-agent-setup-actions > * + * {
+  margin-left: 8px;
+}
+
+.s-agent-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--brand);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.s-agent-btn-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.s-agent-btn-primary:disabled {
+  background: var(--wash-strong);
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+
+.s-agent-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-paper);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.s-agent-btn-secondary:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+
+.s-agent-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--danger);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.s-agent-btn-danger:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+/* ---- 未授权邮箱提醒条 ---- */
+.s-agent-auth-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-sm);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 11.5px;
+}
+
+.s-agent-auth-warn-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 8px;
+}
+
+/* ---- 查询范围选择器与实时范围披露 ---- */
+.s-agent-scope-bar {
+  position: relative;
+  margin-bottom: 6px;
+}
+
+.s-agent-scope-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.s-agent-scope-pills > * {
+  margin-right: 4px;
+  margin-bottom: 4px;
+}
+
+.s-agent-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-canvas);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.s-agent-scope-pill:hover {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+
+.s-agent-scope-pill-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.s-agent-scope-disclosure {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-tertiary);
+  padding: 0 2px;
+}
+
+.s-agent-accounts-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 65;
+  width: 268px;
+  max-width: calc(100vw - 32px);
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-float);
+}
+
+.s-agent-acc-option {
+  display: flex;
+  align-items: center;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.s-agent-acc-option:hover {
+  background: var(--wash);
+}
+
+.s-agent-acc-option > input {
+  margin-right: 7px;
+  flex-shrink: 0;
+}
+
+.s-agent-acc-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 引用邮件列表 ---- */
+.s-agent-refs {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.s-agent-refs-label {
+  margin-bottom: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.s-agent-ref-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-canvas);
+}
+
+.s-agent-ref-chip + .s-agent-ref-chip {
+  margin-top: 5px;
+}
+
+.s-agent-ref-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+  margin-right: 8px;
+}
+
+.s-agent-ref-badge {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  margin-bottom: 2px;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 10px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s-agent-ref-subject {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s-agent-ref-sender {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s-agent-ref-open {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-paper);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.s-agent-ref-open:hover {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+}
+
+/* ---- 动作计划 / 高风险安全预览 / 执行结果卡片 ---- */
+.s-agent-actions {
+  margin-top: 10px;
+}
+
+.s-agent-action-card {
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-canvas);
+}
+
+.s-agent-action-card + .s-agent-action-card {
+  margin-top: 8px;
+}
+
+.s-agent-action-card-high {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.s-agent-action-card-blocked {
+  border-color: var(--line-strong);
+  background: var(--wash);
+}
+
+.s-agent-action-card-done {
+  border-color: var(--success);
+  background: var(--success-soft);
+}
+
+.s-agent-action-card-partial {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.s-agent-action-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 5px;
+}
+
+.s-agent-action-kind {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 6px;
+  margin-right: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.s-agent-action-kind-high {
+  background: var(--danger);
+  color: var(--primary-foreground);
+}
+
+.s-agent-action-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-right: 6px;
+}
+
+.s-agent-action-account {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-paper);
+  border: 1px solid var(--line);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+.s-agent-action-summary {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.s-agent-action-targets {
+  margin: 4px 0 8px;
+  padding-left: 16px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.s-agent-high-risk-banner {
+  display: flex;
+  align-items: center;
+  margin-bottom: 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+.s-agent-high-risk-banner > svg {
+  margin-right: 5px;
+  flex-shrink: 0;
+}
+
+.s-agent-preview-grid {
+  margin: 6px 0 8px;
+  padding: 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-paper);
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.s-agent-preview-row {
+  display: flex;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+
+.s-agent-preview-row + .s-agent-preview-row {
+  margin-top: 4px;
+}
+
+.s-agent-preview-key {
+  flex: 0 0 56px;
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+
+.s-agent-preview-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.s-agent-preview-body {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  white-space: pre-wrap;
+  max-height: 140px;
+  overflow-y: auto;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.s-agent-action-note {
+  margin: 4px 0 7px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.s-agent-action-failures {
+  margin: 5px 0 7px;
+  padding-left: 16px;
+  font-size: 11px;
+  color: var(--danger);
+}
+
+.s-agent-action-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.s-agent-action-footer > * + * {
+  margin-left: 6px;
+}
+
+.s-agent-status-badge {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.s-agent-status-badge-ok {
+  color: var(--success);
+}
+
+.s-agent-status-badge-warn {
+  color: var(--warning);
+}
+
 @media (max-width: 480px) {
   .ai-sidebar.ai-sidebar-v2 {
     width: 100vw;
