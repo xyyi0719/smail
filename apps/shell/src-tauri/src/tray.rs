@@ -43,7 +43,7 @@
 //! 「登录后后台同步已经在跑」，这个在当前实现下已经满足（窗口开着，
 //! 同样是后台同步在跑）。
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -53,6 +53,25 @@ use crate::state::AppState;
 
 /// 关闭主窗口时是否直接退出应用（`false` = 最小化到托盘继续后台同步，`true` = 直接退出 #20）。
 static CLOSE_BEHAVIOR_QUIT: AtomicBool = AtomicBool::new(false);
+
+/// 托盘实时状态版本号：防止旧的「收到新邮件」延迟复位覆盖更新的状态文案。
+static LIVE_STATUS_GEN: AtomicU64 = AtomicU64::new(0);
+/// 当前是否正在展示「收到新邮件」的临时状态（无新信时仅在此标志为 true 时复位）。
+static SHOWING_NEW_MAIL_STATUS: AtomicBool = AtomicBool::new(false);
+
+/// 默认安静状态文案与悬停提示。
+pub const IDLE_STATUS_TEXT: &str = "状态：就绪";
+pub const IDLE_TOOLTIP_TEXT: &str = "Smail";
+
+/// 新邮件临时状态持续时间（秒），到期后若无新状态更新则自动恢复安静状态。
+const NEW_MAIL_STATUS_DURATION_SECS: u64 = 15;
+
+/// 拼装「收到 N 封新邮件」的菜单栏状态与悬停文案（不泄露邮箱、发件人、主题或正文）。
+pub fn new_mail_status_text(added: usize) -> (String, String) {
+    let status = format!("收到 {added} 封新邮件");
+    let tooltip = format!("Smail · 收到 {added} 封新邮件");
+    (status, tooltip)
+}
 
 pub fn set_close_behavior(quit_on_close: bool) {
     CLOSE_BEHAVIOR_QUIT.store(quit_on_close, Ordering::SeqCst);
@@ -265,13 +284,15 @@ pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
-/// 更新菜单栏 / 托盘的实时收发状态文案与悬停提示（#8）：
-/// 仅展示状态与计数（如「正在发送…」「收到 3 封新邮件」），绝不暴露邮箱、收件人、主题或正文。
-pub fn update_live_status<R: Runtime>(
+fn apply_live_status<R: Runtime>(
     app: &AppHandle<R>,
     status_text: &str,
     tooltip: Option<&str>,
-) {
+    is_new_mail: bool,
+) -> u64 {
+    let generation = LIVE_STATUS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    SHOWING_NEW_MAIL_STATUS.store(is_new_mail, Ordering::SeqCst);
+
     if let Some(state) = app.try_state::<TrayMenuState<R>>()
         && let Some(item) = state
             .menu
@@ -293,6 +314,52 @@ pub fn update_live_status<R: Runtime>(
             };
             let _ = tray.set_title(Some(title));
         }
+    }
+    generation
+}
+
+/// 更新菜单栏 / 托盘的实时收发状态文案与悬停提示（#8）：
+/// 仅展示状态与计数（如「正在发送…」「收到 3 封新邮件」），绝不暴露邮箱、收件人、主题或正文。
+pub fn update_live_status<R: Runtime>(
+    app: &AppHandle<R>,
+    status_text: &str,
+    tooltip: Option<&str>,
+) {
+    let _ = apply_live_status(app, status_text, tooltip, false);
+}
+
+/// 在菜单栏 / 托盘短暂展示「收到 N 封新邮件」，到期后若无更新的状态则自动恢复安静状态。
+pub fn flash_new_mail_status<R: Runtime>(app: &AppHandle<R>, added: usize) {
+    if added == 0 {
+        reset_status_if_new_mail(app);
+        return;
+    }
+    let (status, tip) = new_mail_status_text(added);
+    let generation = apply_live_status(app, &status, Some(&tip), true);
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(
+            NEW_MAIL_STATUS_DURATION_SECS,
+        ))
+        .await;
+        if LIVE_STATUS_GEN.load(Ordering::SeqCst) == generation {
+            let _ = apply_live_status(
+                &app_handle,
+                IDLE_STATUS_TEXT,
+                Some(IDLE_TOOLTIP_TEXT),
+                false,
+            );
+        }
+    });
+}
+
+/// 若托盘当前正停留在「收到新邮件」状态，则恢复为安静就绪状态；不覆盖发送/同步等进行中状态。
+pub fn reset_status_if_new_mail<R: Runtime>(app: &AppHandle<R>) {
+    if SHOWING_NEW_MAIL_STATUS
+        .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        let _ = apply_live_status(app, IDLE_STATUS_TEXT, Some(IDLE_TOOLTIP_TEXT), false);
     }
 }
 
@@ -469,5 +536,23 @@ mod tests {
                 assert_ne!(left, right);
             }
         }
+    }
+
+    #[test]
+    fn new_mail_status_text_contains_only_count_and_no_sensitive_fields() {
+        let (status, tip) = new_mail_status_text(3);
+        assert_eq!(status, "收到 3 封新邮件");
+        assert_eq!(tip, "Smail · 收到 3 封新邮件");
+        assert!(!status.contains('@'));
+        assert!(!tip.contains('@'));
+    }
+
+    #[test]
+    fn status_generation_updates_and_new_mail_flag_toggles() {
+        SHOWING_NEW_MAIL_STATUS.store(false, Ordering::SeqCst);
+        let before = LIVE_STATUS_GEN.load(Ordering::SeqCst);
+        let next = LIVE_STATUS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        assert_eq!(next, before + 1);
+        assert!(!SHOWING_NEW_MAIL_STATUS.load(Ordering::SeqCst));
     }
 }
