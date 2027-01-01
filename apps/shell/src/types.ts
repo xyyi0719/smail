@@ -323,10 +323,37 @@ export interface AttachmentDownload {
   cached: boolean;
 }
 
-/** 同步结果（对应 `cmd::SyncResult`）。 */export interface SyncResult {
+/** 同步结果（对应 `cmd::SyncResult`）。 */
+export interface SyncResult {
   folders: number;
   added: number;
   removed: number;
+  /** 收件箱（INBOX）真实新增封数（排除首次同步与 epoch 切换）。 */
+  inboxAdded?: number;
+}
+
+/** 系统通知权限状态。 */
+export type NotificationPermissionStatus =
+  | "granted"
+  | "denied"
+  | "prompt"
+  | "unsupported";
+
+/** 测试系统通知横幅的返回结果。 */
+export interface TestNotificationResult {
+  permission: NotificationPermissionStatus;
+  sent: boolean;
+  message: string;
+}
+
+/** 后端派发的新邮件到达事件（`sync://new-mail`）。 */
+export interface NewMailEventPayload {
+  accountId: string;
+  email: string;
+  added: number;
+  source: "poll" | "manual";
+  focused: boolean;
+  systemNotified: boolean;
 }
 
 /** 应用基本信息（对应 Rust 侧的 `AppInfo`）。 */

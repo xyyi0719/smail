@@ -107,6 +107,10 @@ import {
   toggleTodoDone,
   type MailTodo,
 } from "./todoAndContacts";
+import {
+  loadNotificationSettings,
+  shouldShowInAppNewMailNotice,
+} from "./efficiency";
 import type {
   Account,
   FlagIntentResult,
@@ -115,6 +119,7 @@ import type {
   MailFilter,
   Message,
   MessageBody,
+  NewMailEventPayload,
   Notice,
   SyncResult,
   SyncState,
@@ -141,8 +146,10 @@ const ACCOUNT_EVENTS = [
 
 const SYNC_EVENT = "sync://state-changed";
 const SYNC_ERROR_EVENT = "sync://error";
+const NEW_MAIL_EVENT = "sync://new-mail";
 const OPS_CHANGED_EVENT = "operations://changed";
 const SYNC_DONE_STATE = "online";
+const NEW_MAIL_AGG_WINDOW_MS = 1_500;
 
 /** Rust 侧 `AppEvent` 采用 adjacent tagging + snake_case 字段。 */
 type SyncStateEvent = {
@@ -410,6 +417,11 @@ function App() {
   const [message, setMessage] = useState<Message | null>(null);
   const [syncingAccountIds, setSyncingAccountIds] = useState<Set<string>>(() => new Set());
   const syncingAccountsRef = useRef<Set<string>>(new Set());
+  const manualSyncSuppressRef = useRef<Map<string, number>>(new Map());
+  const newMailAggRef = useRef<{ count: number; timer: number | null }>({
+    count: 0,
+    timer: null,
+  });
   const syncing = syncingAccountIds.size > 0;
   const currentAccountSyncing = Boolean(accountId && syncingAccountIds.has(accountId));
 
@@ -529,6 +541,36 @@ function App() {
   const showNotice = useCallback((next: Notice, action?: ToastAction) => {
     setNotice(next);
     setNoticeAction(action ?? null);
+  }, []);
+
+  /**
+   * 聚合短窗口内的多账号新邮件到达提示，单条气泡展示「收到 N 封新邮件」，不刷屏且不泄露隐私。
+   */
+  const pushNewMailNotice = useCallback(
+    (added: number) => {
+      if (added <= 0) return;
+      const bucket = newMailAggRef.current;
+      bucket.count += added;
+      if (bucket.timer !== null) {
+        window.clearTimeout(bucket.timer);
+      }
+      const total = bucket.count;
+      showNotice({ kind: "ok", text: `收到 ${total} 封新邮件` });
+      bucket.timer = window.setTimeout(() => {
+        newMailAggRef.current.count = 0;
+        newMailAggRef.current.timer = null;
+      }, NEW_MAIL_AGG_WINDOW_MS);
+    },
+    [showNotice],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (newMailAggRef.current.timer !== null) {
+        window.clearTimeout(newMailAggRef.current.timer);
+        newMailAggRef.current.timer = null;
+      }
+    };
   }, []);
 
   const activeAccount = useMemo(
@@ -846,6 +888,30 @@ function App() {
       }
     });
 
+    register<NewMailEventPayload>(NEW_MAIL_EVENT, (event) => {
+      const payload = event.payload;
+      if (!payload || !payload.accountId || typeof payload.added !== "number" || payload.added <= 0) {
+        return;
+      }
+      if (
+        payload.source === "manual" &&
+        (manualSyncSuppressRef.current.get(payload.accountId) ?? 0) > Date.now()
+      ) {
+        return;
+      }
+      const settings = loadNotificationSettings();
+      if (
+        !shouldShowInAppNewMailNotice(settings, {
+          accountId: payload.accountId,
+          focused: Boolean(payload.focused),
+          systemNotified: Boolean(payload.systemNotified),
+        })
+      ) {
+        return;
+      }
+      pushNewMailNotice(payload.added);
+    });
+
     register<SyncErrorEvent>(SYNC_ERROR_EVENT, (event) => {
       const accId = event.payload?.payload?.account_id;
       const msg = event.payload?.payload?.message;
@@ -959,6 +1025,7 @@ function App() {
     nextFolderCountSeq,
     recordFolderCount,
     recordLastSyncAt,
+    pushNewMailNotice,
   ]);
 
   useEffect(() => {
@@ -1278,7 +1345,11 @@ function App() {
   );
 
   const handleSynced = useCallback(
-    async (result: SyncResult, syncedAccountId?: string) => {
+    async (
+      result: SyncResult,
+      syncedAccountId?: string,
+      options?: { quiet?: boolean },
+    ) => {
       const targetId = syncedAccountId ?? activeScopeRef.current.accountId;
       if (targetId) {
         recordLastSyncAt(targetId, Date.now());
@@ -1378,10 +1449,12 @@ function App() {
           }
         }
       }
-      showNotice({
-        kind: "ok",
-        text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
-      });
+      if (!options?.quiet) {
+        showNotice({
+          kind: "ok",
+          text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
+        });
+      }
     },
     [
       showNotice,
@@ -1408,13 +1481,19 @@ function App() {
   const handleNotice = useCallback((n: Notice) => showNotice(n), [showNotice]);
 
   const handleSyncAccount = useCallback(
-    async (targetAccountId: string) => {
+    async (
+      targetAccountId: string,
+      options?: { quiet?: boolean },
+    ): Promise<SyncResult | null> => {
       if (!targetAccountId || syncingAccountsRef.current.has(targetAccountId)) {
-        return;
+        return null;
       }
       syncingAccountsRef.current.add(targetAccountId);
       setSyncingAccountIds(new Set(syncingAccountsRef.current));
       setSyncStates((prev) => ({ ...prev, [targetAccountId]: "syncing" }));
+      if (options?.quiet) {
+        manualSyncSuppressRef.current.set(targetAccountId, Date.now() + 30_000);
+      }
       try {
         const result = await invoke<SyncResult>("sync_account", {
           accountId: targetAccountId,
@@ -1429,7 +1508,7 @@ function App() {
           return next;
         });
         if (targetAccountId === activeScopeRef.current.accountId) {
-          await handleSynced(result);
+          await handleSynced(result, targetAccountId, options);
         } else {
           if (activeScopeRef.current.unifiedInboxView) {
             const seq = ++unifiedCountSeqRef.current;
@@ -1447,16 +1526,23 @@ function App() {
             }
           }
           await refresh();
-          showNotice({
-            kind: "ok",
-            text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
-          });
+          if (!options?.quiet) {
+            showNotice({
+              kind: "ok",
+              text: `同步完成：${result.folders} 个文件夹，新增 ${result.added} 封`,
+            });
+          }
         }
+        return result;
       } catch (e) {
         setSyncStates((prev) => ({ ...prev, [targetAccountId]: "failed" }));
         setSyncErrors((prev) => ({ ...prev, [targetAccountId]: String(e) }));
         setError(String(e));
+        return null;
       } finally {
+        if (options?.quiet) {
+          manualSyncSuppressRef.current.set(targetAccountId, Date.now() + 800);
+        }
         syncingAccountsRef.current.delete(targetAccountId);
         setSyncingAccountIds(new Set(syncingAccountsRef.current));
       }
@@ -1474,15 +1560,19 @@ function App() {
         tooltip: "Smail · 正在收信",
       }).catch(() => undefined);
     }
-    await handleSyncAccount(accountId);
+    const result = await handleSyncAccount(accountId, { quiet: true });
+    const inboxAdded = Math.max(0, result?.inboxAdded ?? 0);
+    if (inboxAdded > 0) {
+      pushNewMailNotice(inboxAdded);
+    }
     if (liveOn) {
       void invoke("update_live_activity_status", {
         phase: "idle",
-        text: "状态：就绪",
-        tooltip: "Smail",
+        text: inboxAdded > 0 ? `收到 ${inboxAdded} 封新邮件` : "状态：就绪",
+        tooltip: inboxAdded > 0 ? `Smail · 收到 ${inboxAdded} 封新邮件` : "Smail",
       }).catch(() => undefined);
     }
-  }, [accountId, handleSyncAccount]);
+  }, [accountId, handleSyncAccount, pushNewMailNotice]);
 
   const handleSyncAllAccounts = useCallback(async () => {
     const list = accountsRef.current ?? [];
@@ -1495,15 +1585,27 @@ function App() {
         tooltip: "Smail · 正在同步全部邮箱",
       }).catch(() => undefined);
     }
-    await Promise.all(list.map((acc) => handleSyncAccount(acc.id)));
+    const results = await Promise.all(
+      list.map((acc) => handleSyncAccount(acc.id, { quiet: true })),
+    );
+    const totalInboxAdded = results.reduce(
+      (sum, item) => sum + Math.max(0, item?.inboxAdded ?? 0),
+      0,
+    );
+    if (totalInboxAdded > 0) {
+      pushNewMailNotice(totalInboxAdded);
+    }
     if (liveOn) {
       void invoke("update_live_activity_status", {
         phase: "idle",
-        text: "状态：就绪",
-        tooltip: "Smail",
+        text: totalInboxAdded > 0 ? `收到 ${totalInboxAdded} 封新邮件` : "状态：就绪",
+        tooltip:
+          totalInboxAdded > 0
+            ? `Smail · 收到 ${totalInboxAdded} 封新邮件`
+            : "Smail",
       }).catch(() => undefined);
     }
-  }, [handleSyncAccount]);
+  }, [handleSyncAccount, pushNewMailNotice]);
 
   const ordered = useMemo(
     () =>
@@ -3325,7 +3427,7 @@ function App() {
                 setFilter("all");
                 setMailboxSheetOpen(false);
                 if (accountId && defaultFolderRank(folder) === 0) {
-                  void handleSyncAccount(accountId);
+                  void handleSync();
                 }
               }}
               onSelectStarred={() => {
@@ -3388,7 +3490,7 @@ function App() {
                   setFolderId(folder.id);
                   setFilter("all");
                   if (accountId && defaultFolderRank(folder) === 0) {
-                    void handleSyncAccount(accountId);
+                    void handleSync();
                   }
                 }}
                 onSelectStarred={() => {

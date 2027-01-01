@@ -932,7 +932,7 @@ export default function SettingsModal({
                 )}
 
                 {tab === "notifications" && (
-                  <NotificationsPanel accounts={accounts} />
+                  <NotificationsPanel accounts={accounts} onNotice={onNotice} />
                 )}
 
                 {tab === "ai" && <AiSettingsPanel accounts={accounts} />}
