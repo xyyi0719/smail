@@ -2020,7 +2020,7 @@ pub fn set_window_glass_effect(
             window
                 .set_effects(config)
                 .map_err(|e| format!("设置 macOS 液态玻璃材质失败：{e}"))?;
-            return Ok(true);
+            Ok(true)
         }
 
         #[cfg(windows)]
@@ -2036,7 +2036,7 @@ pub fn set_window_glass_effect(
             window
                 .set_effects(config)
                 .map_err(|e| format!("设置 Windows 毛玻璃材质失败：{e}"))?;
-            return Ok(true);
+            Ok(true)
         }
     }
 

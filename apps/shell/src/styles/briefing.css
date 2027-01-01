@@ -1,0 +1,617 @@
+/* ===========================================================================
+   今日简报与智能分类独立样式（#99 / #100 / #101）
+   - Apple / Google 极简克制审美：统一白底顶栏 + 直角平直下划线页签 + Inset-Grouped 白卡
+   - 全量复用 tokens.css 变量，零硬编码 hex/rgb
+   - 兼容 Android WebView 83：禁用 color-mix()、flex gap、inset:、:has()
+   =========================================================================== */
+
+.shortcuts-dialog.briefing-dialog {
+  width: min(800px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  background: var(--surface-canvas);
+}
+
+/* ---- 极简克制单行顶部栏 ---- */
+.briefing-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 12px 20px;
+  background: var(--surface-paper);
+  flex: none;
+}
+
+.briefing-head-mac {
+  padding-left: 16px;
+}
+
+.briefing-head-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: none;
+}
+
+.briefing-head-mac .briefing-title {
+  margin-left: 14px;
+}
+
+.briefing-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.briefing-head-right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.briefing-head-right > * + * {
+  margin-left: 10px;
+}
+
+/* Apple 轻量无边框分段控制器 */
+.briefing-segmented {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--wash);
+}
+
+.briefing-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 5px 10px;
+  border-radius: 5.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.briefing-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.briefing-seg-btn-active {
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+}
+
+.briefing-updated {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+/* ---- 纯直角平直底栏双页签（显式覆盖 base.css button border-radius） ---- */
+.briefing-tabs {
+  display: flex;
+  align-items: flex-end;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-paper);
+  flex: none;
+}
+
+.briefing-tab {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 8px 2px 10px;
+  margin-right: 22px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.briefing-tab:hover {
+  color: var(--text-primary);
+}
+
+.briefing-tab:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+  border-radius: 0;
+}
+
+.briefing-tab-active {
+  color: var(--text-primary);
+  border-bottom-color: var(--text-primary);
+  font-weight: 600;
+}
+
+.briefing-tab-count {
+  margin-left: 5px;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--text-tertiary);
+}
+
+.briefing-tab-active .briefing-tab-count {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+/* ---- 主体滚动区 ---- */
+.briefing-content {
+  padding: 18px 20px 22px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  background: var(--surface-canvas);
+}
+
+/* ---- 克制无框自然语言摘要（仅存在重点事项时渲染） ---- */
+.briefing-summary-banner {
+  padding: 0 0 0 10px;
+  margin-bottom: 14px;
+  border: 0;
+  border-left: 2px solid var(--line-strong);
+  background: transparent;
+}
+
+.briefing-summary-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.briefing-summary-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-tertiary);
+}
+
+/* ---- 今日重点分组栅格（Apple Inset-Grouped 白卡） ---- */
+.briefing-focus-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-column-gap: 14px;
+  grid-row-gap: 14px;
+  align-items: start;
+}
+
+.briefing-focus-grid-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.briefing-group-card {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  background: var(--surface-paper);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.briefing-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.briefing-group-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.briefing-group-badge {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+}
+
+.briefing-group-badge-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.briefing-group-badge-neutral {
+  background: var(--badge-neutral-bg);
+  color: var(--badge-neutral-ink);
+}
+
+.briefing-focus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  transition: background-color 0.12s ease;
+}
+
+.briefing-group-head + .briefing-focus-row {
+  border-top: 0;
+}
+
+.briefing-focus-row:hover {
+  background: var(--wash);
+}
+
+.briefing-focus-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  margin-right: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.briefing-focus-subject {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-focus-subject-garbled {
+  color: var(--warning);
+}
+
+.briefing-focus-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-focus-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  border-radius: 4px;
+  background: var(--wash);
+  color: var(--text-secondary);
+}
+
+.briefing-focus-tag-warn {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.briefing-row-action {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.briefing-row-action > svg {
+  margin-right: 4px;
+}
+
+.briefing-expand-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 9px 16px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.briefing-expand-btn:hover {
+  background: var(--wash);
+}
+
+/* ---- 空分组极简单行提示（无多余外框胶囊） ---- */
+.briefing-empty-strips {
+  margin-top: 12px;
+  padding: 0 2px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.briefing-empty-strip {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  margin-right: 16px;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+
+/* ---- 唯一极简大留白居中空态（零边框套娃） ---- */
+.briefing-empty-state {
+  padding: 56px 20px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.briefing-empty-state-icon {
+  color: var(--text-tertiary);
+  margin-bottom: 12px;
+}
+
+.briefing-empty-state-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.briefing-empty-state-desc {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.briefing-empty-cta {
+  margin-top: 16px;
+}
+
+/* ---- 智能分类页签 ---- */
+.briefing-cats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.briefing-cats > * {
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+
+.briefing-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.briefing-toolbar > * {
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+
+/* 独立单测未传入 onNotice 时的轻量回退提示 */
+.briefing-notice {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.briefing-notice-action {
+  margin-left: 10px;
+  flex: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-canvas);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.briefing-list {
+  border-radius: var(--radius-md);
+  background: var(--surface-paper);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+.briefing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  transition: background-color 0.12s ease;
+}
+
+.briefing-row:first-child {
+  border-top: 0;
+}
+
+.briefing-row:hover {
+  background: var(--wash);
+}
+
+.briefing-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+  margin-right: 12px;
+}
+
+.briefing-row-subject {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-row-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-row-controls {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.briefing-remember-btn {
+  margin-right: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-canvas);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.briefing-remember-btn:hover {
+  background: var(--wash);
+}
+
+.briefing-cat-select {
+  flex: none;
+  max-width: 175px;
+}
+
+/* ---- 窄窗口响应式（≤760px） ---- */
+@media (max-width: 760px) {
+  .shortcuts-dialog.briefing-dialog {
+    width: 96vw;
+    max-height: 90vh;
+  }
+
+  .briefing-head {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+
+  .briefing-head-right {
+    margin-top: 8px;
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .briefing-head-right > * + * {
+    margin-left: 0;
+  }
+
+  .briefing-head-right > * {
+    margin-right: 8px;
+    margin-bottom: 4px;
+  }
+
+  .briefing-tabs {
+    padding: 0 14px;
+  }
+
+  .briefing-content {
+    padding: 14px 14px 18px;
+  }
+
+  .briefing-focus-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .briefing-empty-state {
+    padding: 40px 16px;
+  }
+
+  .briefing-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .briefing-row-main {
+    width: 100%;
+    margin-right: 0;
+    margin-bottom: 8px;
+  }
+
+  .briefing-row-controls {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .briefing-remember-btn {
+    margin-bottom: 6px;
+  }
+
+  .briefing-cat-select {
+    max-width: 100%;
+    width: 100%;
+  }
+}

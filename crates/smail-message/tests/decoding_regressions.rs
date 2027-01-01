@@ -290,3 +290,42 @@ fn a_normal_long_subject_round_trips_unchanged() {
 
     assert_eq!(parsed.subject.as_deref(), Some(subject.as_str()));
 }
+
+// ---------------------------------------------------------------------------
+// R63：没编码的 8-bit 头（GBK 原始字节）被 `from_utf8_lossy` 打成连续 U+FFFD
+// ---------------------------------------------------------------------------
+
+#[test]
+fn raw_gbk_subject_header_is_decoded_not_mangled() {
+    // 国内邮箱偶尔不按 RFC 2047 编码，直接把 GBK 字节塞进头里。
+    // 「中文主题」的 GBK 是 D6 D0 CE C4 D6 F7 CC E2——全不是合法 UTF-8，
+    // 旧的 `split_head_body` 在进 `decode_encoded_words` **之前**就把它
+    // 打成连续 U+FFFD（#101：简报里部分主题/发件人连续乱码，不可逆转）。
+    let raw = b"From: a@example.com\r\nSubject: \xD6\xD0\xCE\xC4\xD6\xF7\xCC\xE2\r\n\r\nbody";
+
+    let parsed = smail_message::parse_headers(raw);
+
+    assert_eq!(parsed.subject.as_deref(), Some("中文主题"));
+}
+
+#[test]
+fn raw_gbk_sender_display_name_is_decoded_not_mangled() {
+    // 同一根因打在发件人上：显示名是 GBK 原始字节。
+    let raw = b"From: \xB1\xA8\xB8\xE6 <report@example.com>\r\nSubject: hi\r\n\r\nbody";
+
+    let parsed = smail_message::parse_headers(raw);
+
+    let from = parsed.from.into_iter().next().expect("应当解出发件人");
+    assert_eq!(from.name.as_deref(), Some("报告"));
+    assert_eq!(from.email, "report@example.com");
+}
+
+#[test]
+fn raw_utf8_header_still_decodes_as_utf8() {
+    // 反向保护：没编码的 **UTF-8** 头（合法多字节序列）不走猜测路径，原样保留。
+    let raw = "From: a@example.com\r\nSubject: 中文主题\r\n\r\nbody";
+
+    let parsed = smail_message::parse_headers(raw.as_bytes());
+
+    assert_eq!(parsed.subject.as_deref(), Some("中文主题"));
+}
