@@ -253,4 +253,39 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
     fireEvent.click(screen.getByText("请周五前确认报价"));
     expect(onOpen).toHaveBeenCalledWith(msgs[0]);
   });
+
+  it("#15 & #99：传入 onNotice 时，简报 AI 已读提醒外抛给全局气泡且不渲染内部横条", () => {
+    const onNotice = vi.fn();
+    const msgs = [
+      makeMessage({
+        id: "m1",
+        uid: 1,
+        from: [{ name: "Client", email: "client@corp.com" }],
+        subject: "请周五前确认报价",
+        flags: 0,
+      }),
+    ];
+
+    render(
+      <HomeBriefingModal
+        open
+        onOpenChange={() => {}}
+        accountId="acc-1"
+        messages={msgs}
+        onOpenMessage={() => {}}
+        onAddTodo={() => {}}
+        onNotice={onNotice}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("briefing-tab-classify"));
+    fireEvent.click(screen.getByTestId("briefing-mark-ai-read-btn"));
+    expect(screen.queryByTestId("briefing-notice")).toBeNull();
+    expect(onNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "ok",
+        text: expect.stringContaining("未改动服务器未读状态"),
+      }),
+    );
+  });
 });

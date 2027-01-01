@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { CheckCircle2, ListTodo, Sparkle, X } from "./icons";
+import { CheckCircle2, Inbox, ListTodo, X } from "./icons";
 import {
   MAIL_CATEGORY_LABELS,
   addSenderCategoryRule,
@@ -21,7 +21,7 @@ import {
 import { formatRowTime, pickTime } from "../time";
 import type { MailTodo } from "../todoAndContacts";
 import { detectPlatform } from "./SettingsModal";
-import { isUnread, type Account, type Message } from "../types";
+import { isUnread, type Account, type Message, type Notice } from "../types";
 import "../styles/briefing.css";
 
 interface Props {
@@ -37,6 +37,7 @@ interface Props {
   onJumpToMessage?: (target: { accountId: string; folderId: string; uid: number }) => void;
   onMarkMessagesRead?: (msgs: Message[]) => void | Promise<void>;
   onOpenSubscriptions?: () => void;
+  onNotice?: (notice: Notice) => void;
 }
 
 type TimeRange = "today" | "7d" | "all";
@@ -63,11 +64,10 @@ function formatUpdatedClock(date: Date): string {
 
 /**
  * 首页「今日简报与智能分类」（#99 / #100 / #101）：
- * - 紧凑单行顶部栏：关闭键、星光图标、标题、时间范围、邮箱范围与更新时间同排；
- * - 双页签分工：默认首屏「今日重点」（自然语言摘要 + 待回复 / 今天到期 / 重要提醒，
- *   空分组收成极简单行，单组自动占满 100% 宽度，徽章显示真实全量总数并支持展开全部）；
- *   「智能分类」承载分类筛选、零计数胶囊折叠、AI 已读标记、同步已读（显式影响封数）、
- *   纠错下拉与订阅管理。
+ * - 克制极简顶部栏：纯文字标题、Apple 风格轻量分段控制器与淡灰更新时间；
+ * - 直角平直底栏双页签：「今日重点」与「智能分类」；
+ * - 空态仅保留唯一一个大留白居中提示，不重复堆叠摘要横幅；
+ * - 操作提醒优先通过 `onNotice` 外抛至全局气泡，不在弹窗内插入横条。
  */
 export default function HomeBriefingModal({
   open,
@@ -82,6 +82,7 @@ export default function HomeBriefingModal({
   onJumpToMessage,
   onMarkMessagesRead,
   onOpenSubscriptions,
+  onNotice,
 }: Props) {
   const mac = detectPlatform() === "macos";
   const [activeTab, setActiveTab] = useState<BriefingTab>("focus");
@@ -93,8 +94,9 @@ export default function HomeBriefingModal({
   const [aiReadIds, setAiReadIds] = useState<Set<string>>(() => loadAiReadIds());
   const [overrides, setOverrides] = useState(() => loadManualCategoryOverrides());
   const [rules, setRules] = useState(() => loadCategoryRules());
-  const [notice, setNotice] = useState<string | null>(null);
+  const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [lastCorrected, setLastCorrected] = useState<{
+    messageId: string;
     email: string;
     category: MailCategory;
   } | null>(null);
@@ -292,30 +294,45 @@ export default function HomeBriefingModal({
     [counts, selectedCategory],
   );
 
+  const emitNotice = (next: Notice) => {
+    if (onNotice) {
+      onNotice(next);
+      return;
+    }
+    setLocalNotice(next.text);
+  };
+
   const handleMarkCurrentAiRead = () => {
     const ids = visibleList.map((item) => item.msg.id);
     const next = markAiReadIds(ids);
     setAiReadIds(new Set(next));
     setLastCorrected(null);
-    setNotice(
-      `已将当前 ${ids.length} 封标记为「AI 已读」（本地标记，未改动服务器未读状态）。`,
-    );
+    emitNotice({
+      kind: "ok",
+      text: `已将当前 ${ids.length} 封标记为「AI 已读」（本地标记，未改动服务器未读状态）。`,
+    });
   };
 
   const handleCorrectCategory = (msg: Message, category: MailCategory) => {
     const nextOverrides = setManualCategoryOverride(msg.id, category);
     setOverrides(nextOverrides);
     const senderEmail = msg.from?.[0]?.email?.trim() ?? "";
-    setLastCorrected(senderEmail ? { email: senderEmail, category } : null);
-    setNotice(`已仅将此封邮件改归为「${MAIL_CATEGORY_LABELS[category]}」，重点与计数已即时刷新。`);
+    setLastCorrected(
+      senderEmail ? { messageId: msg.id, email: senderEmail, category } : null,
+    );
+    emitNotice({
+      kind: "ok",
+      text: `已仅将此封邮件改归为「${MAIL_CATEGORY_LABELS[category]}」，重点与计数已即时刷新。`,
+    });
   };
 
   const handleRememberSenderRule = () => {
     if (!lastCorrected) return;
     setRules(addSenderCategoryRule(lastCorrected.email, lastCorrected.category));
-    setNotice(
-      `已记住发件人规则：${lastCorrected.email} → ${MAIL_CATEGORY_LABELS[lastCorrected.category]}。`,
-    );
+    emitNotice({
+      kind: "ok",
+      text: `已记住发件人规则：${lastCorrected.email} → ${MAIL_CATEGORY_LABELS[lastCorrected.category]}。`,
+    });
     setLastCorrected(null);
   };
 
@@ -402,9 +419,14 @@ export default function HomeBriefingModal({
           className="shortcuts-dialog briefing-dialog"
           aria-describedby={undefined}
           data-testid="home-briefing-modal"
+          onInteractOutside={(event) => {
+            if (event.target instanceof Element && event.target.closest(".toast-stack")) {
+              event.preventDefault();
+            }
+          }}
         >
-          {/* 紧凑单行顶部栏 */}
-          <header className="briefing-head">
+          {/* 极简克制单行顶部栏 */}
+          <header className={mac ? "briefing-head briefing-head-mac" : "briefing-head"}>
             <div className="briefing-head-left">
               {mac && (
                 <Dialog.Close
@@ -414,15 +436,7 @@ export default function HomeBriefingModal({
                   <X size={8} strokeWidth={3} aria-hidden="true" />
                 </Dialog.Close>
               )}
-              <Dialog.Title className="briefing-title">
-                <Sparkle
-                  size={16}
-                  weight="duotone"
-                  className="briefing-title-icon"
-                  aria-hidden="true"
-                />
-                <span>今日简报</span>
-              </Dialog.Title>
+              <Dialog.Title className="briefing-title">今日简报</Dialog.Title>
             </div>
 
             <div className="briefing-head-right">
@@ -450,7 +464,7 @@ export default function HomeBriefingModal({
                 ))}
               </div>
 
-              {accounts.length > 1 ? (
+              {accounts.length > 1 && (
                 <div className="briefing-segmented" role="group" aria-label="邮箱范围">
                   <button
                     type="button"
@@ -477,12 +491,6 @@ export default function HomeBriefingModal({
                     全部邮箱
                   </button>
                 </div>
-              ) : (
-                effectiveAccountEmail && (
-                  <span className="briefing-scope-pill" title={effectiveAccountEmail}>
-                    {effectiveAccountEmail}
-                  </span>
-                )
               )}
 
               <span className="briefing-updated">更新于 {updatedLabel}</span>
@@ -528,39 +536,61 @@ export default function HomeBriefingModal({
           <div className="briefing-content">
             {activeTab === "focus" ? (
               <div role="tabpanel" aria-label="今日重点">
-                {/* 1–2 句自然语言摘要 */}
-                <div className="briefing-summary-banner" data-testid="briefing-summary-banner">
-                  <p className="briefing-summary-text">{summarySentence}</p>
-                  {uncertainReplyCount > 0 && (
-                    <p className="briefing-summary-sub">
-                      另有 {uncertainReplyCount} 封往来或未分类邮件待确认是否需要回复，可前往「智能分类」核对。
-                    </p>
-                  )}
-                </div>
-
                 {scopedMessages.length === 0 && dueTodayAll.length === 0 ? (
                   <div className="briefing-empty-state" data-testid="briefing-empty-all">
+                    <Inbox
+                      size={26}
+                      className="briefing-empty-state-icon"
+                      aria-hidden="true"
+                    />
                     <p className="briefing-empty-state-title">当前范围内暂无邮件</p>
                     <p className="briefing-empty-state-desc">
-                      可以切换顶部的时间范围或邮箱范围查看更多邮件。
+                      可切换上方时间范围或邮箱范围查看更多邮件
                     </p>
                   </div>
                 ) : activeGroupCount === 0 ? (
                   <div className="briefing-empty-state" data-testid="briefing-empty-focus">
-                    <p className="briefing-empty-state-title">暂无紧急重点事项</p>
+                    <CheckCircle2
+                      size={26}
+                      className="briefing-empty-state-icon"
+                      aria-hidden="true"
+                    />
+                    <p className="briefing-empty-state-title">今天暂无急需处理的邮件</p>
                     <p className="briefing-empty-state-desc">
-                      已分析当前范围内的 {classified.length} 封邮件，可前往「智能分类」查看全部归类。
+                      已整理当前范围内的 {classified.length} 封邮件
+                      {uncertainReplyCount > 0
+                        ? `，其中 ${uncertainReplyCount} 封待确认是否需回复`
+                        : ""}
                     </p>
+                    <button
+                      type="button"
+                      className="vault-secondary-btn briefing-empty-cta"
+                      data-testid="briefing-goto-classify-btn"
+                      onClick={() => setActiveTab("classify")}
+                    >
+                      查看智能分类
+                    </button>
                   </div>
                 ) : (
-                  <div
-                    data-testid="briefing-focus-grid"
-                    className={
-                      activeGroupCount === 1
-                        ? "briefing-focus-grid briefing-focus-grid-single"
-                        : "briefing-focus-grid"
-                    }
-                  >
+                  <>
+                    {/* 仅存在重点事项时渲染克制的无框自然摘要 */}
+                    <div className="briefing-summary-banner" data-testid="briefing-summary-banner">
+                      <p className="briefing-summary-text">{summarySentence}</p>
+                      {uncertainReplyCount > 0 && (
+                        <p className="briefing-summary-sub">
+                          另有 {uncertainReplyCount} 封往来或未分类邮件待确认是否需要回复，可前往「智能分类」核对。
+                        </p>
+                      )}
+                    </div>
+
+                    <div
+                      data-testid="briefing-focus-grid"
+                      className={
+                        activeGroupCount === 1
+                          ? "briefing-focus-grid briefing-focus-grid-single"
+                          : "briefing-focus-grid"
+                      }
+                    >
                     {needReplyAll.length > 0 && (
                       <section
                         className="briefing-group-card"
@@ -700,7 +730,8 @@ export default function HomeBriefingModal({
                         )}
                       </section>
                     )}
-                  </div>
+                    </div>
+                  </>
                 )}
 
                 {/* 空分组收起成极简单行 */}
@@ -818,9 +849,9 @@ export default function HomeBriefingModal({
                   )}
                 </div>
 
-                {notice && (
+                {!onNotice && localNotice && (
                   <div className="briefing-notice" data-testid="briefing-notice">
-                    <span>{notice}</span>
+                    <span>{localNotice}</span>
                     {lastCorrected && (
                       <button
                         type="button"
@@ -834,13 +865,18 @@ export default function HomeBriefingModal({
                 )}
 
                 {/* 分类明细与纠错 */}
-                <div className="briefing-list">
-                  {visibleList.length === 0 ? (
-                    <div className="briefing-empty-state">
-                      <p className="briefing-empty-state-title">当前分类下没有邮件</p>
-                    </div>
-                  ) : (
-                    (expandedGroups.classify
+                {visibleList.length === 0 ? (
+                  <div className="briefing-empty-state">
+                    <Inbox
+                      size={24}
+                      className="briefing-empty-state-icon"
+                      aria-hidden="true"
+                    />
+                    <p className="briefing-empty-state-title">当前分类下没有邮件</p>
+                  </div>
+                ) : (
+                  <div className="briefing-list">
+                    {(expandedGroups.classify
                       ? visibleList
                       : visibleList.slice(0, CLASSIFY_PREVIEW_LIMIT)
                     ).map(({ msg, cls }) => {
@@ -850,6 +886,8 @@ export default function HomeBriefingModal({
                         sender?.name,
                         sender?.email,
                       );
+                      const showInlineRemember =
+                        Boolean(onNotice) && lastCorrected?.messageId === msg.id;
                       return (
                         <div key={msg.id} className="briefing-row">
                           <button
@@ -865,44 +903,56 @@ export default function HomeBriefingModal({
                               {cls.reason}）
                             </span>
                           </button>
-                          <select
-                            className="settings-select briefing-cat-select"
-                            aria-label={`修改分类 ${displaySubject}`}
-                            value={cls.category}
-                            onChange={(e) =>
-                              handleCorrectCategory(
-                                msg,
-                                e.target.value as MailCategory,
-                              )
-                            }
-                          >
-                            {CATEGORIES.map((c) => (
-                              <option key={c} value={c}>
-                                只改这封：{MAIL_CATEGORY_LABELS[c]}
-                              </option>
-                            ))}
-                          </select>
+                          <div className="briefing-row-controls">
+                            {showInlineRemember && (
+                              <button
+                                type="button"
+                                className="briefing-remember-btn"
+                                data-testid="briefing-remember-rule-btn"
+                                onClick={handleRememberSenderRule}
+                              >
+                                记住发件人规则
+                              </button>
+                            )}
+                            <select
+                              className="settings-select briefing-cat-select"
+                              aria-label={`修改分类 ${displaySubject}`}
+                              value={cls.category}
+                              onChange={(e) =>
+                                handleCorrectCategory(
+                                  msg,
+                                  e.target.value as MailCategory,
+                                )
+                              }
+                            >
+                              {CATEGORIES.map((c) => (
+                                <option key={c} value={c}>
+                                  只改这封：{MAIL_CATEGORY_LABELS[c]}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
                         </div>
                       );
-                    })
-                  )}
-                  {visibleList.length > CLASSIFY_PREVIEW_LIMIT && (
-                    <button
-                      type="button"
-                      className="briefing-expand-btn"
-                      onClick={() =>
-                        setExpandedGroups((prev) => ({
-                          ...prev,
-                          classify: !prev.classify,
-                        }))
-                      }
-                    >
-                      {expandedGroups.classify
-                        ? "收起"
-                        : `展开其余 ${visibleList.length - CLASSIFY_PREVIEW_LIMIT} 封`}
-                    </button>
-                  )}
-                </div>
+                    })}
+                    {visibleList.length > CLASSIFY_PREVIEW_LIMIT && (
+                      <button
+                        type="button"
+                        className="briefing-expand-btn"
+                        onClick={() =>
+                          setExpandedGroups((prev) => ({
+                            ...prev,
+                            classify: !prev.classify,
+                          }))
+                        }
+                      >
+                        {expandedGroups.classify
+                          ? "收起"
+                          : `展开其余 ${visibleList.length - CLASSIFY_PREVIEW_LIMIT} 封`}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

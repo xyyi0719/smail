@@ -1,4 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HomeBriefingModal from "../components/HomeBriefingModal";
 import MessageList from "../components/MessageList";
@@ -331,14 +333,23 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
     fireEvent.click(screen.getByTestId("briefing-toggle-zero-cats"));
     expect(screen.getByTestId("briefing-cat-promotion")).toBeInTheDocument();
 
-    // 手动纠错把 m-fix 改为「推广」，回到「今日重点」后待回复即时清零
+    // 手动纠错把 m-fix 改为「推广」，回到「今日重点」后待回复即时清零，且不再重复渲染摘要横幅
     const select = screen.getByLabelText("修改分类 请确认本周评审时间？");
     fireEvent.change(select, { target: { value: "promotion" } });
     fireEvent.click(screen.getByTestId("briefing-tab-focus"));
     expect(screen.getByTestId("briefing-empty-focus")).toBeInTheDocument();
+    expect(screen.queryByTestId("briefing-summary-banner")).toBeNull();
+    expect(screen.getByText("今天暂无急需处理的邮件")).toBeInTheDocument();
+
+    // 点击空态按钮「查看智能分类」可切回智能分类页签
+    fireEvent.click(screen.getByTestId("briefing-goto-classify-btn"));
+    expect(screen.getByTestId("briefing-tab-classify")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
-  it("#99：无邮件时展示安静空态", () => {
+  it("#99：无邮件时仅展示单一安静空态，不渲染重复摘要框", () => {
     render(
       <HomeBriefingModal
         open
@@ -350,5 +361,85 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
       />,
     );
     expect(screen.getByTestId("briefing-empty-all")).toBeInTheDocument();
+    expect(screen.queryByTestId("briefing-summary-banner")).toBeNull();
+  });
+
+  it("#99：简报样式满足极简审美与 Android WebView 83 约束（直角平直页签、无星光冗余图标、零硬编码色值）", () => {
+    const rawCss: string = readFileSync("src/styles/briefing.css", "utf8");
+    const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
+
+    // 页签显式重置 border-radius: 0，避免继承 base.css button 圆角产生弯角底线
+    const tabRule = css.match(/\.briefing-tab\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(tabRule).toContain("border-radius: 0;");
+
+    // 顶栏 macOS 关闭钮与纯文字标题保持清爽呼吸间距
+    const macTitleRule =
+      css.match(/\.briefing-head-mac\s+\.briefing-title\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(macTitleRule).toContain("margin-left: 14px;");
+
+    // 零硬编码色值与 Android WebView 83 禁用语法检查
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(css).not.toMatch(/\brgba?\s*\(/);
+    expect(css).not.toContain("color-mix(");
+    expect(css).not.toContain(":has(");
+    expect(css).not.toMatch(/\binset\s*:/);
+    expect(css).not.toMatch(/(?:^|[;\s])gap\s*:/);
+
+    // 传入 onNotice 时，所有操作提醒外抛且弹窗内不渲染 .briefing-notice 横条
+    const onNotice = vi.fn();
+    const promoMsg = makeMessage({
+      id: "m-promo",
+      uid: 77,
+      subject: "【广告】新品发布",
+      from: [{ name: "Brand", email: "ads@brand.com" }],
+      flags: 0,
+    });
+    render(
+      <HomeBriefingModal
+        open
+        onOpenChange={() => {}}
+        accountId="acc-1"
+        messages={[promoMsg]}
+        onOpenMessage={() => {}}
+        onAddTodo={() => {}}
+        onNotice={onNotice}
+      />,
+    );
+
+    // 单一空态不重复渲染摘要框
+    expect(screen.getByTestId("briefing-empty-focus")).toBeInTheDocument();
+    expect(screen.queryByTestId("briefing-summary-banner")).toBeNull();
+    // 顶部标题不含旧版星光图标
+    expect(document.querySelector(".briefing-title-icon")).toBeNull();
+
+    // 切换分类页签触发纠错与记住规则，全部通过 onNotice 外抛
+    fireEvent.click(screen.getByTestId("briefing-goto-classify-btn"));
+    fireEvent.click(screen.getByTestId("briefing-mark-ai-read-btn"));
+    expect(onNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "ok",
+        text: expect.stringContaining("未改动服务器未读状态"),
+      }),
+    );
+    expect(screen.queryByTestId("briefing-notice")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("修改分类 【广告】新品发布"), {
+      target: { value: "subscription" },
+    });
+    expect(onNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "ok",
+        text: expect.stringContaining("订阅"),
+      }),
+    );
+    expect(screen.queryByTestId("briefing-notice")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("briefing-remember-rule-btn"));
+    expect(onNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "ok",
+        text: expect.stringContaining("已记住发件人规则"),
+      }),
+    );
   });
 });

@@ -3100,6 +3100,7 @@ function App() {
         onAddTodo={handleAddTodo}
         onJumpToMessage={handleJumpToMessage}
         onOpenSubscriptions={() => setSubscriptionsOpen(true)}
+        onNotice={showNotice}
         onMarkMessagesRead={async (msgs) => {
           for (const m of msgs) {
             await handleSetFlag(m, "seen", true, { silent: true });
