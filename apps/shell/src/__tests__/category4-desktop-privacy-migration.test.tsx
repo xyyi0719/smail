@@ -187,6 +187,56 @@ describe("第 4 类验收：偏好设置、用量统计、邮件迁移、多窗�
     });
   });
 
+  it("#93：Touch ID 取消或不可用时给出清晰反馈并支持再次验证或口令兜底", async () => {
+    let attempt = 0;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "has_app_lock_passcode") return true;
+      if (cmd === "authenticate_system_user") {
+        attempt += 1;
+        if (attempt === 1) {
+          return {
+            supported: true,
+            authenticated: false,
+            method: "macos_local_auth",
+            status: "cancelled",
+            message: "已取消 Touch ID 验证，可再次使用指纹或输入本机解锁口令解锁。",
+          };
+        }
+        return {
+          supported: false,
+          authenticated: false,
+          method: "passcode",
+          status: "unavailable",
+          message: "当前系统环境不可用 Touch ID 或系统密码验证，请使用本机解锁口令。",
+        };
+      }
+      return false;
+    });
+    const onUnlocked = vi.fn();
+    render(<AppLockOverlay locked onUnlocked={onUnlocked} />);
+
+    await screen.findByTestId("app-lock-unlock-input");
+    fireEvent.click(screen.getByTestId("app-lock-system-auth-btn"));
+    await waitFor(() => {
+      const err = screen.getByTestId("app-lock-error");
+      expect(err).toHaveTextContent("已取消 Touch ID 验证");
+      expect(err).toHaveAttribute("data-auth-status", "cancelled");
+    });
+    expect(screen.getByTestId("app-lock-system-auth-btn")).toHaveTextContent(
+      "再次使用 Touch ID",
+    );
+    expect(onUnlocked).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("app-lock-system-auth-btn"));
+    await waitFor(() => {
+      const err = screen.getByTestId("app-lock-error");
+      expect(err).toHaveTextContent("不可用 Touch ID");
+      expect(err).toHaveAttribute("data-auth-status", "unavailable");
+    });
+    expect(screen.getByTestId("app-lock-unlock-input")).toBeInTheDocument();
+    expect(onUnlocked).not.toHaveBeenCalled();
+  });
+
   it("#29 & #38：替身地址管理、回复保留原身份、仅转收别名暂停发信且支持写信独立窗口", async () => {
     const acc = makeAccount({ id: "acc-1", email: "main@example.com" });
     render(<AccountAliasesSection accountId={acc.id} primaryEmail={acc.email} />);
