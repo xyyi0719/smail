@@ -542,4 +542,48 @@ mod tests {
     fn unparsable_date_is_none() {
         assert_eq!(parse_rfc5322_date("不是日期"), None);
     }
+
+    #[test]
+    fn parses_raw_unencoded_gbk_headers() {
+        // “测试主题” / “张三” 的原始 GBK 字节（未做 RFC 2047 编码）。
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"Subject: ");
+        raw.extend_from_slice(&[0xB2, 0xE2, 0xCA, 0xD4, 0xD6, 0xF7, 0xCC, 0xE2]);
+        raw.extend_from_slice(b"\r\nFrom: \"");
+        raw.extend_from_slice(&[0xD5, 0xC5, 0xC8, 0xFD]);
+        raw.extend_from_slice(b"\" <zhangsan@example.com>\r\n\r\n");
+
+        let headers = parse_headers(&raw);
+        assert_eq!(headers.subject.as_deref(), Some("测试主题"));
+        assert_eq!(headers.from.len(), 1);
+        assert_eq!(headers.from[0].name.as_deref(), Some("张三"));
+        assert_eq!(headers.from[0].email, "zhangsan@example.com");
+    }
+
+    #[test]
+    fn parses_folded_raw_gb18030_subject_header() {
+        // “中文” + folded “主题” 的原始 GB18030 字节。
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"Subject: ");
+        raw.extend_from_slice(&[0xD6, 0xD0, 0xCE, 0xC4]);
+        raw.extend_from_slice(b"\r\n ");
+        raw.extend_from_slice(&[0xD6, 0xF7, 0xCC, 0xE2]);
+        raw.extend_from_slice(b"\r\n\r\n");
+
+        let headers = parse_headers(&raw);
+        assert_eq!(headers.subject.as_deref(), Some("中文 主题"));
+    }
+
+    #[test]
+    fn parses_utf8_subject_alongside_raw_gbk_sender() {
+        // Subject 是标准 UTF-8 RFC 2047，From 是原始未编码 GBK 字节。
+        let mut raw = Vec::new();
+        raw.extend_from_slice(b"Subject: =?UTF-8?B?5Li76aKY?=\r\nFrom: ");
+        raw.extend_from_slice(&[0xB1, 0xA8, 0xB8, 0xE6]);
+        raw.extend_from_slice(b" <report@example.com>\r\n\r\n");
+
+        let headers = parse_headers(&raw);
+        assert_eq!(headers.subject.as_deref(), Some("主题"));
+        assert_eq!(headers.from[0].name.as_deref(), Some("报告"));
+    }
 }

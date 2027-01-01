@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Bell, Plus, Trash2 } from "./icons";
+import { useCallback, useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { Bell, Plus, RefreshCw, Trash2 } from "./icons";
 import {
   evaluateNotificationDecision,
   loadNotificationSettings,
@@ -8,24 +9,114 @@ import {
   type BadgeCountMode,
   type NotificationSettings,
 } from "../efficiency";
-import type { Account } from "../types";
+import type {
+  Account,
+  Notice,
+  NotificationPermissionStatus,
+  TestNotificationResult,
+} from "../types";
+
+const PERMISSION_LABELS: Record<NotificationPermissionStatus, string> = {
+  granted: "已开启",
+  denied: "未授权（请在系统设置中开启 Smail 通知）",
+  prompt: "需请求权限",
+  unsupported: "当前环境不支持",
+};
 
 /**
- * 设置 → 通知管理面板（#18）：
- * 按账号控制新信提醒（全部 / 仅 VIP / 关闭）、VIP 发件人、跨夜勿扰时段、锁屏隐藏正文与样信模拟预览。
+ * 设置 → 通知管理面板（#18 / #94）：
+ * 系统通知权限检测与测试提醒、按账号控制新信提醒（全部 / 仅 VIP / 关闭）、VIP 发件人、
+ * 跨夜勿扰时段、锁屏隐藏正文与样信模拟预览。
  */
 export default function NotificationsPanel({
   accounts = [],
+  onNotice,
 }: {
   accounts?: Account[];
+  onNotice?: (notice: Notice) => void;
 }) {
   const [cfg, setCfg] = useState<NotificationSettings>(() =>
     loadNotificationSettings(),
   );
+  const [permissionStatus, setPermissionStatus] =
+    useState<NotificationPermissionStatus | null>(null);
+  const [checkingPermission, setCheckingPermission] = useState(false);
+  const [testingSystem, setTestingSystem] = useState(false);
+  const [testFeedback, setTestFeedback] = useState<string | null>(null);
   const [vipInput, setVipInput] = useState("");
   const [simAccountId, setSimAccountId] = useState(accounts[0]?.id ?? "");
   const [simSender, setSimSender] = useState("boss@company.com");
   const [simHour, setSimHour] = useState(23);
+
+  const refreshPermissionStatus = useCallback(async () => {
+    setCheckingPermission(true);
+    try {
+      const status = await invoke<NotificationPermissionStatus>(
+        "get_notification_permission_status",
+      );
+      setPermissionStatus(
+        status === "granted" ||
+          status === "denied" ||
+          status === "prompt" ||
+          status === "unsupported"
+          ? status
+          : "unsupported",
+      );
+    } catch {
+      setPermissionStatus("unsupported");
+    } finally {
+      setCheckingPermission(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void invoke<NotificationPermissionStatus>("get_notification_permission_status")
+      .then((status) => {
+        if (cancelled) return;
+        setPermissionStatus(
+          status === "granted" ||
+            status === "denied" ||
+            status === "prompt" ||
+            status === "unsupported"
+            ? status
+            : "unsupported",
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPermissionStatus("unsupported");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleTestInApp = () => {
+    const text = "收到 1 封新邮件（测试）";
+    onNotice?.({ kind: "ok", text });
+    setTestFeedback(`已触发应用内气泡：${text}`);
+  };
+
+  const handleTestSystem = async () => {
+    setTestingSystem(true);
+    setTestFeedback(null);
+    try {
+      const result = await invoke<TestNotificationResult>("send_test_notification");
+      setPermissionStatus(result.permission);
+      setTestFeedback(result.message);
+      onNotice?.({
+        kind: result.sent ? "ok" : "warn",
+        text: result.message,
+      });
+    } catch (e) {
+      const msg = `发送测试通知失败：${String(e)}`;
+      setTestFeedback(msg);
+      onNotice?.({ kind: "error", text: msg });
+    } finally {
+      setTestingSystem(false);
+    }
+  };
 
   const update = (next: NotificationSettings) => {
     setCfg(next);
@@ -62,8 +153,70 @@ export default function NotificationsPanel({
     hour: simHour,
   });
 
+  const permissionLabel = permissionStatus
+    ? PERMISSION_LABELS[permissionStatus]
+    : "检测中…";
+
   return (
     <div className="settings-stack" data-testid="notifications-panel">
+      <div className="settings-block">
+        <h4 className="settings-group-label">提醒通道与权限测试</h4>
+        <section className="settings-group">
+          <div className="settings-action-row settings-action-row-stack">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">
+                系统通知权限：
+                <span data-testid="notification-permission-status">
+                  {permissionLabel}
+                </span>
+              </div>
+              <div className="settings-row-desc">
+                前台聚焦时仅展示应用内气泡并短暂更新菜单栏状态；后台或最小化时自动轮询到信会更新菜单栏并发送系统通知横幅（两者互斥，不重复叠弹）。手动刷新无新信时保持安静。
+              </div>
+              <div className="ai-inline-row">
+                <button
+                  type="button"
+                  className="vault-secondary-btn"
+                  data-testid="notification-refresh-status-btn"
+                  disabled={checkingPermission}
+                  onClick={() => void refreshPermissionStatus()}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  {checkingPermission ? "刷新中…" : "刷新状态"}
+                </button>
+                <button
+                  type="button"
+                  className="vault-secondary-btn"
+                  data-testid="notification-test-inapp-btn"
+                  onClick={handleTestInApp}
+                >
+                  <Bell size={13} aria-hidden="true" />
+                  测试应用内气泡
+                </button>
+                <button
+                  type="button"
+                  className="vault-primary-btn"
+                  data-testid="notification-test-system-btn"
+                  disabled={testingSystem}
+                  onClick={() => void handleTestSystem()}
+                >
+                  <Bell size={13} aria-hidden="true" />
+                  {testingSystem ? "发送中…" : "测试系统通知横幅"}
+                </button>
+              </div>
+              {testFeedback && (
+                <p
+                  className="briefing-notice"
+                  data-testid="notification-test-feedback"
+                >
+                  {testFeedback}
+                </p>
+              )}
+            </div>
+          </div>
+        </section>
+      </div>
+
       <div className="settings-block">
         <h4 className="settings-group-label">按账号管理新信提醒</h4>
         <section className="settings-group">

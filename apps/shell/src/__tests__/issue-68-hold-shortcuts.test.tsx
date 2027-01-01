@@ -1,10 +1,14 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  defaultHoldShortcutEnabled,
   getShortcutGroups,
   HOLD_SHORTCUT_DELAY_MS,
+  HOLD_SHORTCUT_ENABLED_KEY,
   isHoldShortcutTriggerKey,
   isMacPlatform,
+  loadHoldShortcutEnabled,
+  saveHoldShortcutEnabled,
 } from "../shortcutsPlatform";
 import { createBackend } from "../test/backend";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
@@ -51,6 +55,7 @@ function makeSimpleBackend() {
 
 afterEach(() => {
   vi.useRealTimers();
+  window.localStorage.clear();
   if (originalPlatformDescriptor) {
     Object.defineProperty(window.navigator, "platform", originalPlatformDescriptor);
   }
@@ -149,9 +154,35 @@ describe("shortcutsPlatform 纯函数", () => {
   });
 });
 
-describe("Issue #68 长按修饰键临时呼出快捷键速查", () => {
-  it("Mac 平台：长按 Meta 450ms 后弹出临时速查表，松开 Meta 立即关闭", async () => {
+describe("Issue #68 / #102 长按修饰键临时呼出快捷键速查", () => {
+  it("Mac 平台默认关闭：长按 Meta 450ms 不弹出双弹窗，且 ? 常驻速查表始终可用", async () => {
     setPlatform("MacIntel");
+    expect(defaultHoldShortcutEnabled(true)).toBe(false);
+    expect(loadHoldShortcutEnabled(true)).toBe(false);
+    const { user, openFolder } = await renderApp(makeSimpleBackend());
+    await openFolder();
+
+    vi.useFakeTimers();
+    fireEvent.keyDown(window, { key: "Meta", metaKey: true, location: 1 });
+    act(() => {
+      vi.advanceTimersByTime(HOLD_SHORTCUT_DELAY_MS + 100);
+    });
+    expect(screen.queryByTestId("shortcuts-dialog")).toBeNull();
+    fireEvent.keyUp(window, { key: "Meta", metaKey: false, location: 1 });
+
+    // 切回真实定时器后验证 ? 常驻速查表不受开关影响
+    vi.useRealTimers();
+    await user.keyboard("?");
+    await settle();
+    const dialog = screen.getByTestId("shortcuts-dialog");
+    expect(dialog).toBeVisible();
+    expect(dialog).not.toHaveAttribute("data-temporary");
+  });
+
+  it("Mac 平台主动开启开关后：长按 Meta 450ms 弹出临时速查表，松开 Meta 立即关闭", async () => {
+    setPlatform("MacIntel");
+    saveHoldShortcutEnabled(true);
+    expect(window.localStorage.getItem(HOLD_SHORTCUT_ENABLED_KEY)).toBe("true");
     const { openFolder } = await renderApp(makeSimpleBackend());
     await openFolder();
 
@@ -186,6 +217,7 @@ describe("Issue #68 长按修饰键临时呼出快捷键速查", () => {
 
   it("Mac 防误触：组合键取消、输入框聚焦不触发、blur 立即取消与关闭、pointerdown 立即关闭", async () => {
     setPlatform("MacIntel");
+    saveHoldShortcutEnabled(true);
     const { openFolder } = await renderApp(makeSimpleBackend());
     await openFolder();
 
@@ -242,8 +274,10 @@ describe("Issue #68 长按修饰键临时呼出快捷键速查", () => {
     expect(screen.queryByTestId("shortcuts-dialog")).toBeNull();
   });
 
-  it("Windows 平台：长按左 Alt 450ms 弹出并在松开时关闭；长按右 Alt 不触发", async () => {
+  it("Windows 平台默认开启：长按左 Alt 450ms 弹出并在松开时关闭；长按右 Alt 不触发", async () => {
     setPlatform("Win32");
+    expect(defaultHoldShortcutEnabled(false)).toBe(true);
+    expect(loadHoldShortcutEnabled(false)).toBe(true);
     const { openFolder } = await renderApp(makeSimpleBackend());
     await openFolder();
 
@@ -301,6 +335,7 @@ describe("Issue #68 长按修饰键临时呼出快捷键速查", () => {
 
   it("移动端窄屏不触发长按修饰键速查", async () => {
     setPlatform("MacIntel");
+    saveHoldShortcutEnabled(true);
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query === "(max-width: 760px)",
       media: query,

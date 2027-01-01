@@ -487,8 +487,14 @@ export function createBackend(options: BackendOptions = {}): Backend {
       if (backend.syncError) {
         throw backend.syncError;
       }
-      return { folders: backend.folders.length, added: 0, removed: 0 };
+      return { folders: backend.folders.length, added: 0, removed: 0, inboxAdded: 0 };
     },
+    get_notification_permission_status: () => "granted",
+    send_test_notification: () => ({
+      permission: "granted",
+      sent: true,
+      message: "测试系统通知横幅已发送。",
+    }),
     get_proxy_settings: () => ({
       mode: "off",
       scheme: "socks5",

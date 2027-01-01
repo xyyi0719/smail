@@ -290,31 +290,64 @@ pub fn split_head_body(bytes: &[u8]) -> (HeaderMap, Vec<u8>) {
         None => (bytes, Vec::new()),
     };
 
-    let text = String::from_utf8_lossy(head);
-    let fields = Vec::new();
-    (parse_header_fields(&text, fields), body)
+    (parse_header_fields(head), body)
 }
 
-/// 解析头字段：折行（以空白开头的续行）并入上一行。
-fn parse_header_fields(text: &str, mut fields: Vec<(String, String)>) -> HeaderMap {
-    for line in text.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
+/// 去掉头字段名/值两端的 ASCII 空白。
+fn trim_header_bytes(bytes: &[u8]) -> &[u8] {
+    let start = bytes
+        .iter()
+        .position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .unwrap_or(bytes.len());
+    let end = bytes
+        .iter()
+        .rposition(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .map(|i| i + 1)
+        .unwrap_or(start);
+    &bytes[start..end]
+}
+
+/// 解码单个头字段的原始字节：合法 UTF-8 直接转字符串，否则走字符集探测解码。
+///
+/// RFC 2047 编码字是纯 ASCII，不会受到影响；国内邮箱常见的未编码原始
+/// GBK / GB18030 / Big5 头字段值则可在进入 `decode_encoded_words` 前完整保留语义。
+fn decode_header_value_bytes(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    crate::charset::decode(bytes, None).0
+}
+
+/// 按原始字节解析头字段：折行（以空白开头的续行）并入上一行，最后逐字段解码。
+fn parse_header_fields(head: &[u8]) -> HeaderMap {
+    let mut raw_fields: Vec<(String, Vec<u8>)> = Vec::new();
+    for raw_line in head.split(|&b| b == b'\n') {
+        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
         if line.is_empty() {
             continue;
         }
-        if line.starts_with(' ') || line.starts_with('\t') {
+        if line.starts_with(b" ") || line.starts_with(b"\t") {
             // 续行：接回上一个字段（RFC 5322 §2.2.3 规定折叠处等价于一个空格）。
-            if let Some((_, value)) = fields.last_mut() {
-                value.push(' ');
-                value.push_str(line.trim());
+            let trimmed = trim_header_bytes(line);
+            if !trimmed.is_empty()
+                && let Some((_, value)) = raw_fields.last_mut()
+            {
+                value.push(b' ');
+                value.extend_from_slice(trimmed);
             }
             continue;
         }
-        let Some((name, value)) = line.split_once(':') else {
+        let Some(colon) = line.iter().position(|&b| b == b':') else {
             continue;
         };
-        fields.push((name.trim().to_string(), value.trim().to_string()));
+        let name = String::from_utf8_lossy(trim_header_bytes(&line[..colon])).into_owned();
+        let value = trim_header_bytes(&line[colon + 1..]).to_vec();
+        raw_fields.push((name, value));
     }
+    let fields = raw_fields
+        .into_iter()
+        .map(|(name, value)| (name, decode_header_value_bytes(&value)))
+        .collect();
     HeaderMap { fields }
 }
 
