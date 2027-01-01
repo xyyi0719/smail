@@ -1,7 +1,11 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 // @ts-expect-error type error without @types/node package
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async () => undefined),
+}));
 import HomeBriefingModal from "../components/HomeBriefingModal";
 import MessageList from "../components/MessageList";
 import TodoModal from "../components/TodoModal";
@@ -15,6 +19,13 @@ import {
 import { classifyMessage, evaluateReplyNeed } from "../mailClassifier";
 import { makeAccount, makeMessage } from "../test/fixtures";
 import { FLAG_ANSWERED, FLAG_SEEN } from "../types";
+
+async function waitForBriefingIdle() {
+  await waitFor(() => {
+    const btn = screen.queryByTestId("briefing-modal-refresh");
+    if (btn) expect(btn).toHaveTextContent("刷新");
+  });
+}
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -57,6 +68,7 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
         onAddTodo={() => {}}
       />,
     );
+    fireEvent.click(screen.getByTestId("briefing-range-all"));
 
     const placeholderBtn = screen.getByText(GARBLED_SUBJECT_PLACEHOLDER);
     expect(placeholderBtn).toBeInTheDocument();
@@ -203,7 +215,7 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
     expect(evaluateReplyNeed(answered, classifyMessage(answered)).level).toBe("none");
   });
 
-  it("#100 & #99：8 封待回复首屏显示 5 封但徽章显示真实总数 8 且可展开其余 3 封；重要提醒不截断；单组占满全宽并收起空分组", () => {
+  it("#100 & #99：8 封待回复首屏显示 5 封但徽章显示真实总数 8 且可展开其余 3 封；重要提醒不截断；单组占满全宽并收起空分组", async () => {
     const now = Date.now();
     const replyMsgs = Array.from({ length: 8 }, (_, idx) =>
       makeMessage({
@@ -246,6 +258,7 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
     fireEvent.click(screen.getByTestId("briefing-expand-reply"));
     expect(within(replyCard).getAllByText("转待办")).toHaveLength(8);
     expect(screen.getByTestId("briefing-expand-reply")).toHaveTextContent("收起");
+    await waitForBriefingIdle();
 
     cleanup();
 
@@ -270,6 +283,7 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
         onAddTodo={() => {}}
       />,
     );
+    await waitForBriefingIdle();
     expect(screen.getByTestId("briefing-count-important")).toHaveTextContent("7");
     fireEvent.click(screen.getByTestId("briefing-expand-important"));
     expect(
@@ -277,7 +291,7 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
     ).toHaveLength(7);
   });
 
-  it("#99 & #100：智能分类独立页签、零计数胶囊折叠、手动纠错即时联动刷新重点与计数", () => {
+  it("#99 & #100：智能分类独立页签、零计数胶囊折叠、手动纠错即时联动刷新重点与计数", async () => {
     const onMarkRead = vi.fn();
     const acc1 = makeAccount({ id: "acc-1", email: "work@corp.com" });
     const acc2 = makeAccount({ id: "acc-2", email: "life@163.com" });
@@ -316,14 +330,15 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
       />,
     );
 
-    // 默认当前邮箱范围：只有 1 封待回复
+    // 默认当前邮箱范围与「今日」范围：只有 1 封待回复
     expect(screen.getByTestId("briefing-summary-banner")).toHaveTextContent("1 封待回复");
 
-    // 切到全部邮箱范围：同时看到重要提醒 1 条
+    // 切到全部邮箱 + 全部历史：同时看到 10 天前的重要提醒 1 条
     fireEvent.click(screen.getByTestId("briefing-scope-all"));
+    fireEvent.click(screen.getByTestId("briefing-range-all"));
     expect(screen.getByTestId("briefing-count-important")).toHaveTextContent("1");
 
-    // 切到「今日」范围：10 天前的发票被过滤
+    // 切回「今日」范围：10 天前的发票被过滤
     fireEvent.click(screen.getByTestId("briefing-range-today"));
     expect(screen.queryByTestId("briefing-group-important")).toBeNull();
 
@@ -347,9 +362,10 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
       "aria-selected",
       "true",
     );
+    await waitForBriefingIdle();
   });
 
-  it("#99：无邮件时仅展示单一安静空态，不渲染重复摘要框", () => {
+  it("#99：无邮件时仅展示单一安静空态，不渲染重复摘要框", async () => {
     render(
       <HomeBriefingModal
         open
@@ -360,11 +376,12 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
         onAddTodo={() => {}}
       />,
     );
+    await waitForBriefingIdle();
     expect(screen.getByTestId("briefing-empty-all")).toBeInTheDocument();
     expect(screen.queryByTestId("briefing-summary-banner")).toBeNull();
   });
 
-  it("#99：简报样式满足极简审美与 Android WebView 83 约束（直角平直页签、无星光冗余图标、零硬编码色值）", () => {
+  it("#99：简报样式满足极简审美与 Android WebView 83 约束（直角平直页签、无星光冗余图标、零硬编码色值）", async () => {
     const rawCss: string = readFileSync("src/styles/briefing.css", "utf8");
     const css = rawCss.replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -405,6 +422,7 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
         onNotice={onNotice}
       />,
     );
+    fireEvent.click(screen.getByTestId("briefing-range-all"));
 
     // 单一空态不重复渲染摘要框
     expect(screen.getByTestId("briefing-empty-focus")).toBeInTheDocument();
@@ -441,5 +459,6 @@ describe("Issues #99 #100 #101：乱码防护、分类/待回复准确性与简�
         text: expect.stringContaining("已记住发件人规则"),
       }),
     );
+    await waitForBriefingIdle();
   });
 });

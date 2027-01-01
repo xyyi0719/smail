@@ -176,6 +176,7 @@ pub fn run() {
             cmd::check_for_update,
             cmd::install_update,
             cmd::list_unified_inbox,
+            cmd::list_briefing_messages,
             cmd::list_all_attachments,
             cmd::storage_usage,
             cmd::export_message_eml,

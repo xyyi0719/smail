@@ -1926,6 +1926,20 @@ pub async fn list_unified_inbox(state: State<'_, AppState>) -> Result<Vec<Messag
         .map_err(|e| user_error(&e))
 }
 
+/// 跨账号日期范围只读简报查询（Issue #89：严格只读，遵循 `allowed_account_ids`）。
+#[tauri::command]
+pub async fn list_briefing_messages(
+    state: State<'_, AppState>,
+    request: crate::service::message::BriefingQueryRequest,
+) -> Result<crate::service::message::BriefingMessagesResponse, String> {
+    let allowed = state.ai.current_settings().allowed_account_ids;
+    state
+        .messages
+        .list_briefing_messages(request, &allowed)
+        .await
+        .map_err(|e| user_error(&e))
+}
+
 /// 跨邮箱列出所有普通附件（自动过滤内联签名图）。
 #[tauri::command]
 pub async fn list_all_attachments(
