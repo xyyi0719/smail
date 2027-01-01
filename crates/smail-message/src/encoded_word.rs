@@ -286,39 +286,71 @@ fn is_printable_ascii(ch: char) -> bool {
     ch.is_ascii() && (ch == ' ' || ch == '\t' || ('!'..='~').contains(&ch))
 }
 
+/// 按声明字符集解码字节；若出现解码错误，尝试用字符集探测回退解码。
+///
+/// 仅在候选编码非 `windows-1252` 且确实无错误或替换符（U+FFFD）更少时采用回退结果，
+/// 避免把真正损坏的字节强行转成拉丁乱码。
+fn decode_bytes_with_fallback(bytes: &[u8], charset_label: &str) -> String {
+    let (text, encoding, had_errors) = charset::decode(bytes, Some(charset_label));
+    if !had_errors {
+        return text;
+    }
+
+    let orig_repl = text.chars().filter(|&ch| ch == '\u{FFFD}').count();
+    let candidate = charset::guess_encoding(bytes);
+    if candidate != encoding && candidate.name() != "windows-1252" {
+        let (alt_text, _, alt_errors) = candidate.decode(bytes);
+        let alt_repl = alt_text.chars().filter(|&ch| ch == '\u{FFFD}').count();
+        if (!alt_errors && orig_repl > 0) || alt_repl < orig_repl {
+            return alt_text.into_owned();
+        }
+    }
+
+    text
+}
+
 /// 解码一个头字段里的所有编码字。
+///
+/// * RFC 2047 §6.2：相邻编码字之间只有空白时丢弃该空白；
+/// * 相邻且规范化字符集相同的编码字先合并原始解码字节，再统一做字符集解码，
+///   避免多字节汉字（UTF-8 / GB18030）被拆分在两个编码字边界上产生 U+FFFD；
+/// * 声明字符集解码报错时尝试回退探测（错标字符集）。
 ///
 /// 不是编码字的部分原样保留。
 pub fn decode_encoded_words(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
-    /// 上一段输出是从哪个编码字解出来的。
-    ///
-    /// RFC 2047 §6.2 只说「两个**编码字**之间只隔空白时，那段空白要丢掉」，
-    /// 与编码字解出来是什么字符**无关**。这里曾经用「输出末尾是不是非 ASCII」
-    /// 去猜相邻关系：一旦前一个编码字解出纯 ASCII（很常见——
-    /// `=?utf-8?B?UmU6IA==?=` 解出来是 `Re: `），「相邻」就判不出来，
-    /// 中间那段本该丢掉的空白被保留，主题里多出一个空格（R60）。
+
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Previous {
         /// 输出里还没有东西。
         Nothing,
         /// 上一段是编码字。
         EncodedWord,
-        /// 上一段是明文（或者被跳过的空白，见下）。
+        /// 上一段是明文。
         Plain,
     }
     let mut previous = Previous::Nothing;
+    // 暂存待解码的连续同字符集编码字：(规范化字符集标签, 合并后的原始字节)。
+    let mut pending: Option<(String, Vec<u8>)> = None;
+
+    let flush_pending = |out: &mut String, pending: &mut Option<(String, Vec<u8>)>| {
+        if let Some((label, bytes)) = pending.take() {
+            out.push_str(&decode_bytes_with_fallback(&bytes, &label));
+        }
+    };
 
     loop {
         let Some(start) = rest.find("=?") else {
+            flush_pending(&mut out, &mut pending);
             out.push_str(rest);
             break;
         };
 
         // 编码字必须是 `=?charset?enc?text?=`。
         let Some(parsed) = parse_encoded_word(&rest[start..]) else {
-            // 不是合法的编码字 → 把 `=?` 当普通文本，继续找下一个。
+            // 不是合法的编码字 → 先刷出暂存字节，再把 `=?` 当普通文本继续扫描。
+            flush_pending(&mut out, &mut pending);
             out.push_str(&rest[..start + 2]);
             rest = &rest[start + 2..];
             previous = Previous::Plain;
@@ -328,25 +360,36 @@ pub fn decode_encoded_words(input: &str) -> String {
         let (charset_label, encoded, text, consumed) = parsed;
 
         // 编码字**前面**的空白：如果上一段输出是编码字，按 RFC 2047 §6.2 丢掉。
-        //
-        // 这里**不改** `previous`：编码字与编码字之间的连接是「穿过空白」的
-        // 直接相邻（所以三四个编码字之间的每一段空白都要丢），
-        // 而紧跟在后面的那个编码字自己就会把 `previous` 设回 `EncodedWord`。
         let before = &rest[..start];
         if !before.is_empty() && !before.chars().all(char::is_whitespace) {
-            // 中间有非空白内容 → 不是「相邻」，原样保留。
+            // 中间有非空白内容 → 不是「相邻」，先刷出上一段再保留中间明文。
+            flush_pending(&mut out, &mut pending);
             out.push_str(before);
         } else if previous != Previous::EncodedWord {
-            // 前面没有编码字（或者是明文）→ 这是明文与编码字之间的空白，保留。
+            // 前面没有编码字（或者是明文）→ 保留分隔空白。
+            flush_pending(&mut out, &mut pending);
             out.push_str(before);
         }
 
-        // 解码。
+        // 解码出原始字节：同字符集且相邻则合并后再统一按字符集解码。
         let bytes = match encoded {
             Encoding::Base64 => transfer::decode_base64(text.as_bytes()),
             Encoding::QuotedPrintable => transfer::decode_q_encoded_word(text.as_bytes()),
         };
-        out.push_str(&charset::decode_lossy(&bytes, Some(&charset_label)));
+
+        match pending.take() {
+            Some((prev_label, mut prev_bytes)) if prev_label == charset_label => {
+                prev_bytes.extend_from_slice(&bytes);
+                pending = Some((prev_label, prev_bytes));
+            }
+            Some((prev_label, prev_bytes)) => {
+                out.push_str(&decode_bytes_with_fallback(&prev_bytes, &prev_label));
+                pending = Some((charset_label, bytes));
+            }
+            None => {
+                pending = Some((charset_label, bytes));
+            }
+        }
         previous = Previous::EncodedWord;
 
         rest = &rest[start + consumed..];
@@ -461,5 +504,66 @@ mod tests {
         let input = "=?UTF-8?X?5Li76aKY?=";
 
         assert_eq!(decode_encoded_words(input), input);
+    }
+
+    #[test]
+    fn split_multibyte_utf8_across_adjacent_encoded_words() {
+        // “中文” UTF-8 = [E4, B8, AD, E6, 96, 87]，刻意劈在“中”字中间：[E4, B8] + [AD, E6, 96, 87]
+        let part1 = transfer::encode_base64(&[0xE4, 0xB8]);
+        let part2 = transfer::encode_base64(&[0xAD, 0xE6, 0x96, 0x87]);
+        let input = format!("=?UTF-8?B?{part1}?= =?UTF-8?B?{part2}?=");
+
+        assert_eq!(decode_encoded_words(&input), "中文");
+    }
+
+    #[test]
+    fn split_multibyte_gb18030_across_adjacent_encoded_words() {
+        // “中文” GB18030/GBK = [D6, D0, CE, C4]，劈在“中”字中间：[D6] + [D0, CE, C4]
+        let part1 = transfer::encode_base64(&[0xD6]);
+        let part2 = transfer::encode_base64(&[0xD0, 0xCE, 0xC4]);
+        let input = format!("=?gb18030?B?{part1}?= =?GB18030?B?{part2}?=");
+
+        assert_eq!(decode_encoded_words(&input), "中文");
+    }
+
+    #[test]
+    fn mislabeled_utf8_header_containing_gbk_bytes_falls_back() {
+        // “中文” 的 GBK 字节误标成 utf-8。
+        let payload = transfer::encode_base64(&[0xD6, 0xD0, 0xCE, 0xC4]);
+        let input = format!("=?utf-8?B?{payload}?=");
+
+        assert_eq!(decode_encoded_words(&input), "中文");
+    }
+
+    #[test]
+    fn mislabeled_gb2312_header_containing_utf8_bytes_falls_back() {
+        // 奇数长度的合法 UTF-8 字节误标成 gb2312：GBK 解码会产生 had_errors，应回退到 UTF-8。
+        let utf8_bytes = "你好！".as_bytes();
+        assert_eq!(utf8_bytes.len() % 2, 1);
+        let payload = transfer::encode_base64(utf8_bytes);
+        let input = format!("=?gb2312?B?{payload}?=");
+
+        assert_eq!(decode_encoded_words(&input), "你好！");
+    }
+
+    #[test]
+    fn adjacent_ascii_encoded_word_drops_whitespace() {
+        let input = format!(
+            "=?utf-8?B?{}?= =?utf-8?B?{}?=",
+            transfer::encode_base64(b"Re: "),
+            transfer::encode_base64("主题".as_bytes())
+        );
+
+        assert_eq!(decode_encoded_words(&input), "Re: 主题");
+    }
+
+    #[test]
+    fn truly_corrupted_bytes_keep_replacement_char_instead_of_latin_mojibake() {
+        // 既不是合法 UTF-8 也不是合法 GB18030 的损坏字节（避开 UTF-16 BOM）。
+        let payload = transfer::encode_base64(&[0x80, 0x81, 0x82, 0xFF]);
+        let input = format!("=?utf-8?B?{payload}?=");
+
+        let decoded = decode_encoded_words(&input);
+        assert!(decoded.contains('\u{FFFD}'), "实际：{decoded:?}");
     }
 }
