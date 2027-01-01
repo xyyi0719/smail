@@ -189,8 +189,21 @@ describe("Issue #98：AI 助手对话层次、状态记录、权限提示与停�
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("ai-model-status")).toHaveTextContent("CLI · codex");
+      expect(screen.getByTestId("ai-model-selector")).toHaveTextContent("codex");
+      expect(screen.getByTestId("ai-model-selector")).toHaveAttribute("title", "CLI · codex");
     });
+
+    // 空态欢迎区在未发消息时居中显示，包含 3 颗建议芯片，且引用胶囊位于一体化 Composer 卡片内
+    expect(screen.getByTestId("ai-welcome")).toBeInTheDocument();
+    expect(screen.getByTestId("ai-quick-summarize")).toBeInTheDocument();
+    expect(screen.getByTestId("ai-quick-draft-reply")).toBeInTheDocument();
+    expect(screen.getByTestId("ai-quick-todos")).toBeInTheDocument();
+    const composerCard = screen.getByTestId("ai-composer-card");
+    expect(composerCard).toContainElement(screen.getByTestId("ai-context-chip"));
+    expect(composerCard).toContainElement(screen.getByTestId("ai-chat-input"));
+    expect(composerCard).toContainElement(screen.getByTestId("ai-model-selector"));
+    expect(composerCard).toContainElement(screen.getByTestId("ai-thinking-selector"));
+    expect(composerCard).toContainElement(screen.getByTestId("ai-approval-selector"));
 
     const input = screen.getByTestId("ai-chat-input");
     fireEvent.change(input, { target: { value: "你好" } });
@@ -199,6 +212,10 @@ describe("Issue #98：AI 助手对话层次、状态记录、权限提示与停�
     await waitFor(() => {
       expect(screen.getByTestId("ai-turn-assistant")).toBeInTheDocument();
     });
+
+    // 开始对话后空态欢迎区与建议芯片自动收起
+    expect(screen.queryByTestId("ai-welcome")).toBeNull();
+    expect(screen.queryByTestId("ai-quick-summarize")).toBeNull();
 
     // 用户消息使用右对齐气泡容器
     const userTurn = screen.getByTestId("ai-turn-user");
@@ -283,7 +300,7 @@ describe("Issue #98：AI 助手对话层次、状态记录、权限提示与停�
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId("ai-model-status")).toHaveTextContent("CLI · codex");
+      expect(screen.getByTestId("ai-model-selector")).toHaveTextContent("codex");
     });
 
     vi.useFakeTimers();
@@ -296,7 +313,7 @@ describe("Issue #98：AI 助手对话层次、状态记录、权限提示与停�
     expect(screen.getByTestId("ai-status-row")).toHaveTextContent("1.2s");
 
     const stopBtn = screen.getByTestId("ai-chat-stop");
-    expect(stopBtn).toHaveTextContent("停止");
+    expect(stopBtn).toHaveAttribute("aria-label", "停止生成");
     fireEvent.click(stopBtn);
 
     expect(screen.queryByTestId("ai-status-row")).toBeNull();
@@ -346,6 +363,127 @@ describe("Issue #98：AI 助手对话层次、状态记录、权限提示与停�
 
     fireEvent.click(screen.getByText("帮我查报价"));
     expect(screen.getByTestId("ai-turn-assistant")).toHaveTextContent("收到，我会处理。");
+  });
+
+  it("左下角模型/思考强度/执行权限选择器支持 CLI 预设、自定义模型、持久化与请求透传", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_ai_settings") {
+        return {
+          enabled: true,
+          provider: "local_cli",
+          cliCommand: "codex",
+          apiBaseUrl: "https://api.openai.com/v1",
+          apiModel: "gpt-4o-mini",
+        };
+      }
+      if (cmd === "detect_local_ai_clis") {
+        return [
+          { id: "codex", label: "Codex CLI", command: "codex", available: true, version: "1.0" },
+          { id: "claude", label: "Claude Code", command: "claude", available: true, version: "2.0" },
+        ];
+      }
+      if (cmd === "fetch_ai_models") {
+        return ["gpt-5.4", "gpt-4o-mini"];
+      }
+      return { output: "已按新参数执行", modelOrCli: "claude · my-custom-sonnet" };
+    });
+
+    const { unmount } = render(
+      <AiSidebar
+        open
+        onClose={() => {}}
+        accountId="acc-1"
+        message={sampleMsg}
+        body={null}
+        onInsertReply={() => {}}
+        onOpenAiSettings={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-model-selector")).toHaveTextContent("codex");
+    });
+
+    // 1. 切换模型菜单：先选 codex 预设，再切 claude 并输入自定义模型
+    fireEvent.click(screen.getByTestId("ai-model-selector"));
+    expect(screen.getByTestId("ai-model-popover")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "gpt-5.4" }));
+    expect(screen.getByTestId("ai-model-selector")).toHaveTextContent("gpt-5.4");
+
+    fireEvent.click(screen.getByTestId("ai-model-selector"));
+    fireEvent.click(screen.getByRole("button", { name: "claude" }));
+    const customInput = screen.getByTestId("ai-custom-model-input");
+    fireEvent.change(customInput, { target: { value: "my-custom-sonnet" } });
+    fireEvent.keyDown(customInput, { key: "Enter" });
+    expect(screen.getByTestId("ai-model-selector")).toHaveTextContent("my-custom-sonnet");
+
+    // 2. 切换思考强度为「高」
+    fireEvent.click(screen.getByTestId("ai-thinking-selector"));
+    fireEvent.click(screen.getByTestId("ai-thinking-option-high"));
+    expect(screen.getByTestId("ai-thinking-selector")).toHaveTextContent("高");
+
+    // 3. 切换执行权限为「自动执行」，确认安全提示与警示色调
+    fireEvent.click(screen.getByTestId("ai-approval-selector"));
+    expect(screen.getByTestId("ai-approval-popover")).toHaveTextContent(
+      "发信、转发和永久删除始终需人工二次确认",
+    );
+    fireEvent.click(screen.getByTestId("ai-approval-option-auto_approve"));
+    const approvalBtn = screen.getByTestId("ai-approval-selector");
+    expect(approvalBtn).toHaveTextContent("自动执行");
+    expect(approvalBtn).toHaveClass("ai-ctrl-btn-warn");
+
+    // 4. 卸载重挂载验证 localStorage 持久化
+    unmount();
+    render(
+      <AiSidebar
+        open
+        onClose={() => {}}
+        accountId="acc-1"
+        message={sampleMsg}
+        body={null}
+        onInsertReply={() => {}}
+        onOpenAiSettings={() => {}}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-model-selector")).toHaveTextContent("my-custom-sonnet");
+    });
+    expect(screen.getByTestId("ai-thinking-selector")).toHaveTextContent("高");
+    expect(screen.getByTestId("ai-approval-selector")).toHaveTextContent("自动执行");
+
+    // 5. 发送请求确认完整透传给后端 run_ai_task
+    const input = screen.getByTestId("ai-chat-input");
+    fireEvent.change(input, { target: { value: "帮我检查风险" } });
+    fireEvent.click(screen.getByTestId("ai-chat-send"));
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith(
+        "run_ai_task",
+        expect.objectContaining({
+          request: expect.objectContaining({
+            providerOverride: "local_cli",
+            cliCommandOverride: "claude",
+            modelOverride: "my-custom-sonnet",
+            thinkingEffort: "high",
+            approvalMode: "auto_approve",
+          }),
+        }),
+      );
+    });
+
+    // 6. 切到自定义 API 时自动调用 fetch_ai_models 拉取可用模型
+    fireEvent.click(screen.getByTestId("ai-model-selector"));
+    fireEvent.click(screen.getByRole("button", { name: "自定义 API" }));
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("fetch_ai_models", {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: null,
+      });
+    });
+    // 按 Escape 关闭菜单
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("ai-model-popover")).toBeNull();
   });
 });
 
