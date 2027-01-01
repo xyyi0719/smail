@@ -1,0 +1,435 @@
+/*
+ * 添加邮箱智能匹配、授权码指引与脱敏排查卡片样式（Issue #91）。
+ * 约束：
+ * - 全部颜色引用 tokens.css 变量，严禁硬编码 hex/rgb；
+ * - 兼容 Android WebView 83：禁用 color-mix()、flex gap、inset:、:has()。
+ */
+
+.smart-entry-card {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--surface-paper);
+  box-shadow: var(--shadow-card);
+}
+
+.smart-entry-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.smart-entry-row {
+  display: flex;
+  align-items: center;
+}
+
+.smart-entry-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.smart-entry-input:focus-visible {
+  border-color: var(--brand);
+  background: var(--surface-paper);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+.smart-entry-submit {
+  flex: none;
+  height: 38px;
+  margin-left: 8px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--brand);
+  color: var(--primary-foreground);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.smart-entry-submit:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.smart-entry-submit:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.smart-match-banner {
+  display: flex;
+  align-items: center;
+  margin-top: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.smart-match-banner-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.smart-match-banner-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.smart-match-icon {
+  flex: none;
+  margin-right: 6px;
+}
+
+.smart-entry-divider {
+  display: flex;
+  align-items: center;
+  margin: 4px 0 12px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.smart-entry-divider::before,
+.smart-entry-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+
+.smart-entry-divider > span {
+  padding: 0 10px;
+}
+
+.add-form-match-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.add-form-match-pill-manual {
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+}
+
+.add-secret-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+
+.add-secret-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.add-guide-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.add-guide-toggle:hover {
+  background: var(--brand-soft);
+}
+
+.add-guide-card {
+  margin-top: 8px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-canvas);
+}
+
+.add-guide-title {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.add-guide-steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.add-guide-steps > li + li {
+  margin-top: 3px;
+}
+
+.add-guide-note {
+  margin: 7px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.add-guide-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.add-guide-link-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin-right: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 7px;
+  background: var(--surface-paper);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-guide-link-btn:hover {
+  background: var(--brand-soft);
+}
+
+.add-guide-link-icon {
+  margin-right: 5px;
+}
+
+.add-guide-copied {
+  font-size: 11.5px;
+  color: var(--success);
+}
+
+.add-diagnosis-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--danger-soft);
+  border-radius: 12px;
+  background: var(--danger-soft);
+}
+
+.add-diagnosis-head {
+  display: flex;
+  align-items: flex-start;
+}
+
+.add-diagnosis-icon {
+  flex: none;
+  margin-right: 8px;
+  margin-top: 2px;
+  color: var(--danger);
+}
+
+.add-diagnosis-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.add-diagnosis-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.add-diagnosis-summary {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.add-diagnosis-raw {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--surface-paper);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.add-diagnosis-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.add-diagnosis-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  margin-right: 8px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-diagnosis-btn-retry {
+  border: 1px solid var(--line-strong);
+  background: var(--surface-paper);
+  color: var(--text-primary);
+}
+
+.add-diagnosis-btn-retry:hover:not(:disabled) {
+  background: var(--surface-elevated);
+}
+
+.add-diagnosis-btn-help {
+  border: 0;
+  background: var(--brand);
+  color: var(--primary-foreground);
+}
+
+.add-diagnosis-btn-help:hover:not(:disabled) {
+  background: var(--brand-hover);
+}
+
+.add-diagnosis-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.add-diagnosis-btn-icon {
+  margin-right: 5px;
+}
+
+.add-troubleshoot-box {
+  margin-top: 10px;
+  padding: 12px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface-paper);
+}
+
+.add-troubleshoot-title {
+  display: flex;
+  align-items: center;
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.add-troubleshoot-title-icon {
+  flex: none;
+  margin-right: 6px;
+  color: var(--brand);
+}
+
+.add-troubleshoot-note {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.add-troubleshoot-privacy {
+  margin: 8px 0 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.add-troubleshoot-fields {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-canvas);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.add-troubleshoot-field-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.add-troubleshoot-field-row + .add-troubleshoot-field-row {
+  margin-top: 2px;
+}
+
+.add-troubleshoot-field-key {
+  flex: none;
+  margin-right: 12px;
+  color: var(--text-tertiary);
+}
+
+.add-troubleshoot-field-val {
+  min-width: 0;
+  text-align: right;
+  word-break: break-word;
+  font-weight: 500;
+}
+
+.add-troubleshoot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.add-troubleshoot-actions > button + button {
+  margin-left: 8px;
+}
+
+.add-troubleshoot-ai-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.add-troubleshoot-err {
+  margin: 0 0 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12px;
+  line-height: 1.5;
+}
