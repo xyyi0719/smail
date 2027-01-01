@@ -206,7 +206,7 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
     );
   });
 
-  it("#15：今日简报汇总待回复与分类卡片，AI 已读不改服务器状态，点结论可定位原信", () => {
+  it("#15：今日简报汇总待回复与分类卡片，AI 已读不改服务器状态，点结论可定位原信", async () => {
     const onOpen = vi.fn();
     const onTodo = vi.fn();
     const msgs = [
@@ -236,8 +236,11 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
         onAddTodo={onTodo}
       />,
     );
+    fireEvent.click(screen.getByTestId("briefing-range-all"));
 
-    expect(screen.getByTestId("briefing-count-reply")).toHaveTextContent("1");
+    await waitFor(() => {
+      expect(screen.getByTestId("briefing-count-reply")).toHaveTextContent("1");
+    });
     expect(screen.getByTestId("briefing-count-important")).toHaveTextContent("1");
 
     // 切到「智能分类」页签操作 AI 已读标记（#99 双页签分工）
@@ -256,7 +259,7 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
     expect(onOpen).toHaveBeenCalledWith(msgs[0]);
   });
 
-  it("#15 & #99：传入 onNotice 时，简报 AI 已读提醒外抛给全局气泡且不渲染内部横条", () => {
+  it("#15 & #99：传入 onNotice 时，简报 AI 已读提醒外抛给全局气泡且不渲染内部横条", async () => {
     const onNotice = vi.fn();
     const msgs = [
       makeMessage({
@@ -279,10 +282,13 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
         onNotice={onNotice}
       />,
     );
+    fireEvent.click(screen.getByTestId("briefing-range-all"));
 
     fireEvent.click(screen.getByTestId("briefing-tab-classify"));
     fireEvent.click(screen.getByTestId("briefing-mark-ai-read-btn"));
-    expect(screen.queryByTestId("briefing-notice")).toBeNull();
+    await waitFor(() => {
+      expect(screen.queryByTestId("briefing-notice")).toBeNull();
+    });
     expect(onNotice).toHaveBeenCalledWith(
       expect.objectContaining({
         kind: "ok",

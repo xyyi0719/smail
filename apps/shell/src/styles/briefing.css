@@ -615,3 +615,490 @@
     width: 100%;
   }
 }
+
+/* ===========================================================================
+   Issue #89：收件箱顶部可折叠「今日简报」置顶卡片 & 弹窗范围/联动控件
+   - 严守零硬编码色值 & Android WebView 83 兼容性（无 color-mix/flex gap/inset/:has）
+   =========================================================================== */
+
+@keyframes briefing-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.briefing-spin {
+  animation: briefing-spin 0.9s linear infinite;
+}
+
+.briefing-pinned-card {
+  margin: 8px 10px 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-paper);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  flex: none;
+}
+
+.briefing-pinned-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 38px;
+  padding: 6px 10px 6px 8px;
+  background: var(--surface-paper);
+}
+
+.briefing-pinned-summary-btn {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 4px 6px;
+  margin-right: 8px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+  transition: background-color 0.12s ease;
+}
+
+.briefing-pinned-summary-btn:hover {
+  background: var(--wash);
+}
+
+.briefing-pinned-chevron {
+  flex: none;
+  margin-right: 5px;
+  color: var(--text-tertiary);
+}
+
+.briefing-pinned-title {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-right: 8px;
+  white-space: nowrap;
+}
+
+.briefing-pinned-counts {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.briefing-pinned-dot {
+  margin: 0 5px;
+  color: var(--text-tertiary);
+}
+
+.briefing-pinned-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.briefing-pinned-updated {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.briefing-pinned-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  margin-right: 4px;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.briefing-pinned-icon-btn:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+
+.briefing-pinned-icon-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.briefing-pinned-link-btn {
+  border: 0;
+  border-radius: 6px;
+  background: var(--wash);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 5px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease;
+}
+
+.briefing-pinned-link-btn:hover {
+  background: var(--wash-strong);
+}
+
+.briefing-pinned-body {
+  border-top: 1px solid var(--line);
+  padding: 8px 10px 10px;
+  background: var(--surface-canvas);
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.briefing-pinned-coverage {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-bottom: 6px;
+  padding: 0 2px;
+}
+
+.briefing-pinned-empty {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding: 8px 4px;
+  text-align: center;
+}
+
+.briefing-pinned-section + .briefing-pinned-section {
+  margin-top: 8px;
+}
+
+.briefing-pinned-section-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+  padding: 0 2px;
+}
+
+.briefing-pinned-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.briefing-pinned-section-count {
+  margin-left: 5px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--wash-strong);
+  color: var(--text-secondary);
+}
+
+.briefing-pinned-rows {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-paper);
+  overflow: hidden;
+}
+
+.briefing-pinned-row {
+  display: flex;
+  align-items: center;
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
+  transition: background-color 0.12s ease;
+}
+
+.briefing-pinned-row:first-child {
+  border-top: 0;
+}
+
+.briefing-pinned-row:hover {
+  background: var(--wash);
+}
+
+.briefing-pinned-row-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 8px;
+}
+
+.briefing-pinned-row-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.briefing-pinned-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.briefing-pinned-row-sender {
+  margin-right: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 160px;
+}
+
+.briefing-pinned-row-time {
+  margin-right: 6px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+
+.briefing-pinned-row-overdue {
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.briefing-account-pill {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--wash);
+  color: var(--text-secondary);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.briefing-check-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary);
+  padding: 2px;
+  margin-right: 7px;
+  cursor: pointer;
+  transition: color 0.12s ease, background-color 0.12s ease;
+}
+
+.briefing-check-btn:hover {
+  color: var(--brand);
+  background: var(--wash);
+}
+
+.briefing-item-done .briefing-check-btn {
+  color: var(--success);
+}
+
+.briefing-item-done .briefing-pinned-row-title,
+.briefing-item-done .briefing-focus-subject {
+  text-decoration: line-through;
+  color: var(--text-tertiary);
+}
+
+.briefing-origin-btn {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-canvas);
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 3px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.briefing-origin-btn > svg {
+  margin-right: 3px;
+}
+
+.briefing-origin-btn:hover {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+
+.briefing-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--danger-soft);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 11.5px;
+}
+
+.briefing-error-copy {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-right: 8px;
+}
+
+.briefing-error-copy > svg {
+  flex: none;
+  margin-right: 6px;
+}
+
+.briefing-error-retry {
+  flex: none;
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  background: var(--surface-paper);
+  color: var(--danger);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ---- 模态框解耦范围条、自定义日期、账号筛选胶囊与覆盖说明 ---- */
+.briefing-scope-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-canvas);
+  flex: none;
+}
+
+.briefing-scope-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.briefing-scope-controls > * {
+  margin-right: 8px;
+  margin-bottom: 4px;
+}
+
+.briefing-custom-dates {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+}
+
+.briefing-date-input {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-size: 11.5px;
+}
+
+.briefing-date-sep {
+  margin: 0 5px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.briefing-account-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.briefing-account-chip {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-paper);
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 3px 9px;
+  margin-right: 6px;
+  margin-bottom: 4px;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.briefing-account-chip-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 500;
+}
+
+.briefing-coverage-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  margin-bottom: 12px;
+}
+
+.briefing-coverage-refresh {
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--brand);
+  font-size: 11.5px;
+  padding: 3px 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.briefing-coverage-refresh > svg {
+  margin-right: 4px;
+}
+
+.briefing-coverage-refresh:hover:not(:disabled) {
+  background: var(--wash);
+}
+
+.briefing-focus-row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.briefing-focus-row-actions > * + * {
+  margin-left: 6px;
+}
+
+@media (max-width: 760px) {
+  .briefing-scope-bar {
+    padding: 8px 14px;
+  }
+
+  .briefing-pinned-counts {
+    display: none;
+  }
+}

@@ -283,6 +283,34 @@ pub struct GlobalAttachmentDto {
     pub date_ms: Option<i64>,
 }
 
+/// 跨邮箱日期范围简报查询参数（只读，不改动任何 `\Seen` 或邮件标记）。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BriefingQueryRequest {
+    /// 请求覆盖的账号列表；为空时表示所有符合授权条件的本机账号。
+    #[serde(default)]
+    pub account_ids: Vec<String>,
+    /// 起始时间戳（epoch 毫秒，含边界）。
+    pub since_ms: Option<i64>,
+    /// 截止时间戳（epoch 毫秒，含边界）。
+    pub until_ms: Option<i64>,
+    /// 每个账号最多返回的消息条数（默认 120，限制在 1..=300）。
+    pub limit_per_account: Option<u32>,
+}
+
+/// 跨邮箱简报查询结果（含覆盖与权限诚实元数据）。
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BriefingMessagesResponse {
+    pub messages: Vec<Message>,
+    pub covered_account_ids: Vec<String>,
+    pub unsynced_account_ids: Vec<String>,
+    pub excluded_unauthorized_count: usize,
+    pub total_scanned: usize,
+    /// `allowed_account_ids` 未显式限制时为 `true`，供界面诚实展示当前为本地全账号规则汇总。
+    pub using_all_local_accounts: bool,
+}
+
 /// 本机存储用量统计（#39）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -379,6 +407,120 @@ impl MessageService {
             tb.cmp(&ta).then_with(|| b.uid.cmp(&a.uid))
         });
         Ok(combined)
+    }
+
+    /// 跨账号日期范围只读简报查询（Issue #89）：
+    /// - 严格只读：仅读取收件箱邮件（含已读与未读），绝不改动 `\Seen` 或任何邮件标记；
+    /// - 严格遵循 `allowed_account_ids` 授权范围；未配置限制时仅用于本地规则汇总并返回 `using_all_local_accounts = true`；
+    /// - 对无收件箱或 `last_sync_at` 为空的账号诚实记录到 `unsynced_account_ids`。
+    pub async fn list_briefing_messages(
+        &self,
+        req: BriefingQueryRequest,
+        allowed_account_ids: &[String],
+    ) -> AppResult<BriefingMessagesResponse> {
+        let accounts = account_dao::list_accounts(&self.pool).await?;
+        let has_auth_filter = !allowed_account_ids.is_empty();
+        let using_all_local_accounts = !has_auth_filter;
+        let limit = req.limit_per_account.unwrap_or(120).clamp(1, 300) as usize;
+
+        let mut requested_seen = std::collections::HashSet::new();
+        let candidate_accounts: Vec<_> = if req.account_ids.is_empty() {
+            accounts.into_iter().collect()
+        } else {
+            let wanted: std::collections::HashSet<&str> = req
+                .account_ids
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect();
+            accounts
+                .into_iter()
+                .filter(|acc| {
+                    wanted.contains(acc.id.as_str()) && requested_seen.insert(acc.id.clone())
+                })
+                .collect()
+        };
+
+        let mut messages = Vec::new();
+        let mut covered_account_ids = Vec::new();
+        let mut unsynced_account_ids = Vec::new();
+        let mut excluded_unauthorized_count = 0usize;
+        let mut total_scanned = 0usize;
+
+        for account in &candidate_accounts {
+            if has_auth_filter && !allowed_account_ids.iter().any(|id| id == &account.id) {
+                excluded_unauthorized_count += 1;
+                continue;
+            }
+
+            let folders = folder_dao::list_folders(&self.pool, &account.id).await?;
+            let Some(inbox) = folders.iter().find(|f| {
+                f.remote_name.eq_ignore_ascii_case("INBOX")
+                    || f.local_name
+                        .as_deref()
+                        .is_some_and(|n| n.eq_ignore_ascii_case("INBOX") || n.trim() == "收件箱")
+            }) else {
+                unsynced_account_ids.push(account.id.clone());
+                continue;
+            };
+
+            if inbox.last_sync_at.is_none() {
+                unsynced_account_ids.push(account.id.clone());
+                continue;
+            }
+
+            let account_msgs = self.list_messages(&account.id, &inbox.id).await?;
+            total_scanned += account_msgs.len();
+
+            let mut matched: Vec<Message> = account_msgs
+                .into_iter()
+                .filter(|msg| {
+                    let ts = msg.date_sent.or(msg.internal_date);
+                    if let Some(since) = req.since_ms {
+                        let Some(t) = ts else {
+                            return false;
+                        };
+                        if t < since {
+                            return false;
+                        }
+                    }
+                    if let Some(until) = req.until_ms {
+                        let Some(t) = ts else {
+                            return false;
+                        };
+                        if t > until {
+                            return false;
+                        }
+                    }
+                    true
+                })
+                .collect();
+
+            matched.sort_by(|a, b| {
+                let ta = a.date_sent.or(a.internal_date).unwrap_or(0);
+                let tb = b.date_sent.or(b.internal_date).unwrap_or(0);
+                tb.cmp(&ta).then_with(|| b.uid.cmp(&a.uid))
+            });
+            matched.truncate(limit);
+
+            covered_account_ids.push(account.id.clone());
+            messages.extend(matched);
+        }
+
+        messages.sort_by(|a, b| {
+            let ta = a.date_sent.or(a.internal_date).unwrap_or(0);
+            let tb = b.date_sent.or(b.internal_date).unwrap_or(0);
+            tb.cmp(&ta).then_with(|| b.uid.cmp(&a.uid))
+        });
+
+        Ok(BriefingMessagesResponse {
+            messages,
+            covered_account_ids,
+            unsynced_account_ids,
+            excluded_unauthorized_count,
+            total_scanned,
+            using_all_local_accounts,
+        })
     }
 
     /// 跨邮箱列出所有普通附件（#26：自动过滤内联签名图，支持按账号与关键字筛选）。
@@ -872,4 +1014,239 @@ fn overlay_pending_intents(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smail_core::model::{Account, ProviderKind, SmtpAuth, SyncMode, TlsMode};
+
+    fn make_account(id: &str, email: &str) -> Account {
+        Account {
+            id: id.to_string(),
+            email: email.to_string(),
+            provider: ProviderKind::Netease163,
+            display_name: None,
+            color: None,
+            auth_kind: smail_core::model::AuthKind::Password,
+            server: smail_core::model::ServerConfig {
+                imap_host: "imap.163.com".to_string(),
+                imap_port: 993,
+                imap_tls: TlsMode::Implicit,
+                smtp_host: "smtp.163.com".to_string(),
+                smtp_port: 465,
+                smtp_tls: TlsMode::Implicit,
+                smtp_auth: SmtpAuth::Login,
+            },
+            username: email.to_string(),
+            secret_ref: None,
+            oauth_client_id: None,
+            sync_mode: SyncMode::Poll,
+            poll_interval_secs: 300,
+            signature_html: None,
+            created_at: 1_000,
+            updated_at: 1_000,
+        }
+    }
+
+    fn make_folder(
+        id: &str,
+        account_id: &str,
+        remote_name: &str,
+        last_sync_at: Option<i64>,
+    ) -> Folder {
+        Folder {
+            id: id.to_string(),
+            account_id: account_id.to_string(),
+            remote_name: remote_name.to_string(),
+            remote_id: None,
+            local_name: if remote_name == "INBOX" {
+                Some("收件箱".to_string())
+            } else {
+                Some(remote_name.to_string())
+            },
+            delimiter: Some("/".to_string()),
+            subscribed: true,
+            selectable: true,
+            last_sync_at,
+            last_uid: Some(100),
+            highest_modseq: None,
+            uidvalidity: Some(1),
+            role: None,
+        }
+    }
+
+    fn make_message(
+        id: &str,
+        account_id: &str,
+        folder_id: &str,
+        uid: i64,
+        date_sent: Option<i64>,
+        internal_date: Option<i64>,
+        flags: MessageFlags,
+    ) -> Message {
+        Message {
+            id: id.to_string(),
+            account_id: account_id.to_string(),
+            folder_id: folder_id.to_string(),
+            uid,
+            uidvalidity: 1,
+            message_id: Some(format!("<{id}@example.com>")),
+            subject: Some(format!("Subject {id}")),
+            snippet: Some("Please confirm?".to_string()),
+            from: Vec::new(),
+            to: Vec::new(),
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            date_sent,
+            internal_date,
+            flags,
+            size: Some(64),
+            has_attachment: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn list_briefing_messages_respects_dates_read_unread_auth_and_readonly() {
+        let pool = smail_store::open_pool_in_memory(&smail_store::PoolConfig::default())
+            .await
+            .expect("open in-memory db");
+        smail_store::migrate(&pool).await.expect("migrate");
+
+        let a1 = make_account("acc-1", "a1@example.com");
+        let a2 = make_account("acc-2", "a2@example.com");
+        let a3 = make_account("acc-3", "a3@example.com");
+        account_dao::upsert_account(&pool, &a1).await.unwrap();
+        account_dao::upsert_account(&pool, &a2).await.unwrap();
+        account_dao::upsert_account(&pool, &a3).await.unwrap();
+
+        folder_dao::upsert_folder(
+            &pool,
+            &make_folder("f1-inbox", "acc-1", "INBOX", Some(2_000)),
+        )
+        .await
+        .unwrap();
+        folder_dao::upsert_folder(&pool, &make_folder("f1-sent", "acc-1", "Sent", Some(2_000)))
+            .await
+            .unwrap();
+        // acc-2 inbox is unsynced (last_sync_at = None)
+        folder_dao::upsert_folder(&pool, &make_folder("f2-inbox", "acc-2", "INBOX", None))
+            .await
+            .unwrap();
+        // acc-3 is synced, but unauthorized when allowed_account_ids is non-empty
+        folder_dao::upsert_folder(
+            &pool,
+            &make_folder("f3-inbox", "acc-3", "INBOX", Some(2_000)),
+        )
+        .await
+        .unwrap();
+
+        let unread = make_message(
+            "m-unread",
+            "acc-1",
+            "f1-inbox",
+            1,
+            Some(10_500),
+            None,
+            MessageFlags::empty(),
+        );
+        let read_in_range = make_message(
+            "m-read",
+            "acc-1",
+            "f1-inbox",
+            2,
+            None,
+            Some(10_800),
+            MessageFlags::empty().with(MessageFlags::SEEN),
+        );
+        let out_of_range = make_message(
+            "m-old",
+            "acc-1",
+            "f1-inbox",
+            3,
+            Some(5_000),
+            None,
+            MessageFlags::empty(),
+        );
+        let sent_msg = make_message(
+            "m-sent",
+            "acc-1",
+            "f1-sent",
+            4,
+            Some(10_600),
+            None,
+            MessageFlags::empty(),
+        );
+        let acc3_msg = make_message(
+            "m-acc3",
+            "acc-3",
+            "f3-inbox",
+            5,
+            Some(10_700),
+            None,
+            MessageFlags::empty(),
+        );
+
+        for m in [&unread, &read_in_range, &out_of_range, &sent_msg, &acc3_msg] {
+            message_dao::upsert_message(&pool, m).await.unwrap();
+        }
+
+        let svc = MessageService::new(pool.clone());
+
+        // 1. With explicit allowed_account_ids = [acc-1, acc-2]
+        let resp = svc
+            .list_briefing_messages(
+                BriefingQueryRequest {
+                    account_ids: Vec::new(),
+                    since_ms: Some(10_000),
+                    until_ms: Some(11_000),
+                    limit_per_account: Some(50),
+                },
+                &["acc-1".to_string(), "acc-2".to_string()],
+            )
+            .await
+            .unwrap();
+
+        assert!(!resp.using_all_local_accounts);
+        assert_eq!(resp.covered_account_ids, vec!["acc-1"]);
+        assert_eq!(resp.unsynced_account_ids, vec!["acc-2"]);
+        assert_eq!(resp.excluded_unauthorized_count, 1);
+        assert_eq!(resp.total_scanned, 3);
+        let ids: Vec<_> = resp.messages.iter().map(|m| m.id.as_str()).collect();
+        // Both read (internal_date fallback) and unread included, sorted newest first; Sent and old excluded.
+        assert_eq!(ids, vec!["m-read", "m-unread"]);
+
+        // 2. Strictly read-only: unread flag unchanged in DB
+        let reread = message_dao::get_message(&pool, "m-unread")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!reread.flags.contains(MessageFlags::SEEN));
+        let reread_seen = message_dao::get_message(&pool, "m-read")
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(reread_seen.flags.contains(MessageFlags::SEEN));
+
+        // 3. When allowed_account_ids is empty, all local synced accounts are covered and flagged transparently
+        let resp_all = svc
+            .list_briefing_messages(
+                BriefingQueryRequest {
+                    account_ids: Vec::new(),
+                    since_ms: Some(10_000),
+                    until_ms: Some(11_000),
+                    limit_per_account: Some(1),
+                },
+                &[],
+            )
+            .await
+            .unwrap();
+        assert!(resp_all.using_all_local_accounts);
+        assert_eq!(resp_all.excluded_unauthorized_count, 0);
+        assert_eq!(resp_all.covered_account_ids, vec!["acc-1", "acc-3"]);
+        assert_eq!(resp_all.unsynced_account_ids, vec!["acc-2"]);
+        // limit_per_account = 1 keeps only the newest message per account
+        let ids_all: Vec<_> = resp_all.messages.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids_all, vec!["m-read", "m-acc3"]);
+    }
 }

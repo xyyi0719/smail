@@ -23,6 +23,10 @@ export interface MailTodo {
   priority?: TodoPriority;
   note?: string;
   reminderChannel?: TodoReminderChannel;
+  /** 简报/自动化条目的稳定去重键（与 `messageId` 共同构成唯一键）。 */
+  itemKey?: string;
+  /** 待办来源：手动添加或由简报联动创建。 */
+  source?: "manual" | "briefing";
 }
 
 export interface ContactItem {
@@ -55,11 +59,35 @@ export function saveTodos(todos: MailTodo[]): void {
   }
 }
 
+function todoDedupKey(item: {
+  itemKey?: string;
+  kind?: TodoKind;
+}): string {
+  return item.itemKey ?? item.kind ?? "todo";
+}
+
+export function findMatchingBriefingTodo(
+  todos: MailTodo[],
+  messageId: string,
+  itemKey?: string,
+  kind?: TodoKind,
+): MailTodo | undefined {
+  const targetKey = itemKey ?? kind ?? "todo";
+  return todos.find(
+    (t) => t.messageId === messageId && todoDedupKey(t) === targetKey,
+  );
+}
+
 export function addTodoFromMessage(
   item: Omit<MailTodo, "id" | "done" | "createdAt">,
 ): MailTodo[] {
   const current = loadTodos();
-  if (current.some((t) => t.messageId === item.messageId && (t.kind ?? "todo") === (item.kind ?? "todo"))) {
+  const targetKey = todoDedupKey(item);
+  if (
+    current.some(
+      (t) => t.messageId === item.messageId && todoDedupKey(t) === targetKey,
+    )
+  ) {
     return current;
   }
   const next: MailTodo[] = [
@@ -68,8 +96,55 @@ export function addTodoFromMessage(
       kind: item.kind ?? "todo",
       priority: item.priority ?? "normal",
       reminderChannel: item.reminderChannel ?? "local",
+      source: item.source ?? "manual",
       id: `todo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       done: false,
+      createdAt: Date.now(),
+    },
+    ...current,
+  ];
+  saveTodos(next);
+  return next;
+}
+
+/**
+ * 简报条目与待办双向联动写入（Issue #89）：
+ * 严格按 `(messageId, itemKey ?? kind)` 去重；已存在则原地更新完成状态与元数据，否则新增。
+ */
+export function upsertBriefingTodo(
+  item: Omit<MailTodo, "id" | "done" | "createdAt"> & { done?: boolean },
+): MailTodo[] {
+  const current = loadTodos();
+  const targetKey = todoDedupKey(item);
+  const idx = current.findIndex(
+    (t) => t.messageId === item.messageId && todoDedupKey(t) === targetKey,
+  );
+  if (idx >= 0) {
+    const existing = current[idx]!;
+    const updated: MailTodo = {
+      ...existing,
+      title: item.title,
+      sender: item.sender,
+      kind: item.kind ?? existing.kind ?? "todo",
+      itemKey: item.itemKey ?? existing.itemKey,
+      source: item.source ?? existing.source ?? "briefing",
+      dueAt: item.dueAt !== undefined ? item.dueAt : existing.dueAt,
+      done: typeof item.done === "boolean" ? item.done : existing.done,
+    };
+    const next = [...current];
+    next[idx] = updated;
+    saveTodos(next);
+    return next;
+  }
+  const next: MailTodo[] = [
+    {
+      ...item,
+      kind: item.kind ?? "todo",
+      priority: item.priority ?? "normal",
+      reminderChannel: item.reminderChannel ?? "local",
+      source: item.source ?? "briefing",
+      id: `todo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      done: item.done ?? false,
       createdAt: Date.now(),
     },
     ...current,
