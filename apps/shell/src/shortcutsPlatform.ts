@@ -15,6 +15,45 @@ export interface ShortcutGroup {
 }
 
 export const HOLD_SHORTCUT_DELAY_MS = 450;
+export const HOLD_SHORTCUT_ENABLED_KEY = "smail.holdShortcutEnabled";
+export const HOLD_SHORTCUT_PREF_CHANGED_EVENT = "smail:hold-shortcut-pref-changed";
+
+/**
+ * 长按修饰键临时呼出快捷键速查的平台默认值（#102）：
+ * - macOS 默认关闭（`false`），避免与系统自带长按 ⌘ 快捷键浮层重叠造成双弹窗；
+ * - Windows / Linux 默认开启（`true`），支持长按左 Alt 临时呼出。
+ */
+export function defaultHoldShortcutEnabled(mac: boolean): boolean {
+  return !mac;
+}
+
+/** 读取长按修饰键速查开关偏好；未显式设置时按平台默认值返回。 */
+export function loadHoldShortcutEnabled(mac: boolean = isMacPlatform()): boolean {
+  try {
+    const raw = window.localStorage.getItem(HOLD_SHORTCUT_ENABLED_KEY);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // 忽略存储不可用
+  }
+  return defaultHoldShortcutEnabled(mac);
+}
+
+/** 保存长按修饰键速查开关偏好并广播变更事件。 */
+export function saveHoldShortcutEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(HOLD_SHORTCUT_ENABLED_KEY, enabled ? "true" : "false");
+  } catch {
+    // 忽略存储不可用
+  }
+  window.dispatchEvent(new Event(HOLD_SHORTCUT_PREF_CHANGED_EVENT));
+}
+
+/** 订阅长按修饰键速查开关变更事件。 */
+export function subscribeHoldShortcutEnabled(listener: () => void): () => void {
+  window.addEventListener(HOLD_SHORTCUT_PREF_CHANGED_EVENT, listener);
+  return () => window.removeEventListener(HOLD_SHORTCUT_PREF_CHANGED_EVENT, listener);
+}
 
 /**
  * 判断当前运行平台是否为 macOS。

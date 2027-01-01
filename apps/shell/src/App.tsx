@@ -70,7 +70,10 @@ import {
   HOLD_SHORTCUT_DELAY_MS,
   isHoldShortcutTriggerKey,
   isMacPlatform,
+  loadHoldShortcutEnabled,
+  subscribeHoldShortcutEnabled,
 } from "./shortcutsPlatform";
+import { markdownToPlainReply } from "./markdown";
 import { buildReplySeed } from "./quote";
 import { getResolvedLocale, loadAppearance, subscribeAppearance } from "./appearance";
 import { isAiMasterEnabled, subscribeAiMaster } from "./aiMaster";
@@ -166,6 +169,16 @@ function App() {
   const shortcutsHoldOpenRef = useRef(false);
   shortcutsHoldOpenRef.current = shortcutsHoldOpen;
   const mac = isMacPlatform();
+  const [holdShortcutEnabled, setHoldShortcutEnabled] = useState(() =>
+    loadHoldShortcutEnabled(mac),
+  );
+  useEffect(
+    () =>
+      subscribeHoldShortcutEnabled(() => {
+        setHoldShortcutEnabled(loadHoldShortcutEnabled(mac));
+      }),
+    [mac],
+  );
   const clearHoldShortcutTimer = useCallback(() => {
     if (holdShortcutTimerRef.current !== null) {
       window.clearTimeout(holdShortcutTimerRef.current);
@@ -2803,8 +2816,9 @@ function App() {
     handleSyncAllAccounts,
   ]);
 
-  // 桌面端长按修饰键临时呼出快捷键速查（Mac: ⌘；Win/Linux: 左 Alt）。
+  // 桌面端长按修饰键临时呼出快捷键速查（Mac 默认关闭避免系统双弹窗；Win/Linux 默认左 Alt）。
   const canHoldShortcut =
+    holdShortcutEnabled &&
     !narrow &&
     !settingsOpen &&
     !addAccountOpen &&
@@ -3125,7 +3139,7 @@ function App() {
                 ? message.subject
                 : `Re: ${message.subject}`
               : "",
-            bodyText: replyText,
+            bodyText: markdownToPlainReply(replyText),
           });
           setComposeAccountId(targetAccount);
         }}
