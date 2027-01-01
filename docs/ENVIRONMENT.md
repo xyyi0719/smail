@@ -511,6 +511,22 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.devcache/pw-browsers" \
 > `keyring` crate 4.x **没有按平台划分的 feature**（平台后端已拆为独立 crate），
 > 且**不能假定自动支持 Android**。见 [SECURITY §2.1](SECURITY.md)。
 
+#### 2.4.1 macOS 钥匙串授权弹窗排查说明（Issue #93）
+
+macOS 上 `smail-shell` 对 `MacSecretStore` 套了 `CachedSecretStore` 包装层：进程内使用 `Zeroizing` 安全内存缓存（绝不落盘），同一 `key` 并发读取合并为单飞请求，不同 `key` 串行访问，遇到 `errSecUserCanceled`（`-128`）、`errSecAuthFailed`（`-25293`）、`errSecInteractionNotAllowed`（`-25308`）后立即开启取消熔断以停止后台轮询重复弹窗（手动点击「立即同步」或重新保存授权码会自动解除熔断）。
+
+排查「选了『始终允许』仍弹密码框」时，需区分以下三种构建形态：
+
+| 构建形态 | 签名与 CDHash 行为 | macOS「始终允许」表现 |
+|---|---|---|
+| 同一未重编译产物重复启动 | 二进制 CDHash 不变 | 首次授权选「始终允许」后，再次启动不应再重复询问 |
+| 重新编译的 ad-hoc 签名开发版 | 每次重新编译生成新的 CDHash，macOS 安全子系统视作全新程序 | 旧的「始终允许」ACL 对新二进制失效，需要重新授权 |
+| 正式签名（Developer ID）安装版 | 稳定的 Team ID 与代码签名身份 | 同签名升级覆盖后，系统钥匙串可继续识别并保留「始终允许」 |
+
+> 严禁通过放宽钥匙串 ACL（如改为允许所有应用访问）或明文落盘密码来消除弹窗。
+> 若在「钥匙串访问」中排查旧条目，可搜索服务名 `com.smail.app`（条目名形如 `smail:account:<account_id>`）；
+> 如确需清理已失效的开发版条目，请在应用内先「忘记授权码」或删除旧条目后重新保存授权码。
+
 ### 2.5 前端无平台分支
 
 当前 `apps/shell/src/App.tsx` **没有任何 OS 判断**（无 `navigator.platform` /

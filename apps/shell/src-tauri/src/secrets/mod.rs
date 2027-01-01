@@ -48,6 +48,8 @@
 //! 真实凭据管理器的往返测试（`tests/windows_credential_manager.rs`）**不走**这个口子，
 //! 它要验的恰恰是系统设施本身，注入进去就成了自欺欺人。
 
+#[cfg(target_os = "macos")]
+use std::sync::OnceLock;
 use std::sync::{Arc, RwLock};
 
 use smail_api::SecretStore;
@@ -56,6 +58,7 @@ use smail_api::SecretStore;
 /// 这一层还没有真机验证**。
 #[cfg(target_os = "android")]
 pub mod android_store;
+pub mod cached_store;
 #[cfg(target_os = "linux")]
 pub mod linux_store;
 #[cfg(target_os = "macos")]
@@ -119,10 +122,48 @@ pub fn platform_default_store() -> Arc<dyn SecretStore> {
     Arc::new(android_store::AndroidSecretStore)
 }
 
-/// 平台**默认**实现（不看覆盖槽）。macOS 上是系统登录钥匙串。
+#[cfg(target_os = "macos")]
+fn mac_cached_store() -> &'static Arc<cached_store::CachedSecretStore<macos_store::MacSecretStore>>
+{
+    static STORE: OnceLock<Arc<cached_store::CachedSecretStore<macos_store::MacSecretStore>>> =
+        OnceLock::new();
+    STORE.get_or_init(|| {
+        Arc::new(cached_store::CachedSecretStore::new(
+            macos_store::MacSecretStore,
+        ))
+    })
+}
+
+/// 平台**默认**实现（不看覆盖槽）。macOS 上是带进程内安全缓存、单飞与取消熔断的系统登录钥匙串。
 #[cfg(target_os = "macos")]
 pub fn platform_default_store() -> Arc<dyn SecretStore> {
-    Arc::new(macos_store::MacSecretStore)
+    Arc::clone(mac_cached_store()) as Arc<dyn SecretStore>
+}
+
+/// 显式解除钥匙串访问取消 / 拒绝熔断（Issue #93）。
+///
+/// * `Some(account_id)`：仅解除该账号对应的钥匙串条目（若传入已带 `smail:` 前缀则按原引用匹配）；
+/// * `None`：解除全部处于熔断或负缓存状态的条目。
+///
+/// 返回本次实际清除的熔断条目数。非 macOS 平台为安全空操作（返回 `0`）。
+pub fn reset_keychain_access_backoff(account_id: Option<&str>) -> usize {
+    #[cfg(target_os = "macos")]
+    {
+        let key = account_id.map(|id| {
+            let trimmed = id.trim();
+            if trimmed.starts_with("smail:") {
+                trimmed.to_string()
+            } else {
+                secret_ref_for(trimmed)
+            }
+        });
+        mac_cached_store().reset_backoff(key.as_deref())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = account_id;
+        0
+    }
 }
 
 /// 平台**默认**实现（不看覆盖槽）。其余尚未适配的平台上是 [`unsupported`]。
