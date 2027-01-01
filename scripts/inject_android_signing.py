@@ -27,6 +27,8 @@ MAIN_ACTIVITY_SRC = "apps/shell/src-tauri/android-overrides/MainActivity.kt"
 MAIN_ACTIVITY_DST = (
     "apps/shell/src-tauri/gen/android/app/src/main/java/com/smail/app/MainActivity.kt"
 )
+RES_OVERRIDES_SRC = "apps/shell/src-tauri/android-overrides/res"
+RES_OVERRIDES_DST = "apps/shell/src-tauri/gen/android/app/src/main/res"
 
 
 def sync_main_activity() -> None:
@@ -38,11 +40,27 @@ def sync_main_activity() -> None:
     print(f"已注入自定义 MainActivity 到 {MAIN_ACTIVITY_DST}")
 
 
+def sync_android_res() -> None:
+    """把仓库维护的自适应图标留白资源覆盖到生成目录，防止移动端图标左右过挤。"""
+    if not os.path.isdir(RES_OVERRIDES_SRC):
+        return
+    copied = 0
+    for root, _, files in os.walk(RES_OVERRIDES_SRC):
+        rel_dir = os.path.relpath(root, RES_OVERRIDES_SRC)
+        dst_dir = os.path.join(RES_OVERRIDES_DST, rel_dir) if rel_dir != "." else RES_OVERRIDES_DST
+        os.makedirs(dst_dir, exist_ok=True)
+        for name in files:
+            shutil.copyfile(os.path.join(root, name), os.path.join(dst_dir, name))
+            copied += 1
+    print(f"已同步 {copied} 个自定义 Android 资源文件到 {RES_OVERRIDES_DST}")
+
+
 def main() -> int:
     custom_path = len(sys.argv) > 1
     path = sys.argv[1] if custom_path else "apps/shell/src-tauri/gen/android/app/build.gradle.kts"
     if not custom_path:
         sync_main_activity()
+        sync_android_res()
     s = io.open(path, encoding="utf-8").read()
 
     if MARK in s:

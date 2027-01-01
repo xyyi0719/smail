@@ -80,9 +80,9 @@ const TABS: Array<{
   },
   {
     id: "ai",
-    label: "AI",
-    subtitle: "本机 Agent CLI、自定义 API、本地 MCP 服务与安全授权",
-    keywords: "ai agent mcp cli codex claude api 模型 简报 分类 工具接入 总开关",
+    label: "MCP 与 AI",
+    subtitle: "独立管理本地 MCP 工具接入，以及 AI 助手、今日简报与模型来源",
+    keywords: "mcp ai agent cli codex claude api 模型 简报 今日简报 分类 工具接入 总开关",
     icon: Sparkle,
   },
   {
@@ -130,6 +130,17 @@ const MOBILE_MENU_GROUPS: Array<{ title: string; ids: SettingsTab[] }> = [
 ];
 
 const CHANGELOG_ENTRIES: Array<{ version: string; items: string[] }> = [
+  {
+    version: "0.5.1",
+    items: [
+      "重构「MCP 与 AI」设置页为两个独立总开关（MCP 置前、AI 置后，互不影响），并将「今日简报」归入 AI 总开关下；代理、勿扰、应用锁等关闭时自动收起下级配置",
+      "修复「所有收件箱」与「星标邮件」按 UID 排序导致老邮件排前的 Bug，统一按收发时间倒序排列",
+      "新增内置 S Agent 跨邮箱查信/分级审批、自动每日简报与收件箱置顶卡片、智能匹配添加邮箱、独立写信窗放回右栏与全站右上角浮层提示",
+      "修复混合 UTF-8 / GBK 及多字节拆分邮件头乱码，优化系统钥匙串缓存/单飞与 Touch ID 优先验证",
+      "升级移动端体验：支持安卓原生返回键栈、两级设置导航（一级保留底栏）、左右滑屏切页、自定义底部选择器并优化移动端应用图标左右留白",
+      "精简发布产物：Windows 统一提供单一中文安装向导、移除冗余 .sig 附件展示，并新增 Android ARMv8 / ARMv7 独立包",
+    ],
+  },
   {
     version: "0.5.0",
     items: [

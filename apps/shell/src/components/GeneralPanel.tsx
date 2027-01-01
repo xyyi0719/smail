@@ -722,73 +722,77 @@ export default function GeneralPanel({
             </button>
           </div>
 
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">闲置自动锁定时长</div>
-              <div className="settings-row-desc">
-                无操作达到设定时长后自动遮挡界面，回来后通过 Touch ID / 系统验证或本机口令解锁。
-              </div>
-            </div>
-            <select
-              className="settings-select"
-              aria-label="闲置自动锁定时长"
-              data-testid="app-lock-idle-select"
-              value={String(desktopPrefs.appLockIdleMinutes)}
-              onChange={(e) =>
-                updateDesktopPref(
-                  "appLockIdleMinutes",
-                  Number(e.target.value) as 0 | 1 | 5 | 15 | 30,
-                )
-              }
-            >
-              <option value="1">1 分钟</option>
-              <option value="5">5 分钟</option>
-              <option value="15">15 分钟</option>
-              <option value="30">30 分钟</option>
-              <option value="0">仅手动锁定</option>
-            </select>
-          </div>
-
-          <div className="settings-action-row settings-action-row-stack">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">
-                本机解锁口令（{hasPasscode ? "已设置" : "未设置"}）
-              </div>
-              <div className="settings-row-desc">
-                macOS 支持 Touch ID / 系统身份验证；无指纹设备或 Linux / Windows 使用此处口令解锁（至少 4 位，留空保存可清除）。
-              </div>
-              <div className="ai-inline-row">
-                <input
-                  type="password"
-                  className="settings-input"
-                  aria-label="本机解锁口令"
-                  data-testid="app-lock-passcode-input"
-                  placeholder={hasPasscode ? "输入新口令（留空保存可清除）" : "设置至少 4 位解锁口令"}
-                  value={passcodeInput}
-                  onChange={(e) => setPasscodeInput(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="vault-secondary-btn"
-                  data-testid="app-lock-passcode-save"
-                  onClick={() => void handleSavePasscode()}
+          {desktopPrefs.appLockEnabled && (
+            <>
+              <div className="settings-action-row" data-testid="app-lock-idle-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">闲置自动锁定时长</div>
+                  <div className="settings-row-desc">
+                    无操作达到设定时长后自动遮挡界面，回来后通过 Touch ID / 系统验证或本机口令解锁。
+                  </div>
+                </div>
+                <select
+                  className="settings-select"
+                  aria-label="闲置自动锁定时长"
+                  data-testid="app-lock-idle-select"
+                  value={String(desktopPrefs.appLockIdleMinutes)}
+                  onChange={(e) =>
+                    updateDesktopPref(
+                      "appLockIdleMinutes",
+                      Number(e.target.value) as 0 | 1 | 5 | 15 | 30,
+                    )
+                  }
                 >
-                  保存口令
-                </button>
-                {onLockNow && (
-                  <button
-                    type="button"
-                    className="vault-primary-btn"
-                    data-testid="app-lock-now-btn"
-                    onClick={onLockNow}
-                  >
-                    <Lock size={13} aria-hidden="true" />
-                    立即锁定
-                  </button>
-                )}
+                  <option value="1">1 分钟</option>
+                  <option value="5">5 分钟</option>
+                  <option value="15">15 分钟</option>
+                  <option value="30">30 分钟</option>
+                  <option value="0">仅手动锁定</option>
+                </select>
               </div>
-            </div>
-          </div>
+
+              <div className="settings-action-row settings-action-row-stack" data-testid="app-lock-passcode-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">
+                    本机解锁口令（{hasPasscode ? "已设置" : "未设置"}）
+                  </div>
+                  <div className="settings-row-desc">
+                    macOS 支持 Touch ID / 系统身份验证；无指纹设备或 Linux / Windows 使用此处口令解锁（至少 4 位，留空保存可清除）。
+                  </div>
+                  <div className="ai-inline-row">
+                    <input
+                      type="password"
+                      className="settings-input"
+                      aria-label="本机解锁口令"
+                      data-testid="app-lock-passcode-input"
+                      placeholder={hasPasscode ? "输入新口令（留空保存可清除）" : "设置至少 4 位解锁口令"}
+                      value={passcodeInput}
+                      onChange={(e) => setPasscodeInput(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="vault-secondary-btn"
+                      data-testid="app-lock-passcode-save"
+                      onClick={() => void handleSavePasscode()}
+                    >
+                      保存口令
+                    </button>
+                    {onLockNow && (
+                      <button
+                        type="button"
+                        className="vault-primary-btn"
+                        data-testid="app-lock-now-btn"
+                        onClick={onLockNow}
+                      >
+                        <Lock size={13} aria-hidden="true" />
+                        立即锁定
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </section>
       </div>
 
@@ -846,24 +850,26 @@ export default function GeneralPanel({
             </button>
           </div>
 
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">本地图标缓存</div>
-              <div className="settings-row-desc">
-                若某个品牌更换了新图标，可清空本机缓存后重新拉取。
+          {domainAvatar && (
+            <div className="settings-action-row" data-testid="avatar-cache-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">本地图标缓存</div>
+                <div className="settings-row-desc">
+                  若某个品牌更换了新图标，可清空本机缓存后重新拉取。
+                </div>
               </div>
+              <button
+                type="button"
+                className="vault-secondary-btn"
+                data-testid="clear-avatar-cache-btn"
+                disabled={clearing}
+                onClick={() => void handleClearCache()}
+              >
+                <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
+                {clearing ? "清理中…" : "清除图标缓存"}
+              </button>
             </div>
-            <button
-              type="button"
-              className="vault-secondary-btn"
-              data-testid="clear-avatar-cache-btn"
-              disabled={clearing}
-              onClick={() => void handleClearCache()}
-            >
-              <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
-              {clearing ? "清理中…" : "清除图标缓存"}
-            </button>
-          </div>
+          )}
         </section>
       </div>
 

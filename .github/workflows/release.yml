@@ -72,30 +72,25 @@ jobs:
         working-directory: apps/shell
         run: npm ci
 
-      # Tauri 的 Windows 打包（MSI 走 WiX、NSIS 走 nsis）由 tauri-cli 自带下载，
+      # Windows 统一仅构建 NSIS 安装包（简体中文向导 + 优先非系统盘 + 原生支持在线静默更新），
+      # 避免同时产出 .msi（带 _zh-CN）与 -setup.exe 造成用户选型困惑。
       # SQLX_OFFLINE 之下不需要数据库（离线数据在 .sqlx/）。
       - name: Build Windows bundles
         working-directory: apps/shell
         env:
           SQLX_OFFLINE: "true"
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: npx tauri build --bundles msi,nsis
+        run: npx tauri build --bundles nsis
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-bundles
-          # **产物在 workspace 根的 target/**：这是 Cargo workspace，
-          # `cargo build` 的输出目录是仓库根的 `target/`，不是
-          # `apps/shell/src-tauri/target/`（第一次上传就因此找不到文件）。
-          # 用通配兜住两种可能，避免下次因目录挪动又断。
+          # .sig 仅作为 job 间中间产物供 generate_latest_json.py 读取并内嵌进 latest.json，
+          # 最终不会上传到 GitHub Release 附件列表。
           path: |
-            target/release/bundle/msi/*.msi
-            target/release/bundle/msi/*.msi.sig
             target/release/bundle/nsis/*.exe
             target/release/bundle/nsis/*.exe.sig
-            apps/shell/src-tauri/target/release/bundle/msi/*.msi
-            apps/shell/src-tauri/target/release/bundle/msi/*.msi.sig
             apps/shell/src-tauri/target/release/bundle/nsis/*.exe
             apps/shell/src-tauri/target/release/bundle/nsis/*.exe.sig
           if-no-files-found: error
@@ -130,7 +125,7 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi
 
       - uses: actions/setup-node@v4
         if: steps.check.outputs.ready == 'true'
@@ -195,7 +190,7 @@ jobs:
         if: steps.check.outputs.ready == 'true'
         run: python3 scripts/inject_android_signing.py
 
-      - name: Build signed APK
+      - name: Build signed APKs (arm64-v8a, armeabi-v7a, universal)
         if: steps.check.outputs.ready == 'true'
         working-directory: apps/shell
         env:
@@ -206,14 +201,31 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           export ANDROID_KEYSTORE_PATH="$HOME/keystore/smail-release.jks"
-          npx tauri android build --apk
+          # 1. 先按 ABI 拆分构建 arm64-v8a（ARMv8 64位）与 armeabi-v7a（ARMv7 32位）独立包
+          npx tauri android build --apk --split-per-abi --target aarch64 armv7
+          # 2. 复用已编译好的 Rust 动态库，快速组装 universal 通用包
+          npx tauri android build --apk --target aarch64 armv7
+
+          VERSION=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          OUT_DIR="src-tauri/gen/android/dist-apks"
+          APK_ROOT="src-tauri/gen/android/app/build/outputs/apk"
+          mkdir -p "$OUT_DIR"
+
+          ARM64_APK=$(find "$APK_ROOT/arm64/release" -maxdepth 1 -name '*.apk' | head -n 1)
+          ARMV7_APK=$(find "$APK_ROOT/arm/release" -maxdepth 1 -name '*.apk' | head -n 1)
+          UNIV_APK=$(find "$APK_ROOT/universal/release" -maxdepth 1 -name '*.apk' | head -n 1)
+
+          test -n "$ARM64_APK" && cp "$ARM64_APK" "$OUT_DIR/Smail_${VERSION}_android-arm64-v8a.apk"
+          test -n "$ARMV7_APK" && cp "$ARMV7_APK" "$OUT_DIR/Smail_${VERSION}_android-armeabi-v7a.apk"
+          test -n "$UNIV_APK" && cp "$UNIV_APK" "$OUT_DIR/Smail_${VERSION}_android-universal.apk"
+          ls -lh "$OUT_DIR"
 
       - name: Upload APK
         if: steps.check.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: apps/shell/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          path: apps/shell/src-tauri/gen/android/dist-apks/*.apk
           if-no-files-found: error
 
   # ---------------------------------------------------------------- Linux
@@ -323,8 +335,11 @@ jobs:
           name: android-apk
           path: dist/android
 
+      - name: Extract release notes from CHANGELOG
+        run: python3 scripts/extract_release_notes.py CHANGELOG.md "${{ steps.ver.outputs.tag }}" dist/release-notes.md
+
       - name: Generate Tauri updater latest.json
-        run: python3 scripts/generate_latest_json.py dist "${{ steps.ver.outputs.tag }}" dist/latest.json
+        run: python3 scripts/generate_latest_json.py dist "${{ steps.ver.outputs.tag }}" dist/latest.json dist/release-notes.md
 
       - name: Create or update release
         uses: softprops/action-gh-release@v2
@@ -332,14 +347,12 @@ jobs:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Smail ${{ steps.ver.outputs.tag }}
           draft: ${{ inputs.draft }}
-          generate_release_notes: true
+          generate_release_notes: false
+          body_path: dist/release-notes.md
+          # .sig 签名内容已内嵌进 latest.json，不再单独上传 .sig 附件干扰用户下载
           files: |
             dist/latest.json
-            dist/windows/**/*.msi
-            dist/windows/**/*.msi.sig
             dist/windows/**/*.exe
-            dist/windows/**/*.exe.sig
             dist/linux/**/*.deb
             dist/linux/**/*.AppImage
-            dist/linux/**/*.AppImage.sig
             dist/android/**/*.apk

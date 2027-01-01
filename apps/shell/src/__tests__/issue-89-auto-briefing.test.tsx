@@ -125,18 +125,19 @@ describe("Issue #89：自动今日简报、置顶收件箱卡片与待办双向�
 
     render(<AiSettingsPanel accounts={[acc]} />);
     await waitFor(() => {
-      expect(screen.getByTestId("ai-auto-briefing-toggle")).toBeInTheDocument();
+      expect(screen.getByTestId("ai-enabled-switch")).toBeInTheDocument();
     });
 
-    // AI 总开关关闭时，自动简报开关与首次弹出子开关均禁用
-    expect(screen.getByTestId("ai-auto-briefing-toggle")).toBeDisabled();
-    expect(screen.getByTestId("ai-auto-briefing-popup-toggle")).toBeDisabled();
+    // AI 总开关关闭时，今日简报配置整体隐藏
+    expect(screen.queryByTestId("ai-section-auto-briefing")).toBeNull();
+    expect(screen.queryByTestId("ai-auto-briefing-toggle")).toBeNull();
 
-    // 开启 AI 总开关
+    // 开启 AI 总开关后显示今日简报开关；未开启自动简报时隐藏「每日首次弹出」子开关
     fireEvent.click(screen.getByTestId("ai-enabled-switch"));
     await waitFor(() => {
-      expect(screen.getByTestId("ai-auto-briefing-toggle")).not.toBeDisabled();
+      expect(screen.getByTestId("ai-auto-briefing-toggle")).toBeInTheDocument();
     });
+    expect(screen.queryByTestId("ai-auto-briefing-popup-toggle")).toBeNull();
 
     // 开启自动简报 -> 持久化到 smail.briefing.prefs.v1 并立即触发 list_briefing_messages
     fireEvent.click(screen.getByTestId("ai-auto-briefing-toggle"));
@@ -154,14 +155,14 @@ describe("Issue #89：自动今日简报、置顶收件箱卡片与待办双向�
     );
 
     // 开启每日首次弹出子开关
-    expect(screen.getByTestId("ai-auto-briefing-popup-toggle")).not.toBeDisabled();
+    expect(screen.getByTestId("ai-auto-briefing-popup-toggle")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("ai-auto-briefing-popup-toggle"));
     expect(loadBriefingPrefs().firstOpenPopup).toBe(true);
 
-    // 关闭自动简报开关
+    // 关闭自动简报开关 -> 子开关再次隐藏
     fireEvent.click(screen.getByTestId("ai-auto-briefing-toggle"));
     expect(loadBriefingPrefs().enabled).toBe(false);
-    expect(screen.getByTestId("ai-auto-briefing-popup-toggle")).toBeDisabled();
+    expect(screen.queryByTestId("ai-auto-briefing-popup-toggle")).toBeNull();
   });
 
   it("引擎支持冷启动缓存恢复、跨日滚动重置、失败保留旧结果、同步防抖与每日首次弹窗", async () => {

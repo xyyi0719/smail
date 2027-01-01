@@ -359,56 +359,60 @@ export default function NotificationsPanel({
             </button>
           </div>
 
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">勿扰时间范围</div>
-              <div className="settings-row-desc">例如 22:00 至次日 08:00</div>
-            </div>
-            <div className="ai-inline-row">
-              <input
-                type="number"
-                min={0}
-                max={23}
-                className="settings-input settings-input-compact"
-                aria-label="勿扰开始小时"
-                value={cfg.dndStartHour}
-                onChange={(e) =>
-                  update({ ...cfg, dndStartHour: Number(e.target.value) % 24 })
-                }
-              />
-              <span>至</span>
-              <input
-                type="number"
-                min={0}
-                max={23}
-                className="settings-input settings-input-compact"
-                aria-label="勿扰结束小时"
-                value={cfg.dndEndHour}
-                onChange={(e) =>
-                  update({ ...cfg, dndEndHour: Number(e.target.value) % 24 })
-                }
-              />
-            </div>
-          </div>
+          {cfg.dndEnabled && (
+            <>
+              <div className="settings-action-row" data-testid="dnd-time-range-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">勿扰时间范围</div>
+                  <div className="settings-row-desc">例如 22:00 至次日 08:00</div>
+                </div>
+                <div className="ai-inline-row">
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    className="settings-input settings-input-compact"
+                    aria-label="勿扰开始小时"
+                    value={cfg.dndStartHour}
+                    onChange={(e) =>
+                      update({ ...cfg, dndStartHour: Number(e.target.value) % 24 })
+                    }
+                  />
+                  <span>至</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    className="settings-input settings-input-compact"
+                    aria-label="勿扰结束小时"
+                    value={cfg.dndEndHour}
+                    onChange={(e) =>
+                      update({ ...cfg, dndEndHour: Number(e.target.value) % 24 })
+                    }
+                  />
+                </div>
+              </div>
 
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">勿扰期间放行 VIP 例外</div>
-              <div className="settings-row-desc">关闭后勿扰时段内所有来信一律静音。</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={cfg.dndAllowVip}
-              aria-label="勿扰期间放行 VIP 例外"
-              className={
-                cfg.dndAllowVip ? "settings-switch settings-switch-on" : "settings-switch"
-              }
-              onClick={() => update({ ...cfg, dndAllowVip: !cfg.dndAllowVip })}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
-          </div>
+              <div className="settings-switch-row" data-testid="dnd-vip-exception-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">勿扰期间放行 VIP 例外</div>
+                  <div className="settings-row-desc">关闭后勿扰时段内所有来信一律静音。</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={cfg.dndAllowVip}
+                  aria-label="勿扰期间放行 VIP 例外"
+                  className={
+                    cfg.dndAllowVip ? "settings-switch settings-switch-on" : "settings-switch"
+                  }
+                  onClick={() => update({ ...cfg, dndAllowVip: !cfg.dndAllowVip })}
+                >
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          )}
 
           <div className="settings-switch-row">
             <div className="settings-row-copy">

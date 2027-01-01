@@ -11,13 +11,17 @@ import urllib.parse
 
 
 def main() -> int:
-    if len(sys.argv) != 4:
-        print("用法: generate_latest_json.py <dist_dir> <tag> <out_json>", file=sys.stderr)
+    if len(sys.argv) not in (4, 5):
+        print(
+            "用法: generate_latest_json.py <dist_dir> <tag> <out_json> [notes_md]",
+            file=sys.stderr,
+        )
         return 2
 
     dist_dir = pathlib.Path(sys.argv[1])
     tag = sys.argv[2].strip()
     out_path = pathlib.Path(sys.argv[3])
+    notes_path = pathlib.Path(sys.argv[4]) if len(sys.argv) == 5 else None
     version = tag.lstrip("vV")
     base_url = f"https://github.com/xyyi0719/smail/releases/download/{tag}"
 
@@ -59,9 +63,18 @@ def main() -> int:
             register("darwin-aarch64", mac_sig)
             register("darwin-x86_64", mac_sig)
 
+    notes = f"Smail {tag} 正式发布"
+    if notes_path and notes_path.is_file():
+        raw_notes = notes_path.read_text(encoding="utf-8").strip()
+        if raw_notes:
+            # 去掉「安装包下载说明」表格部分，仅保留精炼的更新摘要给应用内弹窗展示
+            summary = raw_notes.split("## 安装包下载说明", 1)[0].strip()
+            if summary:
+                notes = summary
+
     manifest = {
         "version": version,
-        "notes": f"Smail {tag} 正式发布",
+        "notes": notes,
         "pub_date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "platforms": platforms,
     }

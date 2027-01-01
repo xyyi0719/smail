@@ -277,9 +277,6 @@ export default function AiSettingsPanel({
         setAiMasterEnabled(saved.enabled);
         if (!saved.enabled) {
           cancelPendingBriefingRefresh();
-          if (saved.mcpRunning) {
-            void invoke("stop_mcp_server").catch(() => undefined);
-          }
         }
       }
       if (opts?.newApiKey) {
@@ -571,16 +568,30 @@ export default function AiSettingsPanel({
       setFeedback({ kind: "err", text: "监听端口需为 0～65535 的整数（0 表示自动分配）。" });
       return;
     }
-    await persist(
+    const ok = await persist(
       { mcpPort: parsed },
       {
-        successText:
-          parsed === 0
+        successText: view.mcpRunning
+          ? undefined
+          : parsed === 0
             ? "已设为自动分配端口，下次启动生效。"
             : `已保存端口 ${parsed}，下次启动生效。`,
         syncDrafts: false,
       },
     );
+    if (ok && view.mcpRunning) {
+      setBusy(true);
+      try {
+        await invoke("stop_mcp_server");
+        const ep = await invoke<string>("start_mcp_server");
+        await loadAll({ syncDrafts: false });
+        setFeedback({ kind: "ok", text: `已应用端口并重启本地 MCP 服务：${ep}` });
+      } catch (e) {
+        setFeedback({ kind: "err", text: `端口已保存，但重启 MCP 失败：${formatError(e)}` });
+      } finally {
+        setBusy(false);
+      }
+    }
   };
 
   const handleCreateMcpClient = async () => {
@@ -776,17 +787,265 @@ export default function AiSettingsPanel({
 
   return (
     <div className="settings-stack" data-testid="ai-settings-panel">
-      {/* 顶部总开关 + 首屏紧凑摘要 */}
+      {/* 总开关一：本地 MCP 服务（独立于 AI，置于最前） */}
+      <div className="settings-block" data-testid="ai-section-mcp">
+        <div className="ais-section-head">
+          <div className="ais-section-title-wrap">
+            <h4 className="settings-group-label">MCP 总开关</h4>
+            <span
+              className={
+                view.mcpRunning
+                  ? "ais-badge ais-badge-active"
+                  : "ais-badge ais-badge-missing"
+              }
+            >
+              {view.mcpRunning ? (
+                <CheckCircle2 size={11} aria-hidden="true" />
+              ) : (
+                <Minus size={11} aria-hidden="true" />
+              )}
+              {view.mcpRunning ? "运行中" : "已停止"}
+            </span>
+          </div>
+        </div>
+
+        <section className="settings-group">
+          <div className="settings-switch-row" data-testid="mcp-master-toggle">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">
+                开启本地 MCP 服务（仅 127.0.0.1 本机访问）
+              </div>
+              <div className="settings-row-desc">
+                {view.mcpRunning
+                  ? "独立于 AI 助手运行，允许授权后的 Codex、Claude Code、Cursor 等本机工具查信、读信与写草稿；发送仍需你在 Smail 内确认。"
+                  : "当前已关闭：本地 MCP 端口未监听，外部本机工具无法访问邮箱数据，与下方 AI 助手互不影响。"}
+              </div>
+              {view.mcpRunning && view.mcpEndpoint && (
+                <div className="ais-endpoint-row" data-testid="mcp-endpoint-label">
+                  <code className="ais-endpoint-code">{view.mcpEndpoint}</code>
+                  <button
+                    type="button"
+                    className="ais-compact-btn"
+                    onClick={() =>
+                      void copyText(view.mcpEndpoint ?? "", "MCP 端点地址")
+                    }
+                  >
+                    <Copy size={12} aria-hidden="true" />
+                    复制地址
+                  </button>
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={view.mcpRunning}
+              aria-label="开启本地 MCP 服务"
+              data-testid="mcp-toggle-switch"
+              className={
+                view.mcpRunning ? "settings-switch settings-switch-on" : "settings-switch"
+              }
+              onClick={() => {
+                if (busy) return;
+                void handleToggleMcp();
+              }}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+
+          {view.mcpRunning && (
+            <div data-testid="mcp-subsettings">
+              <div className="settings-action-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">监听端口</div>
+                  <div className="settings-row-desc">
+                    填 0 表示自动分配可用端口；保存后会自动重启本地 MCP 服务生效。
+                  </div>
+                </div>
+                <div className="ais-row-inline">
+                  <input
+                    type="number"
+                    min={0}
+                    max={65535}
+                    className="settings-input settings-input-compact"
+                    aria-label="MCP 监听端口"
+                    data-testid="mcp-port-input"
+                    disabled={busy}
+                    value={mcpPortDraft}
+                    onChange={(e) => setMcpPortDraft(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="ais-compact-btn"
+                    disabled={busy}
+                    onClick={() => void handleSaveMcpPort()}
+                  >
+                    应用端口
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-action-row settings-action-row-stack">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">创建客户端授权</div>
+                  <div className="settings-row-desc">
+                    每个外部客户端颁发独立令牌，支持只读模式与邮箱范围隔离，可随时单独撤销。
+                  </div>
+
+                  <div className="ais-row-inline">
+                    <input
+                      type="text"
+                      className="settings-input"
+                      aria-label="MCP 客户端名称"
+                      data-testid="mcp-client-name-input"
+                      value={clientName}
+                      onChange={(e) => setClientName(e.target.value)}
+                      placeholder="Codex / Claude Code / Cursor"
+                    />
+                    <select
+                      className="settings-select"
+                      aria-label="MCP 客户端权限模式"
+                      data-testid="mcp-readonly-select"
+                      value={clientReadonly ? "readonly" : "draft"}
+                      onChange={(e) => setClientReadonly(e.target.value === "readonly")}
+                    >
+                      <option value="readonly">只读（仅查信 / 读信）</option>
+                      <option value="draft">读写草稿（发信仍需人工确认）</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="vault-primary-btn"
+                      data-testid="mcp-create-client-btn"
+                      disabled={busy}
+                      onClick={() => void handleCreateMcpClient()}
+                    >
+                      <PlugZap size={14} aria-hidden="true" />
+                      生成接入令牌
+                    </button>
+                  </div>
+
+                  {accounts.length > 0 && (
+                    <>
+                      <div className="ais-scope-label">新客户端可访问的邮箱范围</div>
+                      <div className="ais-scope-chips">
+                        {accounts.map((acc) => {
+                          const selected = clientAccounts.includes(acc.id);
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              aria-pressed={selected}
+                              className={
+                                selected
+                                  ? "ais-scope-chip ais-scope-chip-active"
+                                  : "ais-scope-chip"
+                              }
+                              onClick={() => handleToggleMcpClientAccount(acc.id)}
+                            >
+                              {selected && <Check size={12} aria-hidden="true" />}
+                              <span>{acc.email}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
+
+                  {latestGrant && (
+                    <div className="ais-grant-box" data-testid="mcp-grant-box">
+                      <div className="ais-grant-head">
+                        <span className="ais-grant-title">
+                          一次性接入配置（离开页面后不再显示明文令牌）
+                        </span>
+                        <div className="ais-grant-actions">
+                          <button
+                            type="button"
+                            className="ais-compact-btn"
+                            onClick={() =>
+                              void copyText(latestGrant.configSnippet, "MCP 接入配置")
+                            }
+                          >
+                            <Copy size={12} aria-hidden="true" />
+                            复制配置
+                          </button>
+                          <button
+                            type="button"
+                            className="ais-compact-btn"
+                            onClick={() =>
+                              void copyText(latestGrant.testCommand, "MCP 测试指令")
+                            }
+                          >
+                            <Copy size={12} aria-hidden="true" />
+                            复制测试指令
+                          </button>
+                        </div>
+                      </div>
+                      <pre className="ais-grant-pre">{latestGrant.configSnippet}</pre>
+                      {latestGrant.testCommand && (
+                        <>
+                          <div className="ais-grant-sublabel">连通性测试指令</div>
+                          <pre className="ais-grant-pre">{latestGrant.testCommand}</pre>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {view.mcpClients.length === 0 ? (
+                    <div className="ais-field-hint">
+                      尚未授权任何外部 MCP 客户端。
+                    </div>
+                  ) : (
+                    <ul className="ais-client-list" data-testid="mcp-client-list">
+                      {view.mcpClients.map((c) => (
+                        <li key={c.id} className="ais-client-item">
+                          <span className="ais-client-info">
+                            <span className="ais-client-name">{c.name}</span>
+                            <span
+                              className={
+                                c.readonly
+                                  ? "ais-badge ais-badge-missing"
+                                  : "ais-badge ais-badge-warn"
+                              }
+                            >
+                              {c.readonly ? "只读" : "读写草稿"}
+                            </span>
+                            <span className="ais-client-meta">
+                              {c.allowedAccountIds.length} 个邮箱
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="ais-compact-btn ais-compact-btn-danger"
+                            aria-label={`撤销 ${c.name}`}
+                            disabled={busy}
+                            onClick={() => void handleRevokeClient(c.id)}
+                          >
+                            <Trash2 size={12} aria-hidden="true" />
+                            撤销
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* 总开关二：AI 助手、今日简报与模型来源（独立于 MCP） */}
       <div className="settings-block">
         <h4 className="settings-group-label">AI 总开关</h4>
         <section className="settings-group">
           <div className="settings-switch-row" data-testid="ai-master-toggle">
             <div className="settings-row-copy">
-              <div className="settings-row-title">启用 AI 助手、简报与辅助分类</div>
+              <div className="settings-row-title">启用 AI 助手、今日简报与辅助分类</div>
               <div className="settings-row-desc">
                 {view.enabled
-                  ? "开启后，首页简报、AI 侧栏与智能分类共用下方默认来源。所选 Agent 或 API 可能将授权范围内的邮件内容发往对应服务。"
-                  : "当前已关闭：全部 AI 入口与子设置已隐藏并停止全部 AI 请求，普通收发与本地规则不受影响。"}
+                  ? "开启后，首页今日简报、AI 侧栏与智能分类共用下方默认来源。所选 Agent 或 API 可能将授权范围内的邮件内容发往对应服务。"
+                  : "当前已关闭：今日简报、AI 侧栏与全部 AI 子设置已隐藏并停止全部 AI 请求，不影响上方 MCP 服务与普通收发。"}
               </div>
             </div>
             <button
@@ -856,89 +1115,82 @@ export default function AiSettingsPanel({
         </section>
       </div>
 
-      {/* 自动今日简报开关（独立于模态框，AI 总开关关闭时置灰提示） */}
-      <div className="settings-block" data-testid="ai-section-auto-briefing">
-        <h4 className="settings-group-label">自动今日简报</h4>
-        <section className="settings-group">
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">自动汇总今日简报并置顶收件箱</div>
-              <div className="settings-row-desc">
-                {view.enabled
-                  ? "开启后会在收件箱顶部常驻可折叠的今日简报卡片，并在同步完成后自动更新。仅读取授权范围内的本地收件箱邮件，不会修改已读状态。"
-                  : "需先开启上方 AI 总开关后才能启用自动汇总与置顶简报卡片。"}
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={briefingPrefs.enabled}
-              aria-label="自动汇总今日简报并置顶收件箱"
-              data-testid="ai-auto-briefing-toggle"
-              disabled={!view.enabled}
-              className={
-                briefingPrefs.enabled && view.enabled
-                  ? "settings-switch settings-switch-on"
-                  : "settings-switch"
-              }
-              onClick={() => {
-                if (!view.enabled) return;
-                const nextEnabled = !briefingPrefs.enabled;
-                const updated = updateBriefingPrefs({ enabled: nextEnabled });
-                setBriefingPrefs(updated);
-                if (nextEnabled) {
-                  void refreshBriefing({
-                    accounts,
-                    timeRange: updated.defaultTimeRange,
-                    accountScope: updated.defaultAccountScope,
-                    selectedAccountIds: updated.selectedAccountIds,
-                  });
-                } else {
-                  cancelPendingBriefingRefresh();
-                }
-              }}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">每日首次打开应用时自动弹出一次简报</div>
-              <div className="settings-row-desc">
-                {view.enabled && briefingPrefs.enabled
-                  ? "按本地自然日计算，每天最多自动弹出一次完整简报，不重复打扰。"
-                  : "启用上方「自动汇总今日简报」后生效。"}
-              </div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={briefingPrefs.firstOpenPopup}
-              aria-label="每日首次打开应用时自动弹出一次简报"
-              data-testid="ai-auto-briefing-popup-toggle"
-              disabled={!view.enabled || !briefingPrefs.enabled}
-              className={
-                briefingPrefs.firstOpenPopup && view.enabled && briefingPrefs.enabled
-                  ? "settings-switch settings-switch-on"
-                  : "settings-switch"
-              }
-              onClick={() => {
-                if (!view.enabled || !briefingPrefs.enabled) return;
-                const updated = updateBriefingPrefs({
-                  firstOpenPopup: !briefingPrefs.firstOpenPopup,
-                });
-                setBriefingPrefs(updated);
-              }}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
-          </div>
-        </section>
-      </div>
-
       {view.enabled && (
         <>
+          {/* 分组零：今日简报（归属 AI 总开关之下） */}
+          <div className="settings-block" data-testid="ai-section-auto-briefing">
+            <h4 className="settings-group-label">今日简报</h4>
+            <section className="settings-group">
+              <div className="settings-switch-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">自动汇总今日简报并置顶收件箱</div>
+                  <div className="settings-row-desc">
+                    开启后会在收件箱顶部常驻可折叠的今日简报卡片，并在同步完成后自动更新。仅读取授权范围内的本地收件箱邮件，不会修改已读状态。
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={briefingPrefs.enabled}
+                  aria-label="自动汇总今日简报并置顶收件箱"
+                  data-testid="ai-auto-briefing-toggle"
+                  className={
+                    briefingPrefs.enabled
+                      ? "settings-switch settings-switch-on"
+                      : "settings-switch"
+                  }
+                  onClick={() => {
+                    const nextEnabled = !briefingPrefs.enabled;
+                    const updated = updateBriefingPrefs({ enabled: nextEnabled });
+                    setBriefingPrefs(updated);
+                    if (nextEnabled) {
+                      void refreshBriefing({
+                        accounts,
+                        timeRange: updated.defaultTimeRange,
+                        accountScope: updated.defaultAccountScope,
+                        selectedAccountIds: updated.selectedAccountIds,
+                      });
+                    } else {
+                      cancelPendingBriefingRefresh();
+                    }
+                  }}
+                >
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+
+              {briefingPrefs.enabled && (
+                <div className="settings-switch-row">
+                  <div className="settings-row-copy">
+                    <div className="settings-row-title">每日首次打开应用时自动弹出一次简报</div>
+                    <div className="settings-row-desc">
+                      按本地自然日计算，每天最多自动弹出一次完整简报，不重复打扰。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={briefingPrefs.firstOpenPopup}
+                    aria-label="每日首次打开应用时自动弹出一次简报"
+                    data-testid="ai-auto-briefing-popup-toggle"
+                    className={
+                      briefingPrefs.firstOpenPopup
+                        ? "settings-switch settings-switch-on"
+                        : "settings-switch"
+                    }
+                    onClick={() => {
+                      const updated = updateBriefingPrefs({
+                        firstOpenPopup: !briefingPrefs.firstOpenPopup,
+                      });
+                      setBriefingPrefs(updated);
+                    }}
+                  >
+                    <span className="settings-switch-thumb" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
           {/* 分组一：本机 Agent */}
           <div className="settings-block" data-testid="ai-section-agents">
             <div className="ais-section-head">
@@ -1356,251 +1608,7 @@ export default function AiSettingsPanel({
             </section>
           </div>
 
-          {/* 分组三：工具接入 / 本地 MCP 服务 */}
-          <div className="settings-block" data-testid="ai-section-mcp">
-            <div className="ais-section-head">
-              <div className="ais-section-title-wrap">
-                <h4 className="settings-group-label">工具接入（本地 MCP 服务）</h4>
-                <span
-                  className={
-                    view.mcpRunning
-                      ? "ais-badge ais-badge-active"
-                      : "ais-badge ais-badge-missing"
-                  }
-                >
-                  {view.mcpRunning ? (
-                    <CheckCircle2 size={11} aria-hidden="true" />
-                  ) : (
-                    <Minus size={11} aria-hidden="true" />
-                  )}
-                  {view.mcpRunning ? "运行中" : "已停止"}
-                </span>
-              </div>
-            </div>
-
-            <section className="settings-group">
-              <div className="settings-switch-row">
-                <div className="settings-row-copy">
-                  <div className="settings-row-title">
-                    开启本地 MCP 服务（仅 127.0.0.1 本机访问）
-                  </div>
-                  <div className="settings-row-desc">
-                    让 Codex、Claude Code、Cursor 等本机工具在授权范围内查信、读信与写草稿；发送仍需你在 Smail 内确认。
-                  </div>
-                  {view.mcpRunning && view.mcpEndpoint && (
-                    <div className="ais-endpoint-row" data-testid="mcp-endpoint-label">
-                      <code className="ais-endpoint-code">{view.mcpEndpoint}</code>
-                      <button
-                        type="button"
-                        className="ais-compact-btn"
-                        onClick={() =>
-                          void copyText(view.mcpEndpoint ?? "", "MCP 端点地址")
-                        }
-                      >
-                        <Copy size={12} aria-hidden="true" />
-                        复制地址
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={view.mcpRunning}
-                  aria-label="开启本地 MCP 服务"
-                  data-testid="mcp-toggle-switch"
-                  className={
-                    view.mcpRunning ? "settings-switch settings-switch-on" : "settings-switch"
-                  }
-                  onClick={() => {
-                    if (busy) return;
-                    void handleToggleMcp();
-                  }}
-                >
-                  <span className="settings-switch-thumb" aria-hidden="true" />
-                </button>
-              </div>
-
-              <div className="settings-action-row">
-                <div className="settings-row-copy">
-                  <div className="settings-row-title">监听端口</div>
-                  <div className="settings-row-desc">
-                    {view.mcpRunning
-                      ? "服务运行中，停止服务后可修改端口。"
-                      : "填 0 表示启动时自动分配可用端口。"}
-                  </div>
-                </div>
-                <div className="ais-row-inline">
-                  <input
-                    type="number"
-                    min={0}
-                    max={65535}
-                    className="settings-input settings-input-compact"
-                    aria-label="MCP 监听端口"
-                    data-testid="mcp-port-input"
-                    disabled={view.mcpRunning || busy}
-                    value={mcpPortDraft}
-                    onChange={(e) => setMcpPortDraft(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="ais-compact-btn"
-                    disabled={view.mcpRunning || busy}
-                    onClick={() => void handleSaveMcpPort()}
-                  >
-                    保存端口
-                  </button>
-                </div>
-              </div>
-
-              <div className="settings-action-row settings-action-row-stack">
-                <div className="settings-row-copy">
-                  <div className="settings-row-title">创建客户端授权</div>
-                  <div className="settings-row-desc">
-                    每个外部客户端颁发独立令牌，支持只读模式与邮箱范围隔离，可随时单独撤销。
-                  </div>
-
-                  <div className="ais-row-inline">
-                    <input
-                      type="text"
-                      className="settings-input"
-                      aria-label="MCP 客户端名称"
-                      data-testid="mcp-client-name-input"
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      placeholder="Codex / Claude Code / Cursor"
-                    />
-                    <select
-                      className="settings-select"
-                      aria-label="MCP 客户端权限模式"
-                      data-testid="mcp-readonly-select"
-                      value={clientReadonly ? "readonly" : "draft"}
-                      onChange={(e) => setClientReadonly(e.target.value === "readonly")}
-                    >
-                      <option value="readonly">只读（仅查信 / 读信）</option>
-                      <option value="draft">读写草稿（发信仍需人工确认）</option>
-                    </select>
-                    <button
-                      type="button"
-                      className="vault-primary-btn"
-                      data-testid="mcp-create-client-btn"
-                      disabled={busy}
-                      onClick={() => void handleCreateMcpClient()}
-                    >
-                      <PlugZap size={14} aria-hidden="true" />
-                      生成接入令牌
-                    </button>
-                  </div>
-
-                  {accounts.length > 0 && (
-                    <>
-                      <div className="ais-scope-label">新客户端可访问的邮箱范围</div>
-                      <div className="ais-scope-chips">
-                        {accounts.map((acc) => {
-                          const selected = clientAccounts.includes(acc.id);
-                          return (
-                            <button
-                              key={acc.id}
-                              type="button"
-                              aria-pressed={selected}
-                              className={
-                                selected
-                                  ? "ais-scope-chip ais-scope-chip-active"
-                                  : "ais-scope-chip"
-                              }
-                              onClick={() => handleToggleMcpClientAccount(acc.id)}
-                            >
-                              {selected && <Check size={12} aria-hidden="true" />}
-                              <span>{acc.email}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-
-                  {latestGrant && (
-                    <div className="ais-grant-box" data-testid="mcp-grant-box">
-                      <div className="ais-grant-head">
-                        <span className="ais-grant-title">
-                          一次性接入配置（离开页面后不再显示明文令牌）
-                        </span>
-                        <div className="ais-grant-actions">
-                          <button
-                            type="button"
-                            className="ais-compact-btn"
-                            onClick={() =>
-                              void copyText(latestGrant.configSnippet, "MCP 接入配置")
-                            }
-                          >
-                            <Copy size={12} aria-hidden="true" />
-                            复制配置
-                          </button>
-                          <button
-                            type="button"
-                            className="ais-compact-btn"
-                            onClick={() =>
-                              void copyText(latestGrant.testCommand, "MCP 测试指令")
-                            }
-                          >
-                            <Copy size={12} aria-hidden="true" />
-                            复制测试指令
-                          </button>
-                        </div>
-                      </div>
-                      <pre className="ais-grant-pre">{latestGrant.configSnippet}</pre>
-                      {latestGrant.testCommand && (
-                        <>
-                          <div className="ais-grant-sublabel">连通性测试指令</div>
-                          <pre className="ais-grant-pre">{latestGrant.testCommand}</pre>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  {view.mcpClients.length === 0 ? (
-                    <div className="ais-field-hint">
-                      尚未授权任何外部 MCP 客户端。
-                    </div>
-                  ) : (
-                    <ul className="ais-client-list" data-testid="mcp-client-list">
-                      {view.mcpClients.map((c) => (
-                        <li key={c.id} className="ais-client-item">
-                          <span className="ais-client-info">
-                            <span className="ais-client-name">{c.name}</span>
-                            <span
-                              className={
-                                c.readonly
-                                  ? "ais-badge ais-badge-missing"
-                                  : "ais-badge ais-badge-warn"
-                              }
-                            >
-                              {c.readonly ? "只读" : "读写草稿"}
-                            </span>
-                            <span className="ais-client-meta">
-                              {c.allowedAccountIds.length} 个邮箱
-                            </span>
-                          </span>
-                          <button
-                            type="button"
-                            className="ais-compact-btn ais-compact-btn-danger"
-                            aria-label={`撤销 ${c.name}`}
-                            disabled={busy}
-                            onClick={() => void handleRevokeClient(c.id)}
-                          >
-                            <Trash2 size={12} aria-hidden="true" />
-                            撤销
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            </section>
-          </div>
-
-          {/* 分组四：安全与邮箱权限 */}
+          {/* 分组三：安全与邮箱权限 */}
           <div className="settings-block" data-testid="ai-section-security">
             <div className="ais-section-head">
               <div className="ais-section-title-wrap">

@@ -75,6 +75,7 @@ interface Props {
  */
 export default function ProxyPanel({ onStatusChange }: Props = {}) {
   const [settings, setSettings] = useState<ProxySettings>(DEFAULT_SETTINGS);
+  const [savedMode, setSavedMode] = useState<ProxyRouteMode>("off");
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -97,6 +98,7 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
       .then((res) => {
         if (disposed || !res) return;
         setSettings(res);
+        setSavedMode(res.mode);
         setLoaded(true);
         onStatusChange?.(res.mode !== "off");
       })
@@ -136,6 +138,7 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
         settings: payload(),
       });
       setSettings(saved);
+      setSavedMode(saved.mode);
       onStatusChange?.(saved.mode !== "off");
       setMessage({
         kind: "ok",
@@ -287,121 +290,127 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
           </section>
         </div>
 
-        {/* 分组二：代理服务器参数 */}
-        <div className="settings-block">
-          <h4 className="settings-group-label">代理服务器</h4>
-          <section className="settings-group vault-section-pad">
-            <div className="vault-form-grid">
-              <label className="field">
-                <span>代理协议</span>
-                <select
-                  value={settings.scheme}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      scheme: e.target.value as ProxyScheme,
-                    }))
-                  }
-                >
-                  <option value="socks5">SOCKS5</option>
-                  <option value="https">HTTPS（TLS 加密）</option>
-                  <option value="http">HTTP</option>
-                </select>
-              </label>
+        {/* 分组二：代理服务器参数（仅启用代理时展示） */}
+        {isActive && (
+          <div className="settings-block" data-testid="proxy-server-section">
+            <h4 className="settings-group-label">代理服务器</h4>
+            <section className="settings-group vault-section-pad">
+              <div className="vault-form-grid">
+                <label className="field">
+                  <span>代理协议</span>
+                  <select
+                    value={settings.scheme}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        scheme: e.target.value as ProxyScheme,
+                      }))
+                    }
+                  >
+                    <option value="socks5">SOCKS5</option>
+                    <option value="https">HTTPS（TLS 加密）</option>
+                    <option value="http">HTTP</option>
+                  </select>
+                </label>
 
-              <label className="field">
-                <span>端口</span>
-                <input
-                  type="number"
-                  className="vault-mono-input"
-                  min={1}
-                  max={65535}
-                  value={settings.port || ""}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      port: Number(e.target.value),
-                    }))
-                  }
-                  placeholder="7890"
-                />
-              </label>
+                <label className="field">
+                  <span>端口</span>
+                  <input
+                    type="number"
+                    className="vault-mono-input"
+                    min={1}
+                    max={65535}
+                    value={settings.port || ""}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        port: Number(e.target.value),
+                      }))
+                    }
+                    placeholder="7890"
+                  />
+                </label>
 
-              <label className="field proxy-field-full">
-                <span>服务器地址</span>
-                <input
-                  type="text"
-                  className="vault-mono-input"
-                  value={settings.host}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      host: e.target.value,
-                    }))
-                  }
-                  placeholder={
-                    settings.scheme === "https"
-                      ? "proxy.example.com（需与证书域名一致）"
-                      : "127.0.0.1"
-                  }
-                  spellCheck={false}
-                />
-              </label>
+                <label className="field proxy-field-full">
+                  <span>服务器地址</span>
+                  <input
+                    type="text"
+                    className="vault-mono-input"
+                    value={settings.host}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        host: e.target.value,
+                      }))
+                    }
+                    placeholder={
+                      settings.scheme === "https"
+                        ? "proxy.example.com（需与证书域名一致）"
+                        : "127.0.0.1"
+                    }
+                    spellCheck={false}
+                  />
+                </label>
 
-              <label className="field">
-                <span>用户名（可选）</span>
-                <input
-                  type="text"
-                  value={settings.username ?? ""}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      username: e.target.value || null,
-                    }))
-                  }
-                  placeholder="无认证可留空"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
+                <label className="field">
+                  <span>用户名（可选）</span>
+                  <input
+                    type="text"
+                    value={settings.username ?? ""}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        username: e.target.value || null,
+                      }))
+                    }
+                    placeholder="无认证可留空"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
 
-              <label className="field">
-                <span>密码（可选）</span>
-                <input
-                  type="password"
-                  value={settings.password ?? ""}
-                  onChange={(e) =>
-                    setSettings((prev) => ({
-                      ...prev,
-                      password: e.target.value || null,
-                    }))
-                  }
-                  placeholder="无认证可留空"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-            </div>
-            <p className="proxy-scheme-note">{SCHEME_HINTS[settings.scheme]}</p>
-          </section>
-        </div>
+                <label className="field">
+                  <span>密码（可选）</span>
+                  <input
+                    type="password"
+                    value={settings.password ?? ""}
+                    onChange={(e) =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        password: e.target.value || null,
+                      }))
+                    }
+                    placeholder="无认证可留空"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+              </div>
+              <p className="proxy-scheme-note">{SCHEME_HINTS[settings.scheme]}</p>
+            </section>
+          </div>
+        )}
 
-        {/* 底部操作条 */}
-        <div className="vault-actions">
-          <button type="submit" className="btn-primary" disabled={!loaded || saving || testing}>
-            <Save size={15} strokeWidth={1.9} aria-hidden="true" />
-            {saving ? "保存中…" : "保存代理设置"}
-          </button>
-          <button
-            type="button"
-            className="vault-secondary-btn"
-            disabled={!canTest}
-            onClick={() => void handleTest()}
-          >
-            <PlugZap size={15} strokeWidth={1.9} aria-hidden="true" />
-            {testing ? "测试中…" : "测试连通性"}
-          </button>
-        </div>
+        {/* 底部操作条（直连且已保存时收起，减少冗余控件） */}
+        {(isActive || savedMode !== "off") && (
+          <div className="vault-actions" data-testid="proxy-actions">
+            <button type="submit" className="btn-primary" disabled={!loaded || saving || testing}>
+              <Save size={15} strokeWidth={1.9} aria-hidden="true" />
+              {saving ? "保存中…" : "保存代理设置"}
+            </button>
+            {isActive && (
+              <button
+                type="button"
+                className="vault-secondary-btn"
+                disabled={!canTest}
+                onClick={() => void handleTest()}
+              >
+                <PlugZap size={15} strokeWidth={1.9} aria-hidden="true" />
+                {testing ? "测试中…" : "测试连通性"}
+              </button>
+            )}
+          </div>
+        )}
       </form>
     </div>
   );

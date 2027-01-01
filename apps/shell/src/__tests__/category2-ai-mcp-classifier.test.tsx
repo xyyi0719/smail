@@ -138,27 +138,32 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
     render(<AiSettingsPanel accounts={[acc]} />);
     await waitFor(() => {
       expect(screen.getByTestId("ai-enabled-switch")).toBeInTheDocument();
+      expect(screen.getByTestId("mcp-toggle-switch")).toBeInTheDocument();
     });
-    // 关闭状态下隐藏所有 AI 子配置
-    expect(screen.queryByTestId("mcp-toggle-switch")).toBeNull();
+    // MCP 独立于 AI 总开关且位于前面；两者关闭状态下均隐藏各自子配置
+    expect(screen.queryByTestId("mcp-subsettings")).toBeNull();
     expect(screen.queryByTestId("ai-provider-select")).toBeNull();
+    expect(screen.queryByTestId("ai-section-auto-briefing")).toBeNull();
 
-    // 开启总开关后展示全部 AI 来源与 MCP 子配置
-    fireEvent.click(screen.getByTestId("ai-enabled-switch"));
-    await waitFor(() => {
-      expect(screen.getByTestId("ai-agent-card-codex")).toHaveTextContent(
-        "已启用（当前默认）",
-      );
-    });
-
+    // 可在不开启 AI 总开关的前提下独立开启本地 MCP 服务
     fireEvent.click(screen.getByTestId("mcp-toggle-switch"));
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("start_mcp_server");
+      expect(screen.getByTestId("mcp-create-client-btn")).toBeInTheDocument();
     });
 
     fireEvent.click(screen.getByTestId("mcp-create-client-btn"));
     await waitFor(() => {
       expect(screen.getByTestId("mcp-grant-box")).toBeInTheDocument();
+    });
+
+    // 再开启 AI 总开关后展示 AI 来源与今日简报配置
+    fireEvent.click(screen.getByTestId("ai-enabled-switch"));
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-agent-card-codex")).toHaveTextContent(
+        "已启用（当前默认）",
+      );
+      expect(screen.getByTestId("ai-section-auto-briefing")).toBeInTheDocument();
     });
   });
 

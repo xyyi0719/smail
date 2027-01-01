@@ -88,16 +88,25 @@ describe("Issue #92：AI 设置分组、逐个状态区分与按钮旁就地测�
     render(<AiSettingsPanel accounts={[acc]} />);
     await waitFor(() => {
       expect(screen.getByTestId("ai-master-toggle")).toBeInTheDocument();
+      expect(screen.getByTestId("mcp-master-toggle")).toBeInTheDocument();
     });
 
-    // 关闭时隐藏 4 大分组与首屏摘要
+    // MCP 独立排在 AI 前面，默认关闭时隐藏 MCP 子配置
+    const mcpBlock = screen.getByTestId("ai-section-mcp");
+    const aiToggle = screen.getByTestId("ai-master-toggle");
+    expect(
+      mcpBlock.compareDocumentPosition(aiToggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByTestId("mcp-subsettings")).toBeNull();
+
+    // AI 关闭时隐藏首屏摘要、今日简报、本机 Agent、自定义 API 与安全权限
     expect(screen.queryByTestId("ai-overview-summary")).toBeNull();
+    expect(screen.queryByTestId("ai-section-auto-briefing")).toBeNull();
     expect(screen.queryByTestId("ai-section-agents")).toBeNull();
     expect(screen.queryByTestId("ai-section-provider")).toBeNull();
-    expect(screen.queryByTestId("ai-section-mcp")).toBeNull();
     expect(screen.queryByTestId("ai-section-security")).toBeNull();
 
-    // 开启总开关后展示摘要与 4 大分组
+    // 开启 AI 总开关后展示摘要、今日简报与各 AI 分组
     fireEvent.click(screen.getByTestId("ai-enabled-switch"));
 
     await waitFor(() => {
@@ -111,9 +120,9 @@ describe("Issue #92：AI 设置分组、逐个状态区分与按钮旁就地测�
       "已保存 · 未测试",
     );
 
+    expect(screen.getByTestId("ai-section-auto-briefing")).toBeInTheDocument();
     expect(screen.getByTestId("ai-section-agents")).toBeInTheDocument();
     expect(screen.getByTestId("ai-section-provider")).toBeInTheDocument();
-    expect(screen.getByTestId("ai-section-mcp")).toBeInTheDocument();
     expect(screen.getByTestId("ai-section-security")).toBeInTheDocument();
   });
 
