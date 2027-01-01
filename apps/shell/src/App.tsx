@@ -1806,7 +1806,12 @@ function App() {
           if (filter === "starred") return isStarred(item);
           return true;
         })
-        .sort((a, b) => b.uid - a.uid),
+        .sort((a, b) => {
+          const timeA = a.dateSent ?? a.internalDate ?? 0;
+          const timeB = b.dateSent ?? b.internalDate ?? 0;
+          if (timeB !== timeA) return timeB - timeA;
+          return b.uid - a.uid;
+        }),
     [messages, filter],
   );
 

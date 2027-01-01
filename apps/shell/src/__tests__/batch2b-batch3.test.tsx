@@ -180,6 +180,41 @@ describe("Batch 2B & Batch 3 功能验证", () => {
     expect(within(compose).getByText("bob@gmail.com")).toBeInTheDocument();
   });
 
+  it("多账号汇总列表按时间倒序排列，不被跨服务商 UID 大小打乱", async () => {
+    const oldHugeUid: Message = {
+      ...MSG_A,
+      id: "m-old-wo",
+      uid: 1_657_524_170,
+      subject: "2022 老邮件（大 UID）",
+      dateSent: 1_657_524_165_000,
+      internalDate: null,
+    };
+    const newSmallUid: Message = {
+      ...MSG_B,
+      id: "m-new-qq",
+      uid: 121,
+      subject: "2026 新邮件（小 UID）",
+      dateSent: 1_798_008_747_000,
+      internalDate: null,
+    };
+    const backend = createBackend({
+      accounts: [ACC_A, ACC_B],
+      folders: FOLDERS,
+      messages: [oldHugeUid, newSmallUid],
+    });
+    setInvokeImpl(backend.impl);
+
+    render(<App />);
+    const unifiedBtn = await screen.findByTestId("unified-inbox-btn");
+    fireEvent.click(unifiedBtn);
+
+    const newRow = await screen.findByText("2026 新邮件（小 UID）");
+    const oldRow = screen.getByText("2022 老邮件（大 UID）");
+    expect(
+      newRow.compareDocumentPosition(oldRow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("#26 跨邮箱附件中心搜索、下载并回跳原信", async () => {
     const backend = createBackend({
       accounts: [ACC_A, ACC_B],
