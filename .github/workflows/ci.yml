@@ -1,14 +1,13 @@
+# CI 工作流统一采用手动触发（workflow_dispatch），避免高频推送触发并发截断与额度浪费。
+# 需要远端多平台验收时请在 GitHub Actions 页面手动运行或执行 `gh workflow run ci.yml`。
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always

@@ -169,6 +169,11 @@ docs(protocols): 补充 163 的 IDLE 实测结果
 feat(ui): 邮件列表支持按账户筛选
 ```
 
+**措辞红线**：
+
+- 提交说明（commit message）与 PR 描述一律使用简体中文（代码/路径/专有名词除外）。
+- **禁止出现其他第三方客户端或软件产品名称，也不要写「参考某某产品 / 对齐某某界面」等描述**（仅在描述 IMAP/SMTP 协议接入或预设参数时可写对应邮箱服务商名）。
+
 ---
 
 ## 推送前先探明连通性
@@ -287,10 +292,10 @@ AI 工作流与审查模板见 [AI_DEVELOPMENT_GUIDE.md](AI_DEVELOPMENT_GUIDE.md
      （Windows 上用 `python`，CI 上用 `python3`；**本地与 CI 是同一份脚本**）
    - 链接层级写错一位不会有人立刻发现，所以靠这道闸门——2026-10-26 就靠它逮到过一次断链
 3. PR 描述写清：**改了什么 / 为什么 / 关联 Issue（`Closes #N` 或 `Refs #N`）/ 怎么验证（含多端覆盖情况）/ 截图（UI 变更）**
-4. CI 必须绿
-5. 双方 Review、测试验收通过后合并代码并关闭 Issue
+4. **GitHub Actions 手动触发规范**：仓库全部工作流（`ci.yml` / `release.yml` / `docs-pages.yml` / `real-mail.yml`）均统一为**仅手动触发（`workflow_dispatch`）**，禁止新增 `push` / `pull_request` 自动触发编译，避免高频提交导致运行互相截断。日常以本地全套门禁验收为主，发版或大改动需要远端跨平台（Windows/Ubuntu）复核时，手动在 Actions 页面或通过 `gh workflow run ci.yml` 触发。
+5. Review 与本地验收通过后合并代码并关闭 Issue
 
-**分支保护**：`main` 默认不直接 push（规范/文档同步等经明确授权的例外除外）。
+**分支保护**：`main` 仅保留防误删与防强推保护，核心协作者（具有 `write` 权限）可直接推送与合并 PR 至 `main`；大改动仍建议走分支/PR 便于追踪。
 
 ---
 

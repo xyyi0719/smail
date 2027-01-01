@@ -1,11 +1,7 @@
+# 手册站点部署统一采用手动触发（workflow_dispatch），避免每次推送自动触发构建。
 name: Deploy User Manual to GitHub Pages
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "docs/guide/**"
-      - ".github/workflows/docs-pages.yml"
   workflow_dispatch:
 
 permissions:
