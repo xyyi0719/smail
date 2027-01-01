@@ -1,6 +1,7 @@
 //! macOS 登录钥匙串。
 //!
 //! * 只把 `errSecItemNotFound` 视为条目缺失，取消、拒绝与系统错误均向上传递；
+//! * 单一金库条目聚合与旧条目无感迁移由 [`super::bundled_store::BundledSecretStore`] 承担；
 //! * 进程内安全缓存、单飞合并与取消熔断由上层
 //!   [`super::cached_store::CachedSecretStore`] 统一承担；
 //! * 绝不放宽系统 ACL，绝不落盘明文，绝不在日志或错误文本中打印凭据内容；
@@ -14,6 +15,8 @@ use smail_api::{
     SecretStoreError,
     secret::{SecretStore, SecretValue},
 };
+
+use super::bundled_store::RawKeychainBackend;
 
 const SERVICE: &str = "com.smail.app";
 
@@ -49,9 +52,9 @@ fn map_error(error: Error) -> SecretStoreError {
 }
 
 #[async_trait]
-impl SecretStore for MacSecretStore {
-    async fn get(&self, key: &str) -> Result<Option<SecretValue>, SecretStoreError> {
-        let key = key.to_string();
+impl RawKeychainBackend for MacSecretStore {
+    async fn read_raw(&self, account: &str) -> Result<Option<SecretValue>, SecretStoreError> {
+        let key = account.to_string();
         tokio::task::spawn_blocking(
             move || match passwords::get_generic_password(SERVICE, &key) {
                 Ok(bytes) => Ok(Some(SecretValue::new(bytes))),
@@ -63,8 +66,8 @@ impl SecretStore for MacSecretStore {
         .map_err(|_| SecretStoreError::Unavailable("macOS Keychain 读取任务被中断".to_string()))?
     }
 
-    async fn set(&self, key: &str, value: &SecretValue) -> Result<(), SecretStoreError> {
-        let key = key.to_string();
+    async fn write_raw(&self, account: &str, value: &SecretValue) -> Result<(), SecretStoreError> {
+        let key = account.to_string();
         let value = value.clone();
         tokio::task::spawn_blocking(move || {
             passwords::set_generic_password(SERVICE, &key, value.as_bytes()).map_err(map_error)
@@ -73,8 +76,8 @@ impl SecretStore for MacSecretStore {
         .map_err(|_| SecretStoreError::Unavailable("macOS Keychain 写入任务被中断".to_string()))?
     }
 
-    async fn delete(&self, key: &str) -> Result<bool, SecretStoreError> {
-        let key = key.to_string();
+    async fn delete_raw(&self, account: &str) -> Result<bool, SecretStoreError> {
+        let key = account.to_string();
         tokio::task::spawn_blocking(move || {
             match passwords::delete_generic_password(SERVICE, &key) {
                 Ok(()) => Ok(true),
@@ -84,6 +87,21 @@ impl SecretStore for MacSecretStore {
         })
         .await
         .map_err(|_| SecretStoreError::Unavailable("macOS Keychain 删除任务被中断".to_string()))?
+    }
+}
+
+#[async_trait]
+impl SecretStore for MacSecretStore {
+    async fn get(&self, key: &str) -> Result<Option<SecretValue>, SecretStoreError> {
+        self.read_raw(key).await
+    }
+
+    async fn set(&self, key: &str, value: &SecretValue) -> Result<(), SecretStoreError> {
+        self.write_raw(key, value).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<bool, SecretStoreError> {
+        self.delete_raw(key).await
     }
 }
 

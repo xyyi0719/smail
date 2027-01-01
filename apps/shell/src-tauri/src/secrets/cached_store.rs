@@ -150,6 +150,11 @@ impl<S> CachedSecretStore<S> {
         }
     }
 
+    /// 获取底层凭据存储引用（供上层联动重置下层金库熔断状态或诊断）。
+    pub fn inner(&self) -> &S {
+        &self.inner
+    }
+
     /// 显式解除取消 / 拒绝访问熔断，并清理负缓存（`None`）以便用户主动重试。
     ///
     /// * `Some(key)`：仅重置指定 key；

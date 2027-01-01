@@ -58,6 +58,7 @@ use smail_api::SecretStore;
 /// 这一层还没有真机验证**。
 #[cfg(target_os = "android")]
 pub mod android_store;
+pub mod bundled_store;
 pub mod cached_store;
 #[cfg(target_os = "linux")]
 pub mod linux_store;
@@ -123,18 +124,20 @@ pub fn platform_default_store() -> Arc<dyn SecretStore> {
 }
 
 #[cfg(target_os = "macos")]
-fn mac_cached_store() -> &'static Arc<cached_store::CachedSecretStore<macos_store::MacSecretStore>>
-{
-    static STORE: OnceLock<Arc<cached_store::CachedSecretStore<macos_store::MacSecretStore>>> =
-        OnceLock::new();
+type MacStoreStack =
+    cached_store::CachedSecretStore<bundled_store::BundledSecretStore<macos_store::MacSecretStore>>;
+
+#[cfg(target_os = "macos")]
+fn mac_cached_store() -> &'static Arc<MacStoreStack> {
+    static STORE: OnceLock<Arc<MacStoreStack>> = OnceLock::new();
     STORE.get_or_init(|| {
         Arc::new(cached_store::CachedSecretStore::new(
-            macos_store::MacSecretStore,
+            bundled_store::BundledSecretStore::new(macos_store::MacSecretStore),
         ))
     })
 }
 
-/// 平台**默认**实现（不看覆盖槽）。macOS 上是带进程内安全缓存、单飞与取消熔断的系统登录钥匙串。
+/// 平台**默认**实现（不看覆盖槽）。macOS 上是单一金库条目 + 进程内安全缓存、单飞与取消熔断的系统登录钥匙串。
 #[cfg(target_os = "macos")]
 pub fn platform_default_store() -> Arc<dyn SecretStore> {
     Arc::clone(mac_cached_store()) as Arc<dyn SecretStore>
@@ -143,6 +146,7 @@ pub fn platform_default_store() -> Arc<dyn SecretStore> {
 /// 显式解除钥匙串访问取消 / 拒绝熔断（Issue #93）。
 ///
 /// * `Some(account_id)`：仅解除该账号对应的钥匙串条目（若传入已带 `smail:` 前缀则按原引用匹配）；
+///   若当前处于金库级拒绝熔断，会一并解除被该次取消连带熔断的其它账号条目。
 /// * `None`：解除全部处于熔断或负缓存状态的条目。
 ///
 /// 返回本次实际清除的熔断条目数。非 macOS 平台为安全空操作（返回 `0`）。
@@ -157,7 +161,16 @@ pub fn reset_keychain_access_backoff(account_id: Option<&str>) -> usize {
                 secret_ref_for(trimmed)
             }
         });
-        mac_cached_store().reset_backoff(key.as_deref())
+        let store = mac_cached_store();
+        let cleared_vault = store.inner().reset_backoff(key.as_deref());
+        // 若刚解除了单一金库级熔断，同步放开上层因这次取消连带熔断的其它账号
+        // （`CachedSecretStore::reset_backoff(None)` 会保留已缓存的有效凭据）。
+        let cleared_cache = if cleared_vault > 0 {
+            store.reset_backoff(None)
+        } else {
+            store.reset_backoff(key.as_deref())
+        };
+        cleared_cache.max(cleared_vault)
     }
     #[cfg(not(target_os = "macos"))]
     {
