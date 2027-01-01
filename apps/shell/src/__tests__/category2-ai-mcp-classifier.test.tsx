@@ -163,10 +163,22 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
   });
 
   it("#11：AI 侧栏显式展示引用邮件、调用总结并一键「放入回复」不自动发送", async () => {
-    invokeMock.mockResolvedValue({
-      output: "好的，周五下午 3 点参会没有问题，届时准时参加。",
-      provider: "local_cli",
-      modelOrCli: "codex",
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "get_ai_settings") {
+        return {
+          enabled: true,
+          provider: "local_cli",
+          cliCommand: "codex",
+        };
+      }
+      if (cmd === "detect_local_ai_clis") {
+        return [];
+      }
+      return {
+        output: "好的，周五下午 3 点参会没有问题，届时准时参加。",
+        provider: "local_cli",
+        modelOrCli: "codex",
+      };
     });
     const onInsert = vi.fn();
     const msg = makeMessage({

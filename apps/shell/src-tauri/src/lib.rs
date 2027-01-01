@@ -188,6 +188,8 @@ pub fn run() {
             cmd::fetch_ai_models,
             cmd::test_ai_connection,
             cmd::run_ai_task,
+            cmd::run_s_agent_turn,
+            cmd::execute_s_agent_action,
             cmd::start_mcp_server,
             cmd::stop_mcp_server,
             cmd::create_mcp_client,

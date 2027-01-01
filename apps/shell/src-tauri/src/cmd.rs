@@ -2177,6 +2177,40 @@ pub async fn run_ai_task(
     state.ai.run_task(request).await
 }
 
+/// 运行内置 S Agent 单轮跨邮箱查信与动作规划（#88）。
+#[tauri::command]
+pub async fn run_s_agent_turn(
+    state: State<'_, AppState>,
+    request: crate::service::ai::SAgentTurnRequest,
+) -> Result<crate::service::ai::SAgentTurnResult, String> {
+    let session_cred = |acc_id: &str| state.credential(acc_id);
+    let services = crate::service::ai::SAgentServices {
+        accounts: &state.accounts,
+        messages: &state.messages,
+        compose: &state.compose,
+        sync: &state.sync,
+        session_credential: &session_cred,
+    };
+    state.ai.run_s_agent_turn(request, services).await
+}
+
+/// 执行或撤销一项经权限校验 / 用户确认的 S Agent 邮件动作（#88）。
+#[tauri::command]
+pub async fn execute_s_agent_action(
+    state: State<'_, AppState>,
+    request: crate::service::ai::SAgentExecuteActionRequest,
+) -> Result<crate::service::ai::SAgentExecuteActionResult, String> {
+    let session_cred = |acc_id: &str| state.credential(acc_id);
+    let services = crate::service::ai::SAgentServices {
+        accounts: &state.accounts,
+        messages: &state.messages,
+        compose: &state.compose,
+        sync: &state.sync,
+        session_credential: &session_cred,
+    };
+    state.ai.execute_s_agent_action(request, &services).await
+}
+
 /// 启动本地 MCP 服务（仅绑定 127.0.0.1 #10）。
 #[tauri::command]
 pub async fn start_mcp_server(state: State<'_, AppState>) -> Result<String, String> {

@@ -15,10 +15,12 @@ import {
   MailOpen,
   Plus,
   RefreshCw,
+  Robot,
   Search,
   ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkle,
   Square,
   Star,
   Trash2,
@@ -3348,6 +3350,7 @@ function App() {
         accountId={message?.accountId || accountId}
         message={message}
         body={activeBodyRef.current}
+        accounts={accounts ?? []}
         onInsertReply={(replyText) => {
           const targetAccount = message?.accountId || accountId;
           if (!targetAccount) return;
@@ -3365,6 +3368,38 @@ function App() {
           setComposeAccountId(targetAccount);
         }}
         onOpenAiSettings={() => openSettingsTab("ai")}
+        onJumpToMessage={handleJumpToMessage}
+        onMailMutated={async (mutatedAccountId) => {
+          const scope = activeScopeRef.current;
+          const targetAcc = mutatedAccountId || scope.accountId;
+          if (scope.accountId) {
+            void reloadMessages(scope.accountId, scope.folderId ?? "");
+          }
+          if (targetAcc) {
+            void refreshStarredCount(targetAcc);
+            const accFolders = foldersByAccountRef.current[targetAcc] ?? [];
+            for (const f of accFolders) {
+              void refreshFolderCount(targetAcc, f.id);
+            }
+          }
+          if ((accountsRef.current?.length ?? 0) >= 2) {
+            void refreshUnifiedInboxCount();
+          }
+        }}
+        onAddTodoFromAgent={(item) => {
+          const next = addTodoFromMessage({
+            messageId: item.messageId,
+            accountId: item.accountId,
+            folderId: item.folderId,
+            uid: item.uid,
+            title: item.title,
+            sender: item.sender,
+            dueAt: item.dueAt ?? null,
+          });
+          setTodos(next);
+          showNotice({ kind: "ok", text: `已添加待办：${item.title}` });
+        }}
+        onNotice={showNotice}
       />
 
       <ConfirmDialog
@@ -3576,7 +3611,13 @@ function App() {
           )}
 
           <div
-            className={sidebarCollapsed ? "workspace workspace-sidebar-collapsed" : "workspace"}
+            className={[
+              "workspace",
+              sidebarCollapsed ? "workspace-sidebar-collapsed" : "",
+              !narrow && aiMasterEnabled ? "workspace-with-right-rail" : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             data-testid="mail-layout"
             data-mobile-view={
               message !== null || (composeAccountId !== null && composeAccount !== null)
@@ -3631,11 +3672,6 @@ function App() {
                 onOpenAttachments={() => setAttachmentsOpen(true)}
                 onOpenTodos={() => setTodosOpen(true)}
                 todoCount={pendingTodoCount}
-                onOpenBriefing={aiMasterEnabled ? () => setBriefingOpen(true) : undefined}
-                onToggleAiSidebar={
-                  aiMasterEnabled ? () => setAiSidebarOpen((v) => !v) : undefined
-                }
-                aiSidebarOpen={aiMasterEnabled && aiSidebarOpen}
                 onCompose={openCompose}
                 composeDisabled={!accountId}
                 onSync={() => void handleSync()}
@@ -4061,6 +4097,59 @@ function App() {
                 </div>
               )}
             </section>
+
+            {!narrow && aiMasterEnabled && (
+              <aside
+                className="right-ai-rail"
+                data-testid="right-ai-rail"
+                aria-label="AI 快捷入口"
+              >
+                <div className="right-ai-rail-top">
+                  <button
+                    type="button"
+                    className={
+                      briefingOpen
+                        ? "right-ai-rail-btn right-ai-rail-btn-active"
+                        : "right-ai-rail-btn"
+                    }
+                    data-testid="home-briefing-btn"
+                    aria-label="今日简报"
+                    aria-pressed={briefingOpen}
+                    title="今日简报"
+                    onClick={() => setBriefingOpen(true)}
+                  >
+                    <Sparkle
+                      size={18}
+                      active={briefingOpen}
+                      activeWeight="duotone"
+                      aria-hidden="true"
+                    />
+                    <span className="right-ai-rail-label">简报</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      aiSidebarOpen
+                        ? "right-ai-rail-btn right-ai-rail-btn-active"
+                        : "right-ai-rail-btn"
+                    }
+                    data-testid="ai-sidebar-toggle-btn"
+                    aria-label="AI 助手"
+                    aria-pressed={aiSidebarOpen}
+                    title="AI 助手"
+                    onClick={() => setAiSidebarOpen((v) => !v)}
+                  >
+                    <Robot
+                      size={18}
+                      active={aiSidebarOpen}
+                      activeWeight="duotone"
+                      aria-hidden="true"
+                    />
+                    <span className="right-ai-rail-label">AI</span>
+                  </button>
+                </div>
+              </aside>
+            )}
           </div>
 
           {narrow && (
