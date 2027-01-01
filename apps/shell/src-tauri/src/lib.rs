@@ -149,6 +149,7 @@ pub fn run() {
             cmd::save_attachment_as,
             cmd::save_credential,
             cmd::forget_credential,
+            cmd::reset_keychain_backoff,
             cmd::set_dkim_config,
             cmd::get_dkim_config,
             cmd::clear_dkim_config,
@@ -394,11 +395,7 @@ fn init_storage(app: &tauri::AppHandle) -> Result<AppState, Box<dyn std::error::
     // 不能另起一套「进程启动后的相对时间」。
     let scheduler = smail_sync::Scheduler::with_options(
         pool.clone(),
-        Arc::new(AppConnector::new(
-            Arc::clone(&credentials),
-            accounts.clone(),
-            sync.clone(),
-        )),
+        Arc::new(AppConnector::new(Arc::clone(&credentials), sync.clone())),
         Arc::new(TauriSink::new(app.clone(), accounts.clone())),
         smail_sync::RetryPolicy::default(),
         Arc::new(crate::service::current_time_ms),

@@ -15,13 +15,14 @@
 
 use std::sync::Arc;
 
-use smail_api::SecretValue;
+use smail_api::{SecretStoreError, SecretValue};
 use smail_core::model::{Account, SyncState};
 use smail_core::{AppError, AppEvent};
 use smail_sync::{AccountConnector, AccountEvent, ConnectFuture, EventSink};
 use tauri::{AppHandle, Emitter, Runtime};
 
-use crate::service::{AccountService, CredentialService, SyncService};
+use crate::secrets;
+use crate::service::{AccountService, SyncService};
 use crate::state::Credentials;
 
 /// 叫醒**所有**正在调度的账户，立刻同步一轮（托盘菜单「立即同步」用）。
@@ -51,30 +52,44 @@ pub fn wake_all(scheduler: &smail_sync::Scheduler) -> usize {
 /// 取不到凭据就返回错误——**不**返回一个空 Session 让后续命令去撞墙。
 pub struct AppConnector {
     credentials: Arc<Credentials>,
-    accounts: AccountService,
     sync: SyncService,
 }
 
 impl AppConnector {
     /// 构造。
-    pub fn new(credentials: Arc<Credentials>, accounts: AccountService, sync: SyncService) -> Self {
-        Self {
-            credentials,
-            accounts,
-            sync,
-        }
+    pub fn new(credentials: Arc<Credentials>, sync: SyncService) -> Self {
+        Self { credentials, sync }
     }
 
     /// 取这个账户的授权码：先看本次会话的内存，再问平台钥匙串。
+    ///
+    /// 后台同步**不**主动重置取消熔断；遇到 `SecretStoreError::Denied`（如用户点了取消）
+    /// 时返回 [`AppError::Auth`]，让 actor 停在 `NeedsReauth` 状态等待用户手动重试，
+    /// 避免后台定时退避反复触发系统弹窗或错误通知。
     async fn resolve(&self, account: &Account) -> Result<SecretValue, AppError> {
         if let Some(credential) = self.credentials.get(&account.id) {
             return Ok(credential);
         }
 
-        // 钥匙串里没存过（`secret_ref` 为空）时这里返回 `None`。
-        let stored = CredentialService::new(self.accounts.clone())
-            .resolve_credential(account)
-            .await?;
+        let Some(secret_ref) = account.secret_ref.as_deref() else {
+            return Err(AppError::Auth(format!(
+                "账户 {} 还没有可用的授权码，请先手动同步一次",
+                account.email
+            )));
+        };
+
+        let stored =
+            secrets::platform_store()
+                .get(secret_ref)
+                .await
+                .map_err(|error| match error {
+                    SecretStoreError::Denied(detail) => AppError::Auth(format!(
+                        "读取授权码被取消或拒绝：{detail}。已暂停自动同步，点击「立即同步」可重试。"
+                    )),
+                    other => AppError::Storage(format!(
+                        "读取授权码失败：{other}。请重新输入授权码并同步一次。"
+                    )),
+                })?;
 
         stored.ok_or_else(|| {
             AppError::Auth(format!(

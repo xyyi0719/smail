@@ -6,8 +6,11 @@ interface SystemAuthResultDto {
   supported: boolean;
   authenticated: boolean;
   method: string;
+  status?: string;
   message: string;
 }
+
+type SystemAuthFeedbackState = "idle" | "cancelled" | "unavailable" | "failed";
 
 interface Props {
   locked: boolean;
@@ -15,21 +18,23 @@ interface Props {
 }
 
 /**
- * 全窗口应用锁遮罩（#37）：
+ * 全窗口应用锁遮罩（#37 / #93）：
  * - 同时覆盖主窗口、独立阅读/写信窗口、附件预览与 AI 侧栏，避免切回时闪出原文；
- * - macOS 优先触发 Touch ID / 系统身份验证，其余平台使用本机口令（加盐 SHA-256 校验）；
- * - 验证失败或取消始终保持锁定，解锁后完整恢复阅读位置与未发草稿。
+ * - macOS 优先触发 Touch ID，不可用时平滑回退系统密码，其余平台使用本机口令（加盐 SHA-256 校验）；
+ * - 验证失败或取消始终保持锁定，提供清晰的再次验证与本地口令兜底入口。
  */
 export default function AppLockOverlay({ locked, onUnlocked }: Props) {
   const [passcode, setPasscode] = useState("");
   const [hasPasscode, setHasPasscode] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [authFeedback, setAuthFeedback] = useState<SystemAuthFeedbackState>("idle");
 
   useEffect(() => {
     if (!locked) return;
     setPasscode("");
     setError(null);
+    setAuthFeedback("idle");
     void invoke<boolean>("has_app_lock_passcode")
       .then((v) => setHasPasscode(Boolean(v)))
       .catch(() => setHasPasscode(false));
@@ -45,11 +50,32 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
         reason: "验证身份以解锁 Smail 邮件视图",
       });
       if (res.authenticated) {
+        setAuthFeedback("idle");
         onUnlocked();
+        return;
+      }
+
+      if (res.status === "cancelled") {
+        setAuthFeedback("cancelled");
+        setError(
+          res.message ||
+            "已取消 Touch ID 验证，可再次使用指纹或输入本机解锁口令解锁。",
+        );
+      } else if (!res.supported || res.status === "unavailable") {
+        setAuthFeedback("unavailable");
+        setError(
+          res.message ||
+            "当前系统环境不可用 Touch ID 或系统密码验证，请使用本机解锁口令。",
+        );
       } else {
-        setError(res.message || "系统身份验证未通过，保持锁定。");
+        setAuthFeedback("failed");
+        setError(
+          res.message ||
+            "系统身份验证未通过，可再次使用 Touch ID 或输入本机解锁口令解锁。",
+        );
       }
     } catch (e) {
+      setAuthFeedback("failed");
       setError(`系统验证调用失败：${String(e)}`);
     } finally {
       setChecking(false);
@@ -73,6 +99,7 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
       });
       if (ok) {
         setPasscode("");
+        setAuthFeedback("idle");
         onUnlocked();
       } else {
         setError("解锁口令不正确，Smail 保持锁定状态。");
@@ -83,6 +110,11 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
       setChecking(false);
     }
   };
+
+  const systemAuthLabel =
+    authFeedback === "cancelled" || authFeedback === "failed"
+      ? "再次使用 Touch ID / 系统身份验证"
+      : "使用 Touch ID / 系统身份验证";
 
   return (
     <div
@@ -139,7 +171,7 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
             onClick={() => void handleSystemAuth()}
           >
             <ShieldCheck size={15} aria-hidden="true" />
-            使用 Touch ID / 系统身份验证
+            {systemAuthLabel}
           </button>
           {!hasPasscode && (
             <button
@@ -155,7 +187,12 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
         </div>
 
         {error && (
-          <p className="app-lock-error" role="alert" data-testid="app-lock-error">
+          <p
+            className="app-lock-error"
+            role="alert"
+            data-testid="app-lock-error"
+            data-auth-status={authFeedback}
+          >
             {error}
           </p>
         )}

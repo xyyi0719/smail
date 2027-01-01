@@ -511,6 +511,32 @@ PLAYWRIGHT_BROWSERS_PATH="$PWD/.devcache/pw-browsers" \
 > `keyring` crate 4.x **没有按平台划分的 feature**（平台后端已拆为独立 crate），
 > 且**不能假定自动支持 Android**。见 [SECURITY §2.1](SECURITY.md)。
 
+#### 2.4.1 macOS 钥匙串授权弹窗排查说明（Issue #93）
+
+macOS 上 `smail-shell` 对 `MacSecretStore` 依次叠加了 `BundledSecretStore` 与 `CachedSecretStore` 包装层：
+
+- **单一金库条目**：所有本机凭据（邮箱授权码、AI API Key、WebDAV 凭据等）统一收拢存放在登录钥匙串的**唯一条目** `smail:keychain:vault:v1`（服务名 `com.smail.app`）中；无论绑定多少个邮箱，首次授权最多只需确认 **1 次**。
+- **旧条目无感迁移**：从旧版分账号条目（`smail:account:<account_id>`）升级后，首次读取某账号时会自动将其迁入 `smail:keychain:vault:v1`，写入确认成功后再尝试清理旧条目（清理失败仅记录脱敏警告，不会丢失凭据）。
+- **缓存与取消熔断**：进程内使用 `Zeroizing` 安全内存缓存（绝不落盘），同一 `key` 并发读取合并为单飞请求，不同 `key` 串行访问；遇到 `errSecUserCanceled`（`-128`）、`errSecAuthFailed`（`-25293`）、`errSecInteractionNotAllowed`（`-25308`）后立即开启熔断以停止后台轮询重复弹窗（手动点击「立即同步」或重新保存授权码会自动解除熔断）。
+
+排查「选了『始终允许』仍弹密码框」时，需区分以下三种构建形态：
+
+| 构建形态 | 签名与 CDHash 行为 | macOS「始终允许」表现 |
+|---|---|---|
+| 同一未重编译产物重复启动 | 二进制 CDHash 不变 | 首次授权选「始终允许」后，再次启动不应再重复询问 |
+| 重新编译的 ad-hoc 签名开发版 | 每次重新编译生成新的 CDHash，macOS 安全子系统视作全新程序 | 旧的「始终允许」ACL 对新二进制失效，需要重新授权 |
+| 正式签名（Developer ID）安装版 | 稳定的 Team ID 与代码签名身份 | 同签名升级覆盖后，系统钥匙串可继续识别并保留「始终允许」 |
+
+本地开发者避免 `tauri:dev` 重编译反复重弹钥匙串（3 步）：
+
+1. 在「钥匙串访问 → 证书助理 → 创建证书」中创建一张类型为「代码签名」的自签名本地证书（如 `Smail Local Dev`），放在「登录」钥匙串；
+2. 构建或运行前设置环境变量 `export APPLE_SIGNING_IDENTITY="Smail Local Dev"`（或在本地 `src-tauri/tauri.conf.json` 临时配置签名身份，勿提交个人证书名）；
+3. 重启一次开发版并点击「始终允许」，后续重编译会复用同一证书身份而不再反复弹窗。
+
+> 严禁通过放宽钥匙串 ACL（如改为允许所有应用访问）或明文落盘密码来消除弹窗。
+> 若在「钥匙串访问」中排查条目，可搜索服务名 `com.smail.app`：新版唯一金库条目名为 `smail:keychain:vault:v1`（旧版分账号条目形如 `smail:account:<account_id>`）；
+> 如确需清理已失效的开发版条目，请在应用内先「忘记授权码」或删除旧条目后重新保存授权码。
+
 ### 2.5 前端无平台分支
 
 当前 `apps/shell/src/App.tsx` **没有任何 OS 判断**（无 `navigator.platform` /
