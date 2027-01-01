@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import NotificationsPanel from "../components/NotificationsPanel";
 import SubscriptionsModal from "../components/SubscriptionsModal";
+import ToastViewport from "../components/ToastViewport";
 import TodoModal from "../components/TodoModal";
 import {
   addSavedView,
@@ -163,7 +164,12 @@ describe("第3类验收：效率管理 8 大核心能力（#19 #22 #27 #32 #33 #
     expect(groups.length).toBe(1);
     expect(groups[0]!.senderEmail).toBe("weekly@news.io");
 
-    render(<SubscriptionsModal open onOpenChange={() => {}} messages={msgs} />);
+    render(
+      <>
+        <SubscriptionsModal open onOpenChange={() => {}} messages={msgs} />
+        <ToastViewport />
+      </>,
+    );
     fireEvent.click(screen.getByText("静音提醒"));
     expect(screen.getByTestId("subscriptions-notice")).toHaveTextContent("仅停止本机提醒");
     fireEvent.click(screen.getByText("退订"));

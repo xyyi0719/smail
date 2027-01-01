@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import { Calendar, CheckSquare, Clock, ExternalLink, Square, Trash2, X } from "./icons";
 import { detectPlatform } from "./SettingsModal";
 import {
@@ -7,6 +7,7 @@ import {
   computeSnoozeTimestamp,
   groupTodosByTimeBucket,
 } from "../efficiency";
+import { showToast } from "../toast";
 import { updateTodoItem, type MailTodo } from "../todoAndContacts";
 import {
   sanitizeDisplaySender,
@@ -37,7 +38,6 @@ export default function TodoModal({
   onJumpToMessage,
   onTodosChange,
 }: Props) {
-  const [notice, setNotice] = useState<string | null>(null);
   const pendingCount = todos.filter((t) => !t.done).length;
   const grouped = useMemo(() => groupTodosByTimeBucket(todos), [todos]);
   const isMac = detectPlatform() === "macos";
@@ -62,7 +62,12 @@ export default function TodoModal({
     onTodosChange?.(next);
     const label =
       preset === "tonight" ? "今晚 20:00" : preset === "tomorrow" ? "明早 09:00" : "下个工作日 09:00";
-    setNotice(`已延期至 ${label} 提醒处理。`);
+    showToast({
+      kind: "ok",
+      text: `已延期至 ${label} 提醒处理。`,
+      id: "todo-notice",
+      testId: "todo-notice",
+    });
   };
 
   const handleExportReminder = (item: MailTodo) => {
@@ -75,9 +80,19 @@ export default function TodoModal({
       a.download = `smail-todo-${item.id}.ics`;
       a.click();
       URL.revokeObjectURL(url);
-      setNotice("已生成提醒事项 .ics 文件，可在 Apple 提醒事项或日历中打开导入。");
+      showToast({
+        kind: "ok",
+        text: "已生成提醒事项 .ics 文件，可在 Apple 提醒事项或日历中打开导入。",
+        id: "todo-notice",
+        testId: "todo-notice",
+      });
     } catch {
-      setNotice("已生成 VTODO 提醒内容。");
+      showToast({
+        kind: "info",
+        text: "已生成 VTODO 提醒内容。",
+        id: "todo-notice",
+        testId: "todo-notice",
+      });
     }
   };
 
@@ -231,7 +246,6 @@ export default function TodoModal({
             </header>
 
             <div className="settings-body">
-              {notice && <p className="briefing-notice">{notice}</p>}
               {todos.length === 0 ? (
                 <div className="att-center-empty">
                   <CheckSquare size={26} strokeWidth={1.6} aria-hidden="true" />

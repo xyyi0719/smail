@@ -1,0 +1,167 @@
+/* ===========================================================================
+   全局右上角自动淡入淡出浮层气泡（Toast）样式
+   - 单一位置定义：桌面端固定右上角（top: 16px; right: 16px; z-index: 200），高于所有弹窗与子窗口层；
+   - 移动端收敛到顶栏下方，左右留出 12px 呼吸边距；
+   - 零硬编码 hex/rgb（全部走 tokens.css 变量）；兼容 Android WebView 83（禁止 color-mix/flex gap/inset/:has）。
+   - 淡出时长通过 ToastViewport 注入的 `--toast-fade-ms` 与 `TOAST_CONFIG.fadeOutMs` 保持同步。
+   =========================================================================== */
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.toast-stack {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast-stack > * + * {
+  margin-top: 8px;
+}
+
+@media (max-width: 760px) {
+  .toast-stack {
+    top: calc(var(--statusbar-h, 0px) + 10px);
+    right: 12px;
+    left: 12px;
+    align-items: stretch;
+    max-width: none;
+  }
+}
+
+.toast-item,
+.app-error,
+.app-notice {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--glass-border);
+  background: var(--glass-float-bg);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  backdrop-filter: blur(18px) saturate(150%);
+  color: var(--text-primary);
+  box-shadow: var(--glass-shadow);
+  font-size: 13px;
+  line-height: 1.5;
+  opacity: 1;
+  transform: translateY(0);
+  animation: toast-enter 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity var(--toast-fade-ms, 220ms) ease,
+    transform var(--toast-fade-ms, 220ms) ease;
+}
+
+.toast-item[data-leaving="true"] {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast-item,
+  .app-error,
+  .app-notice {
+    animation: none;
+    transition: none;
+  }
+  .toast-item[data-leaving="true"] {
+    transform: none;
+  }
+}
+
+.app-notice-icon {
+  flex: none;
+  margin: 2px 8px 0 0;
+}
+
+.app-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-notice-action {
+  flex: none;
+  margin-left: 8px;
+  padding: 2px 8px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.app-notice-action:hover {
+  background: var(--brand);
+  color: var(--primary-foreground);
+}
+
+.app-notice-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: -1px -2px -1px 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+
+.app-notice-close:hover {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+
+.app-error,
+.app-notice-error {
+  border-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+.app-error .app-notice-icon,
+.app-notice-error .app-notice-icon {
+  color: var(--danger);
+}
+
+.app-notice-ok .app-notice-icon {
+  color: var(--success);
+}
+
+.app-notice-info .app-notice-icon {
+  color: var(--brand);
+}
+
+.app-notice-warn,
+.app-notice-unknown {
+  border-color: var(--warning-soft);
+  color: var(--warning);
+}
+
+.app-notice-warn .app-notice-icon,
+.app-notice-unknown .app-notice-icon {
+  color: var(--warning);
+}

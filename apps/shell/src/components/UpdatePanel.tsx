@@ -4,11 +4,11 @@ import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   AlertCircle,
-  CheckCircle2,
   Download,
   ExternalLink,
   RefreshCw,
 } from "./icons";
+import { dismissToast, showToast } from "../toast";
 
 const AUTO_CHECK_KEY = "smail:auto-check-update";
 
@@ -172,12 +172,25 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
   const [cooldownUntilMs, setCooldownUntilMs] = useState<number | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [feedback, setFeedback] = useState<{
-    kind: "ok" | "err";
-    text: string;
-    detail?: string;
-  } | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [errorExpanded, setErrorExpanded] = useState(false);
+
+  const setFeedback = (
+    next: { kind: "ok" | "err"; text: string; detail?: string } | null,
+  ) => {
+    if (next) {
+      showToast({
+        kind: next.kind === "ok" ? "ok" : "error",
+        text: next.text,
+        id: "update-feedback",
+        testId: "update-feedback",
+      });
+      setErrorDetail(next.detail ?? null);
+    } else {
+      dismissToast("update-feedback");
+      setErrorDetail(null);
+    }
+  };
 
   const cooldownRemainingSecs =
     cooldownUntilMs !== null ? Math.max(0, Math.ceil((cooldownUntilMs - nowMs) / 1000)) : 0;
@@ -419,39 +432,21 @@ export default function UpdatePanel({ currentVersion }: { currentVersion?: strin
         </div>
       )}
 
-      {feedback && (
-        <div
-          className={
-            feedback.kind === "ok"
-              ? "vault-message vault-ok about-update-feedback"
-              : "vault-message vault-err about-update-feedback"
-          }
-          data-testid="update-feedback"
-        >
-          {feedback.kind === "ok" ? (
-            <CheckCircle2 size={14} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <AlertCircle size={14} strokeWidth={2} aria-hidden="true" />
-          )}
-          <div className="about-feedback-body">
-            <span>{feedback.text}</span>
-            {feedback.detail && (
-              <button
-                type="button"
-                className="about-inline-link"
-                onClick={() => setErrorExpanded((v) => !v)}
-              >
-                {errorExpanded ? "收起详情" : "查看详情"}
-              </button>
-            )}
-            {feedback.detail && errorExpanded && (
-              <pre className="about-error-detail">{feedback.detail}</pre>
-            )}
-          </div>
+      {errorDetail && (
+        <div className="about-feedback-detail-wrap" data-testid="update-error-detail">
+          <button
+            type="button"
+            className="about-inline-link"
+            onClick={() => setErrorExpanded((v) => !v)}
+          >
+            <AlertCircle size={13} strokeWidth={2} aria-hidden="true" />{" "}
+            {errorExpanded ? "收起更新错误详情" : "查看更新错误详情"}
+          </button>
+          {errorExpanded && <pre className="about-error-detail">{errorDetail}</pre>}
         </div>
       )}
 
-      {currentVersion && !result && !feedback && (
+      {currentVersion && !result && !errorDetail && (
         <span className="sr-only">当前版本 {currentVersion}</span>
       )}
     </div>

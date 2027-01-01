@@ -1679,6 +1679,17 @@
   flex: 1 1 auto;
   min-width: 0;
 }
+.about-feedback-detail-wrap {
+  margin-top: 8px;
+}
+.about-feedback-detail-wrap .about-inline-link {
+  margin-left: 0;
+  display: inline-flex;
+  align-items: center;
+}
+.about-feedback-detail-wrap .about-inline-link svg {
+  margin-right: 4px;
+}
 .about-inline-link {
   margin-left: 8px;
   padding: 0;

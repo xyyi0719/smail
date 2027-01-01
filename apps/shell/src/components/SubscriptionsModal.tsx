@@ -8,6 +8,7 @@ import {
   type UnsubscribeStatus,
 } from "../efficiency";
 import { addSenderCategoryRule } from "../mailClassifier";
+import { showToast } from "../toast";
 import { detectPlatform } from "./SettingsModal";
 import type { Message } from "../types";
 
@@ -32,7 +33,6 @@ export default function SubscriptionsModal({
   );
   const [unsubStatus, setUnsubStatus] = useState<Record<string, UnsubscribeStatus>>({});
   const [removedKeys, setRemovedKeys] = useState<Set<string>>(() => new Set());
-  const [notice, setNotice] = useState<string | null>(null);
 
   const groups = useMemo(
     () => aggregateSubscriptions(messages).filter((g) => !removedKeys.has(g.key)),
@@ -47,24 +47,35 @@ export default function SubscriptionsModal({
       : [senderEmail, ...cfg.mutedSources];
     saveNotificationSettings({ ...cfg, mutedSources: nextMuted });
     setMuted(nextMuted);
-    setNotice(
-      exists
+    showToast({
+      kind: "info",
+      text: exists
         ? `已恢复「${senderEmail}」的新信提醒。`
         : `已将「${senderEmail}」设为静音（仅停止本机提醒，不联系发件人，不影响同域订单与安全提醒）。`,
-    );
+      id: "subscriptions-notice",
+      testId: "subscriptions-notice",
+    });
   };
 
   const handleMoveOut = (key: string, senderEmail: string) => {
     addSenderCategoryRule(senderEmail, "personal");
     setRemovedKeys((prev) => new Set(prev).add(key));
-    setNotice(`已将「${senderEmail}」移出订阅分类，历史邮件保持不变。`);
+    showToast({
+      kind: "ok",
+      text: `已将「${senderEmail}」移出订阅分类，历史邮件保持不变。`,
+      id: "subscriptions-notice",
+      testId: "subscriptions-notice",
+    });
   };
 
   const handleUnsubscribe = (key: string, senderEmail: string) => {
     setUnsubStatus((prev) => ({ ...prev, [key]: "manual" }));
-    setNotice(
-      `「${senderEmail}」未检测到 RFC 8058 一键退订头，不会自动访问正文未知链接；请打开原信核对底部官方退订入口。`,
-    );
+    showToast({
+      kind: "warn",
+      text: `「${senderEmail}」未检测到 RFC 8058 一键退订头，不会自动访问正文未知链接；请打开原信核对底部官方退订入口。`,
+      id: "subscriptions-notice",
+      testId: "subscriptions-notice",
+    });
   };
 
   return (
@@ -94,12 +105,6 @@ export default function SubscriptionsModal({
           </header>
 
           <div className="briefing-body">
-            {notice && (
-              <p className="briefing-notice" data-testid="subscriptions-notice">
-                {notice}
-              </p>
-            )}
-
             {groups.length === 0 ? (
               <p className="briefing-muted">当前列表未识别到订阅或促销简报来源。</p>
             ) : (

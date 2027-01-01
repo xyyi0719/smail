@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  AlertCircle,
   Check,
   Globe,
   PlugZap,
   Save,
   ShieldCheck,
 } from "./icons";
+import { dismissToast, showToast } from "../toast";
 import type {
   ProviderKind,
   ProxyRouteMode,
@@ -78,7 +78,18 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [message, setMessage] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setMessage = (next: { kind: "ok" | "err"; text: string } | null) => {
+    if (next) {
+      showToast({
+        kind: next.kind === "ok" ? "ok" : "error",
+        text: next.text,
+        id: "proxy-message",
+        testId: "proxy-message",
+      });
+    } else {
+      dismissToast("proxy-message");
+    }
+  };
 
   useEffect(() => {
     let disposed = false;
@@ -392,24 +403,6 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
           </button>
         </div>
       </form>
-
-      {message && (
-        <p
-          className={
-            message.kind === "ok"
-              ? "vault-message vault-ok"
-              : "vault-message vault-err"
-          }
-          data-testid="proxy-message"
-        >
-          {message.kind === "ok" ? (
-            <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
-          )}
-          <span>{message.text}</span>
-        </p>
-      )}
     </div>
   );
 }

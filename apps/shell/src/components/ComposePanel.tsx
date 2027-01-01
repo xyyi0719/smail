@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import {
+  ChevronDown,
   Clock,
   ExternalLink,
   Maximize2,
@@ -27,6 +28,7 @@ import {
   type EmailAlias,
 } from "../preferences";
 import { loadContacts } from "../todoAndContacts";
+import { dismissToast, showToast } from "../toast";
 import type {
   DraftAttachment,
   DraftDetail,
@@ -50,6 +52,31 @@ export interface ComposeSeed {
   identityBlocked?: boolean;
 }
 
+export interface ComposeSnapshot {
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  bodyText: string;
+  bodyHtml: string;
+  attachments: DraftAttachment[];
+}
+
+export type ComposeFocusField = "to" | "cc" | "bcc" | "subject" | "body";
+
+/** 独立窗口「放回右栏」时同步给主窗口的完整草稿状态（#96）。 */
+export interface RedockComposePayload {
+  accountId: string;
+  draftId: string | null;
+  fromAlias?: string | null;
+  mode?: EditorMode;
+  form?: ComposeSnapshot;
+  selectionStart?: number | null;
+  selectionEnd?: number | null;
+  focusField?: ComposeFocusField | null;
+  requestId?: string;
+}
+
 interface Props {
   accountId: string;
   accountEmail: string;
@@ -59,21 +86,25 @@ interface Props {
   seed?: ComposeSeed | null;
   /** 独立窗口模式下自动加载已有草稿（#38）。 */
   initialDraftId?: string | null;
+  /** 独立窗口放回右栏时携带的完整草稿快照（#96）。 */
+  initialSnapshot?: RedockComposePayload | null;
   /** 是否运行在独立多窗口中（#38）。 */
   standalone?: boolean;
-  /** 独立窗口点击「放回主窗口」的回调（#38）。 */
-  onRedock?: (draftId: string | null) => void;
+  /** 桌面端主窗口右栏内嵌模式（#96）。 */
+  docked?: boolean;
+  /** 独立窗口点击「放回右栏」的回调（#38 / #96）。返回 false 或抛错时保留独立窗口。 */
+  onRedock?: (payload: RedockComposePayload) => void | boolean | Promise<boolean>;
+  /** 通知外层是否存在未保存改动（#96 现场保护）。 */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** 外部请求关闭编辑器（如 Escape / 返回键），递增时触发 handleClose（#97）。 */
+  closeRequestSeq?: number;
+  /** 向外层注册「立即保存草稿」函数，供放回右栏冲突时保存旧草稿（#96）。 */
+  registerSaveHandler?: (fn: (() => Promise<string | null>) | null) => void;
+  /** 草稿列表变化（如丢弃草稿）后通知外层刷新草稿箱数量（#97）。 */
+  onDraftsChanged?: () => void;
 }
 
-interface ComposeForm {
-  to: string;
-  cc: string;
-  bcc: string;
-  subject: string;
-  bodyText: string;
-  bodyHtml: string;
-  attachments: DraftAttachment[];
-}
+type ComposeForm = ComposeSnapshot;
 
 type EditorMode = "plain" | "rich";
 
@@ -300,13 +331,22 @@ function ComposePanel({
   onSent,
   seed = null,
   initialDraftId = null,
+  initialSnapshot = null,
   standalone = false,
+  docked = false,
   onRedock,
+  onDirtyChange,
+  closeRequestSeq = 0,
+  registerSaveHandler,
+  onDraftsChanged,
 }: Props) {
   const [aliases, setAliases] = useState<EmailAlias[]>(() =>
     loadAliasesForAccount(accountId),
   );
   const [selectedFromAlias, setSelectedFromAlias] = useState<string>(() => {
+    if (initialSnapshot?.fromAlias !== undefined && initialSnapshot?.fromAlias !== null) {
+      return initialSnapshot.fromAlias;
+    }
     if (seed?.fromAlias) return seed.fromAlias;
     const def = loadAliasesForAccount(accountId).find(
       (a) => a.isDefault && a.status === "send_receive",
@@ -322,7 +362,9 @@ function ComposePanel({
   useEffect(() => {
     const list = loadAliasesForAccount(accountId);
     setAliases(list);
-    if (seed?.fromAlias) {
+    if (initialSnapshot?.fromAlias !== undefined && initialSnapshot?.fromAlias !== null) {
+      setSelectedFromAlias(initialSnapshot.fromAlias);
+    } else if (seed?.fromAlias) {
       setSelectedFromAlias(seed.fromAlias);
     } else {
       const def = list.find((a) => a.isDefault && a.status === "send_receive");
@@ -330,24 +372,41 @@ function ComposePanel({
     }
     setIdentityBlocked(Boolean(seed?.identityBlocked));
     setIdentityWarning(seed?.identityWarning ?? null);
-  }, [accountId, seed]);
+  }, [accountId, seed, initialSnapshot]);
   const macDesktop = isMacDesktop();
   const [contacts] = useState(() => loadContacts());
   const [form, setForm] = useState<ComposeForm>(() => ({
     ...EMPTY_FORM,
     ...(seed ?? {}),
+    ...(initialSnapshot?.form ?? {}),
   }));
-  const [mode, setMode] = useState<EditorMode>("plain");
-  const [showCc, setShowCc] = useState(() => Boolean(seed?.cc && seed.cc.trim() !== ""));
-  const [showBcc, setShowBcc] = useState(false);
+  const [mode, setMode] = useState<EditorMode>(() => initialSnapshot?.mode ?? "plain");
+  const [showCc, setShowCc] = useState(() => {
+    if (initialSnapshot?.form) return initialSnapshot.form.cc.trim() !== "";
+    return Boolean(seed?.cc && seed.cc.trim() !== "");
+  });
+  const [showBcc, setShowBcc] = useState(() =>
+    Boolean(initialSnapshot?.form && initialSnapshot.form.bcc.trim() !== ""),
+  );
   const [draftsOpen, setDraftsOpen] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  const [scheduleMenuOpen, setScheduleMenuOpen] = useState(false);
+  const [compactToolbar, setCompactToolbar] = useState(false);
   /** #41：桌面端拖动标题栏后的浮窗自定义位置（最小化/放大还原后保持该位置）。 */
   const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
   const [draggingPanel, setDraggingPanel] = useState(false);
   const panelRef = useRef<HTMLElement | null>(null);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
+  const scheduleWrapRef = useRef<HTMLDivElement | null>(null);
+  const toInputRef = useRef<HTMLInputElement | null>(null);
+  const ccInputRef = useRef<HTMLInputElement | null>(null);
+  const bccInputRef = useRef<HTMLInputElement | null>(null);
+  const subjectInputRef = useRef<HTMLInputElement | null>(null);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const panelDragRef = useRef<{
     startX: number;
     startY: number;
@@ -365,22 +424,61 @@ function ComposePanel({
   const [pendingDelayLeft, setPendingDelayLeft] = useState<number | null>(null);
   const [outcome, setOutcome] = useState<SendOutcome | null>(null);
   const [pendingUncertain, setPendingUncertain] = useState<string[]>([]);
-  const [formError, setFormError] = useState<string | null>(null);
-
   const [drafts, setDrafts] = useState<DraftDto[]>([]);
   const [draftsLoading, setDraftsLoading] = useState(true);
-  const [draftsError, setDraftsError] = useState<string | null>(null);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
-  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
 
-  const draftIdRef = useRef<string | null>(null);
+  const setFormError = useCallback((msg: string | null) => {
+    if (msg) {
+      showToast({
+        kind: "error",
+        text: msg,
+        id: "compose-error",
+        testId: "compose-error",
+      });
+    } else {
+      dismissToast("compose-error");
+    }
+  }, []);
+
+  const setDraftsError = useCallback((msg: string | null) => {
+    if (msg) {
+      showToast({
+        kind: "error",
+        text: msg,
+        id: "compose-drafts-error",
+        testId: "compose-drafts-error",
+      });
+    } else {
+      dismissToast("compose-drafts-error");
+    }
+  }, []);
+
+  const setAttachmentNotice = useCallback((msg: string | null) => {
+    if (msg) {
+      showToast({
+        kind: "error",
+        text: msg,
+        id: "compose-attachment-notice",
+        testId: "compose-attachment-notice",
+      });
+    } else {
+      dismissToast("compose-attachment-notice");
+    }
+  }, []);
+
+  const draftIdRef = useRef<string | null>(initialSnapshot?.draftId ?? initialDraftId ?? null);
   const skipAutosaveRef = useRef(0);
   const sizeProbeRef = useRef("");
-  const lastEditedRef = useRef<EditorMode>("plain");
+  const lastEditedRef = useRef<EditorMode>(initialSnapshot?.mode ?? "plain");
   /** 每次用户编辑或增删附件递增，用于识别「发送请求在途期间用户又补写了新内容」。 */
   const editRevisionRef = useRef(0);
   const delayTimerRef = useRef<number | null>(null);
+  const autosaveTimerRef = useRef<number | null>(null);
+  const inFlightSaveRef = useRef<Promise<string | null> | null>(null);
+  const discardedRef = useRef(false);
+  const prevCloseSeqRef = useRef(closeRequestSeq);
 
   const cancelDelayedSend = useCallback(() => {
     if (delayTimerRef.current !== null) {
@@ -444,8 +542,48 @@ function ComposePanel({
     };
   }, []);
 
+  // #95：观测底栏实际宽度，窄宽时自动收敛低频工具为图标+提示、简写自动保存状态。
+  useEffect(() => {
+    const el = actionsRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const updateCompact = (width: number) => {
+      if (width <= 0) return;
+      setCompactToolbar(width < 520);
+    };
+    updateCompact(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) updateCompact(entry.contentRect.width);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [minimized]);
+
+  // #95：定时发送菜单点击外部或按 Escape 时收起。
+  useEffect(() => {
+    if (!scheduleMenuOpen) return;
+    const onPointerDown = (event: globalThis.PointerEvent) => {
+      if (!scheduleWrapRef.current?.contains(event.target as Node)) {
+        setScheduleMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setScheduleMenuOpen(false);
+      }
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [scheduleMenuOpen]);
+
   const handleHeadPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (minimized || expanded || event.button !== 0) return;
+    if (docked || standalone || minimized || expanded || event.button !== 0) return;
     if (typeof window !== "undefined" && window.innerWidth <= 760) return;
     if ((event.target as HTMLElement | null)?.closest("button, input, a")) return;
     const el = panelRef.current;
@@ -521,47 +659,77 @@ function ComposePanel({
   );
 
   const persistDraft = useCallback(
-    async (snapshot: ComposeForm) => {
+    async (snapshot: ComposeForm, overrideMode?: EditorMode, overrideAlias?: string): Promise<string | null> => {
+      if (discardedRef.current) return null;
       setSavingDraft(true);
-      try {
-        const dto = await invoke<DraftDto>("save_draft", {
-          draft: buildDraft(
-            accountId,
-            snapshot,
-            mode,
-            draftIdRef.current,
-            selectedFromAlias || null,
-          ),
-        });
-        const isNew = dto.id !== draftIdRef.current;
-        draftIdRef.current = dto.id;
-        setActiveDraftId(dto.id);
-        setSavedAt(formatTime(Date.now()));
-        setFormError(null);
-        if (isNew) {
-          void refreshDrafts();
+      const effectiveMode = overrideMode ?? mode;
+      const effectiveAlias = overrideAlias !== undefined ? overrideAlias : selectedFromAlias;
+      const savePromise = (async (): Promise<string | null> => {
+        try {
+          const dto = await invoke<DraftDto>("save_draft", {
+            draft: buildDraft(
+              accountId,
+              snapshot,
+              effectiveMode,
+              draftIdRef.current,
+              effectiveAlias || null,
+            ),
+          });
+          if (discardedRef.current) {
+            // #97：若用户在保存请求在途期间已点击「丢弃草稿」，立即清理刚落库的残留草稿且绝不复活本地状态。
+            void invoke("delete_draft", { id: dto.id }).catch(() => undefined);
+            return dto.id;
+          }
+          const isNew = dto.id !== draftIdRef.current;
+          draftIdRef.current = dto.id;
+          setActiveDraftId(dto.id);
+          setSavedAt(formatTime(Date.now()));
+          setFormError(null);
+          if (isNew) {
+            void refreshDrafts();
+            onDraftsChanged?.();
+          }
+          void refreshAttachmentSizes(dto.id, snapshot.attachments);
+          return dto.id;
+        } catch (e) {
+          if (!discardedRef.current) {
+            setFormError(`自动保存草稿失败：${String(e)}`);
+          }
+          return null;
+        } finally {
+          setSavingDraft(false);
         }
-        void refreshAttachmentSizes(dto.id, snapshot.attachments);
-      } catch (e) {
-        setFormError(`自动保存草稿失败：${String(e)}`);
+      })();
+      inFlightSaveRef.current = savePromise;
+      try {
+        return await savePromise;
       } finally {
-        setSavingDraft(false);
+        if (inFlightSaveRef.current === savePromise) {
+          inFlightSaveRef.current = null;
+        }
       }
     },
-    [accountId, mode, refreshDrafts, refreshAttachmentSizes],
+    [accountId, mode, selectedFromAlias, refreshDrafts, refreshAttachmentSizes, onDraftsChanged],
   );
 
   useEffect(() => {
-    if (sent || outcome?.kind === "uncertain") return;
+    if (sent || outcome?.kind === "uncertain" || discardedRef.current) return;
     if (isEmptyForm(form)) return;
     if (skipAutosaveRef.current > 0) {
       skipAutosaveRef.current -= 1;
       return;
     }
     const timer = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
       void persistDraft(form);
     }, AUTOSAVE_DELAY_MS);
-    return () => window.clearTimeout(timer);
+    autosaveTimerRef.current = timer;
+    return () => {
+      window.clearTimeout(timer);
+      if (autosaveTimerRef.current === timer) {
+        autosaveTimerRef.current = null;
+      }
+    };
   }, [form, sent, outcome, persistDraft]);
 
   const update = useCallback(
@@ -609,6 +777,8 @@ function ComposePanel({
   const openDraft = useCallback(async (id: string) => {
     try {
       const detail = await invoke<DraftDetail>("get_draft", { id });
+      discardedRef.current = false;
+      setDiscardError(null);
       draftIdRef.current = detail.id;
       setActiveDraftId(detail.id);
       setSent(false);
@@ -639,13 +809,77 @@ function ComposePanel({
     }
   }, []);
 
+  // #96：接收来自独立窗口「放回右栏」的完整快照（含发件身份、纯/富文本模式、正文与光标选区）。
   useEffect(() => {
+    if (!initialSnapshot?.form) return;
+    discardedRef.current = false;
+    setDiscardError(null);
+    draftIdRef.current = initialSnapshot.draftId ?? null;
+    setActiveDraftId(initialSnapshot.draftId ?? null);
+    setSent(false);
+    setOutcome(null);
+    setFormError(null);
+    setAttachmentNotice(null);
+    const nextMode = initialSnapshot.mode ?? (initialSnapshot.form.bodyHtml ? "rich" : "plain");
+    setMode(nextMode);
+    lastEditedRef.current = nextMode;
+    setShowCc(initialSnapshot.form.cc.trim() !== "");
+    setShowBcc(initialSnapshot.form.bcc.trim() !== "");
+    if (initialSnapshot.fromAlias !== undefined && initialSnapshot.fromAlias !== null) {
+      setSelectedFromAlias(initialSnapshot.fromAlias);
+    }
+    setForm({
+      ...initialSnapshot.form,
+      attachments: initialSnapshot.form.attachments.map((one) => ({ ...one })),
+    });
+    setDraftsOpen(false);
+    skipAutosaveRef.current = 1;
+    sizeProbeRef.current = initialSnapshot.form.attachments
+      .map((one) => `${one.path}|${one.name}`)
+      .join(",");
+
+    const field = initialSnapshot.focusField;
+    const selStart = initialSnapshot.selectionStart;
+    const selEnd = initialSnapshot.selectionEnd;
+    if (field) {
+      window.setTimeout(() => {
+        const el =
+          field === "to"
+            ? toInputRef.current
+            : field === "cc"
+              ? ccInputRef.current
+              : field === "bcc"
+                ? bccInputRef.current
+                : field === "subject"
+                  ? subjectInputRef.current
+                  : bodyTextareaRef.current;
+        if (!el) return;
+        el.focus();
+        if (
+          typeof selStart === "number" &&
+          typeof selEnd === "number" &&
+          typeof el.setSelectionRange === "function"
+        ) {
+          try {
+            el.setSelectionRange(selStart, selEnd);
+          } catch {
+            // 部分浏览器输入类型不支持 setSelectionRange
+          }
+        }
+      }, 0);
+    }
+  }, [initialSnapshot]);
+
+  useEffect(() => {
+    if (initialSnapshot?.form) return;
     if (initialDraftId) {
       void openDraft(initialDraftId);
     }
-  }, [initialDraftId, openDraft]);
+  }, [initialDraftId, initialSnapshot, openDraft]);
 
   const startNewDraft = useCallback(() => {
+    discardedRef.current = false;
+    setDiscardError(null);
     draftIdRef.current = null;
     setActiveDraftId(null);
     setForm(EMPTY_FORM);
@@ -827,7 +1061,7 @@ function ComposePanel({
         setSending(false);
       }
     },
-    [accountId, form, mode, refreshDrafts, onSent, onClose, cancelDelayedSend],
+    [accountId, form, mode, selectedFromAlias, identityBlocked, identityWarning, refreshDrafts, onSent, onClose, cancelDelayedSend],
   );
 
   const handleSend = useCallback(
@@ -886,7 +1120,7 @@ function ComposePanel({
 
       void executeSend(options);
     },
-    [accountId, form, mode, cancelDelayedSend, executeSend],
+    [accountId, form, mode, selectedFromAlias, identityBlocked, identityWarning, cancelDelayedSend, executeSend],
   );
 
   const confirmWithdraw = useCallback(
@@ -993,18 +1227,155 @@ function ComposePanel({
 
   const dirty = !isEmptyForm(form) && !sent;
 
-  const handleClose = () => {
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!registerSaveHandler) return;
+    registerSaveHandler(async () => {
+      if (isEmptyForm(form)) return draftIdRef.current;
+      return persistDraft(form);
+    });
+    return () => {
+      registerSaveHandler(null);
+    };
+  }, [registerSaveHandler, form, persistDraft]);
+
+  const handleClose = useCallback(() => {
+    if (scheduleMenuOpen) {
+      setScheduleMenuOpen(false);
+      return;
+    }
     if (dirty) {
+      setDiscardError(null);
       setCloseConfirmOpen(true);
       return;
     }
     onClose();
-  };
+  }, [dirty, onClose, scheduleMenuOpen]);
 
-  const handleSaveAndClose = () => {
+  useEffect(() => {
+    if (closeRequestSeq > prevCloseSeqRef.current) {
+      prevCloseSeqRef.current = closeRequestSeq;
+      if (!closeConfirmOpen && missingAttKeyword === null) {
+        handleClose();
+      }
+    }
+  }, [closeRequestSeq, closeConfirmOpen, missingAttKeyword, handleClose]);
+
+  const handleSaveAndClose = useCallback(() => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
     void persistDraft(form);
     onClose();
+  }, [form, persistDraft, onClose]);
+
+  const handleDiscardDraft = useCallback(async () => {
+    if (discarding) return;
+    setDiscarding(true);
+    setDiscardError(null);
+    cancelDelayedSend();
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    discardedRef.current = true;
+
+    let targetId = draftIdRef.current;
+    if (inFlightSaveRef.current) {
+      const savedId = await inFlightSaveRef.current;
+      if (savedId) {
+        targetId = savedId;
+      }
+    }
+
+    if (targetId) {
+      try {
+        await invoke<boolean>("delete_draft", { id: targetId });
+      } catch (e) {
+        discardedRef.current = false;
+        setDiscarding(false);
+        setDiscardError(`丢弃草稿失败：${String(e)}。当前编辑内容已保留，请重试。`);
+        return;
+      }
+    }
+
+    draftIdRef.current = null;
+    setActiveDraftId(null);
+    setSavedAt(null);
+    setDiscardError(null);
+    setDiscarding(false);
+    setCloseConfirmOpen(false);
+    void refreshDrafts();
+    onDraftsChanged?.();
+    onClose();
+  }, [discarding, cancelDelayedSend, refreshDrafts, onDraftsChanged, onClose]);
+
+  const captureActiveSelection = (): {
+    focusField: ComposeFocusField | null;
+    selectionStart: number | null;
+    selectionEnd: number | null;
+  } => {
+    const active = typeof document !== "undefined" ? document.activeElement : null;
+    const candidates: Array<[ComposeFocusField, HTMLInputElement | HTMLTextAreaElement | null]> = [
+      ["to", toInputRef.current],
+      ["cc", ccInputRef.current],
+      ["bcc", bccInputRef.current],
+      ["subject", subjectInputRef.current],
+      ["body", bodyTextareaRef.current],
+    ];
+    for (const [field, el] of candidates) {
+      if (el && active === el) {
+        return {
+          focusField: field,
+          selectionStart: el.selectionStart ?? null,
+          selectionEnd: el.selectionEnd ?? null,
+        };
+      }
+    }
+    return { focusField: null, selectionStart: null, selectionEnd: null };
   };
+
+  const handleScheduleSend = useCallback(() => {
+    setScheduleMenuOpen(false);
+    const draft = buildDraft(
+      accountId,
+      form,
+      mode,
+      draftIdRef.current,
+      selectedFromAlias || null,
+    );
+    if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
+      setFormError("定时发送前至少要填写一个收件人");
+      return;
+    }
+    const targetAt = computeSnoozeTimestamp("tomorrow");
+    addScheduledSend({
+      accountId,
+      accountEmail,
+      to: draft.to,
+      cc: draft.cc,
+      bcc: draft.bcc,
+      subject: draft.subject,
+      bodyText: draft.bodyText,
+      bodyHtml: draft.bodyHtml,
+      scheduledAt: targetAt,
+    });
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "本地时区";
+    setOutcome({
+      kind: "sent",
+      text: `已加入定时发送计划（${new Date(targetAt).toLocaleString()} · ${tz}）`,
+      detail: `本机保持开启并联网时投递；错过时间不会自动批量发送。${describeSendProtection("delayed_cancel").detail}`,
+      messageId: null,
+      entryId: null,
+    });
+  }, [accountId, accountEmail, form, mode, selectedFromAlias]);
 
   const sendBlocked = sending || sent || pendingDelayLeft !== null || outcome?.kind === "uncertain";
   const toWarnings = addressWarnings(form.to);
@@ -1014,11 +1385,14 @@ function ComposePanel({
     (entryId) => entryId !== outcome?.entryId || outcome.kind !== "uncertain",
   );
 
-  const useCustomPos = !minimized && !expanded && dragPos !== null;
-  const useCentered = !minimized && !expanded && dragPos === null && macDesktop;
+  const isFloating = !docked && !standalone;
+  const useCustomPos = isFloating && !minimized && !expanded && dragPos !== null;
+  const useCentered = isFloating && !minimized && !expanded && dragPos === null && macDesktop;
 
   const panelClass = [
     "compose-panel",
+    docked ? "compose-panel-docked" : "",
+    standalone ? "compose-panel-standalone" : "",
     minimized ? "compose-panel-minimized" : "",
     !minimized && expanded ? "compose-panel-expanded" : "",
     useCentered ? "compose-panel-centered" : "",
@@ -1031,19 +1405,49 @@ function ComposePanel({
     ? { left: `${dragPos.left}px`, top: `${dragPos.top}px` }
     : undefined;
 
-  const windowControls = (
+  const hideStandaloneMacControls = macDesktop && standalone;
+
+  const windowControls = macDesktop ? (
     <>
-      {macDesktop && (
+      <button
+        type="button"
+        className="compose-mac-dot compose-mac-close"
+        aria-label="关闭"
+        title="关闭（Esc）"
+        onClick={handleClose}
+      >
+        <X size={8} weight="bold" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="compose-mac-dot compose-mac-min compose-hide-mobile"
+        aria-label={minimized ? "展开写信窗口" : "最小化"}
+        title={minimized ? "展开" : "最小化"}
+        onClick={() => {
+          setMinimized((prev) => !prev);
+          if (minimized) setExpanded(false);
+        }}
+      >
+        <Minus size={8} weight="bold" aria-hidden="true" />
+      </button>
+      {!minimized && (
         <button
           type="button"
-          className="compose-head-btn"
-          aria-label="关闭"
-          title="关闭（Esc）"
-          onClick={handleClose}
+          className="compose-mac-dot compose-mac-max compose-hide-mobile"
+          aria-label={expanded ? "还原写信窗口" : "放大"}
+          title={expanded ? "还原" : "放大"}
+          onClick={() => setExpanded((prev) => !prev)}
         >
-          <X size={15} strokeWidth={2} aria-hidden="true" />
+          {expanded ? (
+            <Minimize2 size={7} weight="bold" aria-hidden="true" />
+          ) : (
+            <Maximize2 size={7} weight="bold" aria-hidden="true" />
+          )}
         </button>
       )}
+    </>
+  ) : (
+    <>
       <button
         type="button"
         className="compose-head-btn compose-hide-mobile"
@@ -1071,17 +1475,15 @@ function ComposePanel({
           )}
         </button>
       )}
-      {!macDesktop && (
-        <button
-          type="button"
-          className="compose-head-btn"
-          aria-label="关闭"
-          title="关闭（Esc）"
-          onClick={handleClose}
-        >
-          <X size={15} strokeWidth={2} aria-hidden="true" />
-        </button>
-      )}
+      <button
+        type="button"
+        className="compose-head-btn"
+        aria-label="关闭"
+        title="关闭（Esc）"
+        onClick={handleClose}
+      >
+        <X size={15} strokeWidth={2} aria-hidden="true" />
+      </button>
     </>
   );
 
@@ -1091,15 +1493,16 @@ function ComposePanel({
         ref={panelRef}
         className={panelClass}
         style={panelStyle}
-        data-compose-position={useCustomPos ? "custom" : useCentered ? "centered" : "corner"}
+        data-compose-mode={standalone ? "standalone" : docked ? "docked" : "floating"}
+        data-compose-position={useCustomPos ? "custom" : useCentered ? "centered" : docked ? "docked" : standalone ? "standalone" : "corner"}
         aria-label="写信面板"
       >
-        {/* ---- 固定标题栏（macOS 左上角：关闭 / 最小化 / 放大；其余平台右上角；普通态可拖动） ---- */}
+        {/* ---- 固定标题栏（macOS 独立窗口使用原生交通灯不重复绘制；macOS 应用内左上角红黄绿圆点；其余平台右上角） ---- */}
         <div
           className={[
             "compose-head",
             macDesktop ? "compose-head-mac" : "",
-            !minimized && !expanded ? "compose-head-draggable" : "",
+            isFloating && !minimized && !expanded ? "compose-head-draggable" : "",
             draggingPanel ? "compose-head-dragging" : "",
           ]
             .filter(Boolean)
@@ -1107,7 +1510,7 @@ function ComposePanel({
           data-testid="compose-head"
           onPointerDown={handleHeadPointerDown}
         >
-          {macDesktop && (
+          {macDesktop && !hideStandaloneMacControls && (
             <div className="compose-mac-controls" data-testid="compose-mac-controls">
               {windowControls}
             </div>
@@ -1124,28 +1527,15 @@ function ComposePanel({
                 title="在独立窗口中继续编辑"
                 onClick={async () => {
                   let did = draftIdRef.current;
-                  if (!did && !isEmptyForm(form)) {
-                    try {
-                      const dto = await invoke<DraftDto>("save_draft", {
-                        draft: buildDraft(
-                          accountId,
-                          form,
-                          mode,
-                          null,
-                          selectedFromAlias || null,
-                        ),
-                      });
-                      did = dto.id;
-                      draftIdRef.current = dto.id;
-                      setActiveDraftId(dto.id);
-                    } catch {
-                      // 忽略预存失败，直接弹出
-                    }
+                  if (!isEmptyForm(form)) {
+                    const savedId = await persistDraft(form);
+                    if (savedId) did = savedId;
                   }
                   const qs = new URLSearchParams({
                     window: "compose",
                     accountId,
                     ...(did ? { draftId: did } : {}),
+                    ...(selectedFromAlias ? { fromAlias: selectedFromAlias } : {}),
                   }).toString();
                   await invoke("open_detached_window", {
                     label: `compose-${did || accountId}`,
@@ -1166,29 +1556,36 @@ function ComposePanel({
                 type="button"
                 className="compose-drafts-toggle"
                 data-testid="compose-redock-btn"
-                title="放回主窗口继续编辑"
+                title="放回主窗口右栏继续编辑"
                 onClick={async () => {
+                  const sel = captureActiveSelection();
                   let did = draftIdRef.current;
                   if (!isEmptyForm(form)) {
-                    try {
-                      const dto = await invoke<DraftDto>("save_draft", {
-                        draft: buildDraft(
-                          accountId,
-                          form,
-                          mode,
-                          did,
-                          selectedFromAlias || null,
-                        ),
-                      });
-                      did = dto.id;
-                    } catch {
-                      // ignore
-                    }
+                    const savedId = await persistDraft(form);
+                    if (savedId) did = savedId;
                   }
-                  onRedock(did);
+                  const payload: RedockComposePayload = {
+                    accountId,
+                    draftId: did,
+                    fromAlias: selectedFromAlias || null,
+                    mode,
+                    form: {
+                      ...form,
+                      attachments: form.attachments.map((one) => ({ ...one })),
+                    },
+                    ...sel,
+                  };
+                  try {
+                    const accepted = await onRedock(payload);
+                    if (accepted === false) {
+                      setFormError("未能放回主窗口右栏，当前独立窗口已保留。");
+                    }
+                  } catch (e) {
+                    setFormError(`放回右栏失败：${String(e)}。当前独立窗口已保留。`);
+                  }
                 }}
               >
-                放回主窗口
+                放回右栏
               </button>
             )}
             {!minimized && (
@@ -1226,12 +1623,7 @@ function ComposePanel({
                 </div>
 
                 {draftsLoading && <p className="compose-hint">正在加载草稿…</p>}
-                {draftsError && (
-                  <p className="compose-error" role="alert" data-testid="compose-drafts-error">
-                    {draftsError}
-                  </p>
-                )}
-                {!draftsLoading && !draftsError && drafts.length === 0 && (
+                {!draftsLoading && drafts.length === 0 && (
                   <p className="compose-hint" data-testid="compose-drafts-empty">
                     还没有草稿。写点什么，它会自动存下来。
                   </p>
@@ -1310,6 +1702,7 @@ function ComposePanel({
                     收件人
                   </label>
                   <input
+                    ref={toInputRef}
                     id="compose-to"
                     type="text"
                     list={contacts.length > 0 ? "compose-contacts-list" : undefined}
@@ -1360,6 +1753,7 @@ function ComposePanel({
                         抄送
                       </label>
                       <input
+                        ref={ccInputRef}
                         id="compose-cc"
                         type="text"
                         list={contacts.length > 0 ? "compose-contacts-list" : undefined}
@@ -1383,6 +1777,7 @@ function ComposePanel({
                         密送
                       </label>
                       <input
+                        ref={bccInputRef}
                         id="compose-bcc"
                         type="text"
                         list={contacts.length > 0 ? "compose-contacts-list" : undefined}
@@ -1407,6 +1802,7 @@ function ComposePanel({
                     主题
                   </label>
                   <input
+                    ref={subjectInputRef}
                     id="compose-subject"
                     type="text"
                     value={form.subject}
@@ -1419,6 +1815,7 @@ function ComposePanel({
               <div className="compose-editor-wrap">
                 {mode === "plain" ? (
                   <textarea
+                    ref={bodyTextareaRef}
                     className="compose-body"
                     aria-label="正文"
                     rows={8}
@@ -1457,12 +1854,6 @@ function ComposePanel({
                 </ul>
               )}
 
-              {attachmentNotice && (
-                <p className="compose-error" role="alert" data-testid="compose-attachment-notice">
-                  {attachmentNotice}
-                </p>
-              )}
-
               {form.attachments.length > 0 && (
                 <p className="compose-hint" data-testid="compose-attachment-hint">
                   {attachmentHintText()}
@@ -1490,12 +1881,6 @@ function ComposePanel({
                     </button>
                   </div>
                 </div>
-              )}
-
-              {formError && (
-                <p className="compose-error" role="alert" data-testid="compose-error">
-                  {formError}
-                </p>
               )}
 
               {outcome && (
@@ -1610,110 +1995,141 @@ function ComposePanel({
               )}
             </div>
 
-            {/* ---- 固定底部动作条 ---- */}
-            <div className="compose-actions">
-              <button
-                type="button"
-                className="compose-send"
-                disabled={sendBlocked}
-                onClick={() => void handleSend()}
+            {/* ---- 固定底部动作条（#95 防逐字换行 + split-button 定时发送 + 窄宽自动收敛） ---- */}
+            <div
+              ref={actionsRef}
+              className={
+                compactToolbar
+                  ? "compose-actions compose-actions-compact"
+                  : "compose-actions"
+              }
+              data-testid="compose-actions"
+              data-compact={compactToolbar ? "true" : "false"}
+            >
+              <div
+                ref={scheduleWrapRef}
+                className="compose-send-split"
+                role="group"
+                aria-label="发送操作"
               >
-                <Send size={14} strokeWidth={2} style={{ marginRight: 6 }} aria-hidden="true" />
-                {sending ? "发送中…" : "发送"}
-              </button>
-
-              <button
-                type="button"
-                className="compose-attach-button"
-                data-testid="compose-schedule-btn"
-                disabled={sendBlocked}
-                title="定时发送（默认安排至明早 09:00 本机投递，重启保留）"
-                onClick={() => {
-                  const draft = buildDraft(accountId, form, mode, draftIdRef.current);
-                  if (draft.to.length + draft.cc.length + draft.bcc.length === 0) {
-                    setFormError("定时发送前至少要填写一个收件人");
-                    return;
-                  }
-                  const targetAt = computeSnoozeTimestamp("tomorrow");
-                  addScheduledSend({
-                    accountId,
-                    accountEmail,
-                    to: draft.to,
-                    cc: draft.cc,
-                    bcc: draft.bcc,
-                    subject: draft.subject,
-                    bodyText: draft.bodyText,
-                    bodyHtml: draft.bodyHtml,
-                    scheduledAt: targetAt,
-                  });
-                  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "本地时区";
-                  setOutcome({
-                    kind: "sent",
-                    text: `已加入定时发送计划（${new Date(targetAt).toLocaleString()} · ${tz}）`,
-                    detail: `本机保持开启并联网时投递；错过时间不会自动批量发送。${describeSendProtection("delayed_cancel").detail}`,
-                    messageId: null,
-                    entryId: null,
-                  });
-                }}
-              >
-                <Clock size={14} aria-hidden="true" />
-                <span>定时发送</span>
-              </button>
-
-              <div className="compose-mode" role="group" aria-label="正文编辑模式">
                 <button
                   type="button"
-                  className="compose-mode-button"
-                  aria-label="纯文本模式"
-                  aria-pressed={mode === "plain"}
-                  onClick={() => switchMode("plain")}
+                  className="compose-send"
+                  disabled={sendBlocked}
+                  onClick={() => void handleSend()}
                 >
-                  纯文本
+                  <Send size={14} strokeWidth={2} aria-hidden="true" />
+                  <span>{sending ? "发送中…" : "发送"}</span>
                 </button>
                 <button
                   type="button"
-                  className="compose-mode-button"
-                  aria-label="富文本模式"
-                  aria-pressed={mode === "rich"}
-                  onClick={() => switchMode("rich")}
+                  className="compose-send-caret"
+                  data-testid="compose-schedule-trigger"
+                  aria-label="定时发送选项"
+                  aria-haspopup="menu"
+                  aria-expanded={scheduleMenuOpen}
+                  title="更多发送选项（定时发送）"
+                  disabled={sendBlocked}
+                  onClick={() => setScheduleMenuOpen((prev) => !prev)}
                 >
-                  富文本
+                  <ChevronDown size={13} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+                {scheduleMenuOpen && (
+                  <div
+                    className="compose-schedule-menu"
+                    role="menu"
+                    data-testid="compose-schedule-menu"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="compose-schedule-item"
+                      data-testid="compose-schedule-btn"
+                      disabled={sendBlocked}
+                      title="定时发送（默认安排至明早 09:00 本机投递，重启保留）"
+                      onClick={handleScheduleSend}
+                    >
+                      <Clock size={14} aria-hidden="true" />
+                      <span>定时发送（明早 09:00）</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="compose-toolbar-tools">
+                <div className="compose-mode" role="group" aria-label="正文编辑模式">
+                  <button
+                    type="button"
+                    className="compose-mode-button"
+                    aria-label="纯文本模式"
+                    title="纯文本模式"
+                    aria-pressed={mode === "plain"}
+                    onClick={() => switchMode("plain")}
+                  >
+                    {compactToolbar ? "纯" : "纯文本"}
+                  </button>
+                  <button
+                    type="button"
+                    className="compose-mode-button"
+                    aria-label="富文本模式"
+                    title="富文本模式"
+                    aria-pressed={mode === "rich"}
+                    onClick={() => switchMode("rich")}
+                  >
+                    {compactToolbar ? "富" : "富文本"}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className={
+                    mode === "rich"
+                      ? "compose-attach-button compose-format-active"
+                      : "compose-attach-button"
+                  }
+                  aria-label="格式 Aa"
+                  aria-pressed={mode === "rich"}
+                  title={mode === "rich" ? "切换回纯文本" : "切换到富文本并展开格式工具栏"}
+                  onClick={() => switchMode(mode === "rich" ? "plain" : "rich")}
+                >
+                  <Type size={15} strokeWidth={1.9} aria-hidden="true" />
+                  <span className="compose-tool-label">格式 Aa</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="compose-attach-button"
+                  aria-label="添加附件"
+                  title={attachmentHintText()}
+                  onClick={() => void handlePickFiles()}
+                >
+                  <Paperclip size={15} strokeWidth={1.9} aria-hidden="true" />
+                  <span className="compose-tool-label">附件</span>
                 </button>
               </div>
 
-              <button
-                type="button"
-                className={
-                  mode === "rich"
-                    ? "compose-attach-button compose-format-active"
-                    : "compose-attach-button"
+              <span
+                className="compose-saved"
+                data-testid="compose-saved"
+                title={
+                  savedAt !== null
+                    ? `草稿已保存 ${savedAt}`
+                    : savingDraft
+                      ? "正在保存草稿…"
+                      : "改动后会自动存草稿"
                 }
-                aria-label="格式 Aa"
-                aria-pressed={mode === "rich"}
-                title={mode === "rich" ? "切换回纯文本" : "切换到富文本并展开格式工具栏"}
-                onClick={() => switchMode(mode === "rich" ? "plain" : "rich")}
               >
-                <Type size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>格式 Aa</span>
-              </button>
-
-              <button
-                type="button"
-                className="compose-attach-button"
-                aria-label="添加附件"
-                title={attachmentHintText()}
-                onClick={() => void handlePickFiles()}
-              >
-                <Paperclip size={15} strokeWidth={1.9} aria-hidden="true" />
-                <span>附件</span>
-              </button>
-
-              <span className="compose-saved" data-testid="compose-saved">
                 {savedAt !== null
-                  ? `草稿已保存 ${savedAt}`
+                  ? compactToolbar
+                    ? "已保存"
+                    : `草稿已保存 ${savedAt}`
                   : savingDraft
-                    ? "正在保存草稿…"
-                    : "改动后会自动存草稿"}
+                    ? compactToolbar
+                      ? "保存中…"
+                      : "正在保存草稿…"
+                    : compactToolbar
+                      ? ""
+                      : "改动后会自动存草稿"}
               </span>
             </div>
           </>
@@ -1738,12 +2154,26 @@ function ComposePanel({
 
       <ConfirmDialog
         open={closeConfirmOpen}
-        onOpenChange={setCloseConfirmOpen}
-        title="保存草稿并关闭？"
-        description="这封邮件还没有发送。关闭前会先为你保存当前内容到草稿箱，之后可以从「草稿」继续编辑。"
+        onOpenChange={(open) => {
+          if (discarding) return;
+          setCloseConfirmOpen(open);
+          if (!open) setDiscardError(null);
+        }}
+        title="要保留这封草稿吗？"
+        description="这封邮件还没有发送。你可以将当前内容保存到草稿箱，稍后继续编辑，或者直接丢弃本次改动。"
         confirmLabel="保存草稿并关闭"
         cancelLabel="继续编辑"
         testId="compose-close-confirm"
+        autoFocusCancel
+        confirmDisabled={discarding}
+        error={discardError}
+        leftAction={{
+          label: discarding ? "正在丢弃…" : "丢弃草稿",
+          danger: true,
+          disabled: discarding,
+          testId: "compose-discard-btn",
+          onClick: handleDiscardDraft,
+        }}
         onConfirm={handleSaveAndClose}
       />
     </>

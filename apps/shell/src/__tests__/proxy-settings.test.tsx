@@ -9,6 +9,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import ProxyPanel from "../components/ProxyPanel";
 import AddAccountModal from "../components/AddAccountModal";
+import ToastViewport from "../components/ToastViewport";
 
 describe("ProxyPanel 网络与代理设置", () => {
   beforeEach(() => {
@@ -47,7 +48,12 @@ describe("ProxyPanel 网络与代理设置", () => {
     });
 
     const user = userEvent.setup();
-    render(<ProxyPanel />);
+    render(
+      <>
+        <ProxyPanel />
+        <ToastViewport />
+      </>,
+    );
 
     await waitFor(() => {
       expect(screen.getByTestId("proxy-status-pill")).toHaveTextContent("直连（未启用）");

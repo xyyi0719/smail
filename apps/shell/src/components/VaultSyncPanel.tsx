@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
-  AlertCircle,
   CloudDownload,
   CloudUpload,
   Download,
@@ -11,6 +10,7 @@ import {
   ShieldCheck,
 } from "./icons";
 import type { Account, Folder } from "../types";
+import { dismissToast, showToast } from "../toast";
 
 const JIANGUO_BASE = "https://dav.jianguoyun.com/dav/";
 const VAULT_STATUS_KEY = "smail.vault.status";
@@ -157,7 +157,18 @@ export default function VaultSyncPanel({
   const [conn, setConn] = useState<VaultConnectionStatus | null>(null);
   const [connLoading, setConnLoading] = useState(true);
   const [busy, setBusy] = useState<"upload" | "quick" | "import" | null>(null);
-  const [message, setMessage] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(null);
+  const setMessage = (next: { kind: "ok" | "warn" | "err"; text: string } | null) => {
+    if (next) {
+      showToast({
+        kind: next.kind === "err" ? "error" : next.kind,
+        text: next.text,
+        id: "vault-message",
+        testId: "vault-message",
+      });
+    } else {
+      dismissToast("vault-message");
+    }
+  };
 
   // #36 历史邮件 EML / MBOX 导入导出状态
   const [migAccountId, setMigAccountId] = useState<string>(() => accounts[0]?.id ?? "");
@@ -166,9 +177,18 @@ export default function VaultSyncPanel({
   const [selectedImportPaths, setSelectedImportPaths] = useState<string[]>([]);
   const [importPreview, setImportPreview] = useState<ImportPreviewDto | null>(null);
   const [migBusy, setMigBusy] = useState<"preview" | "import" | "export" | null>(null);
-  const [migMessage, setMigMessage] = useState<{ kind: "ok" | "warn" | "err"; text: string } | null>(
-    null,
-  );
+  const setMigMessage = (next: { kind: "ok" | "warn" | "err"; text: string } | null) => {
+    if (next) {
+      showToast({
+        kind: next.kind === "err" ? "error" : next.kind,
+        text: next.text,
+        id: "migration-feedback",
+        testId: "migration-feedback",
+      });
+    } else {
+      dismissToast("migration-feedback");
+    }
+  };
 
   useEffect(() => {
     if (!migAccountId && accounts[0]) {
@@ -680,26 +700,6 @@ export default function VaultSyncPanel({
       </form>
       )}
 
-      {message && (
-        <p
-          className={
-            message.kind === "ok"
-              ? "vault-message vault-ok"
-              : message.kind === "warn"
-                ? "vault-message vault-warn"
-                : "vault-message vault-err"
-          }
-          data-testid="vault-message"
-        >
-          {message.kind === "ok" ? (
-            <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
-          )}
-          <span>{message.text}</span>
-        </p>
-      )}
-
       {/* #36 历史邮件 EML / MBOX 导入与导出 */}
       <div className="settings-block" data-testid="mail-migration-section">
         <h4 className="settings-group-label">历史邮件迁移（EML / MBOX）</h4>
@@ -833,25 +833,6 @@ export default function VaultSyncPanel({
         </section>
       </div>
 
-      {migMessage && (
-        <p
-          className={
-            migMessage.kind === "err"
-              ? "vault-message vault-err"
-              : migMessage.kind === "warn"
-                ? "vault-message vault-warn"
-                : "vault-message vault-ok"
-          }
-          data-testid="migration-feedback"
-        >
-          {migMessage.kind === "err" ? (
-            <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <ShieldCheck size={15} strokeWidth={2} aria-hidden="true" />
-          )}
-          <span>{migMessage.text}</span>
-        </p>
-      )}
     </div>
   );
 }

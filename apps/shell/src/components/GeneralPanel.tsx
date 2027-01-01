@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { AlertCircle, CheckCircle2, Lock, Trash2 } from "./icons";
+import { Lock, Trash2 } from "./icons";
 import type { Account } from "../types";
+import { dismissToast, showToast } from "../toast";
 import {
   loadDesktopPrefs,
   saveDesktopPrefs,
@@ -209,7 +210,18 @@ export default function GeneralPanel({
     appearance.flagStyle,
     getResolvedLocale(appearance),
   );
-  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setFeedback = (next: { kind: "ok" | "err"; text: string } | null) => {
+    if (next) {
+      showToast({
+        kind: next.kind === "ok" ? "ok" : "error",
+        text: next.text,
+        id: "general-feedback",
+        testId: "general-feedback",
+      });
+    } else {
+      dismissToast("general-feedback");
+    }
+  };
 
   const handleToggle = () => {
     const next = !domainAvatar;
@@ -913,24 +925,6 @@ export default function GeneralPanel({
           </div>
         </section>
       </div>
-
-      {feedback && (
-        <p
-          className={
-            feedback.kind === "ok"
-              ? "vault-message vault-ok"
-              : "vault-message vault-err"
-          }
-          data-testid="general-feedback"
-        >
-          {feedback.kind === "ok" ? (
-            <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
-          )}
-          <span>{feedback.text}</span>
-        </p>
-      )}
     </div>
   );
 }

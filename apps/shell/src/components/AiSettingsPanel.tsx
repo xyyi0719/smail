@@ -22,6 +22,7 @@ import {
 } from "./icons";
 import type { Account } from "../types";
 import { isAiMasterEnabled, setAiMasterEnabled } from "../aiMaster";
+import { dismissToast, showToast } from "../toast";
 import "../styles/ai-settings.css";
 
 export type AiProviderKind = "local_cli" | "custom_api";
@@ -180,9 +181,19 @@ export default function AiSettingsPanel({
   const [clientReadonly, setClientReadonly] = useState(true);
   const [clientAccounts, setClientAccounts] = useState<string[]>([]);
   const [latestGrant, setLatestGrant] = useState<McpClientGrantResult | null>(null);
-
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const setFeedback = (next: { kind: "ok" | "err"; text: string } | null) => {
+    if (next) {
+      showToast({
+        kind: next.kind === "ok" ? "ok" : "error",
+        text: next.text,
+        id: "ai-settings-feedback",
+        testId: "ai-settings-feedback",
+      });
+    } else {
+      dismissToast("ai-settings-feedback");
+    }
+  };
 
   const syncDraftsFromView = (settings: AiSettingsView) => {
     setApiBaseUrlDraft(settings.apiBaseUrl);
@@ -1573,24 +1584,6 @@ export default function AiSettingsPanel({
             </section>
           </div>
         </>
-      )}
-
-      {feedback && (
-        <p
-          className={
-            feedback.kind === "ok"
-              ? "vault-message vault-ok"
-              : "vault-message vault-err"
-          }
-          data-testid="ai-settings-feedback"
-        >
-          {feedback.kind === "ok" ? (
-            <CheckCircle2 size={15} aria-hidden="true" />
-          ) : (
-            <AlertCircle size={15} aria-hidden="true" />
-          )}
-          <span>{feedback.text}</span>
-        </p>
       )}
     </div>
   );
