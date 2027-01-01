@@ -2551,7 +2551,7 @@ async fn execute_tool_list_recent_messages(
         };
         for folder in folders {
             if let Some(hint) = folder_hint
-                && hint.to_ascii_lowercase() != "starred"
+                && !hint.eq_ignore_ascii_case("starred")
                 && !folder_matches_hint(&folder, hint)
             {
                 continue;
