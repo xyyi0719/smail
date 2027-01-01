@@ -146,7 +146,9 @@ describe("第2类验收：AI 服务来源、本地 MCP、AI 侧栏、简报与�
     // 开启总开关后展示全部 AI 来源与 MCP 子配置
     fireEvent.click(screen.getByTestId("ai-enabled-switch"));
     await waitFor(() => {
-      expect(screen.getByText(/Codex CLI · 可用/)).toBeInTheDocument();
+      expect(screen.getByTestId("ai-agent-card-codex")).toHaveTextContent(
+        "已启用（当前默认）",
+      );
     });
 
     fireEvent.click(screen.getByTestId("mcp-toggle-switch"));
