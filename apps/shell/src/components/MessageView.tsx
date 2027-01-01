@@ -34,6 +34,10 @@ import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appea
 import { getFlagTexts } from "../i18n";
 import { loadAliasesForAccount, subscribeDesktopPrefs } from "../preferences";
 import { findArchiveFolder, formatAddress, isStarred, isUnread } from "../types";
+import {
+  sanitizeDisplaySender,
+  sanitizeDisplaySubject,
+} from "../headerSanitizer";
 import SenderAvatar from "./SenderAvatar";
 import { useNarrow } from "../useNarrow";
 
@@ -111,7 +115,9 @@ function MessageView({
   const starred = isStarred(message);
   const unread = isUnread(message);
   const sender = message.from[0] ?? null;
-  const senderName = sender ? sender.name || sender.email : "（未知发件人）";
+  const senderName = sender
+    ? sanitizeDisplaySender(sender.name, sender.email, "（未知发件人）")
+    : "（未知发件人）";
   const senderEmail = sender?.email ?? "";
   const archiveFolder = findArchiveFolder(folders);
   const canDirectArchive = archiveFolder !== null && archiveFolder.id !== folderId;
@@ -609,7 +615,7 @@ function MessageView({
             </div>
           )}
 
-          <h2 className="reader-subject">{message.subject || "（无主题）"}</h2>
+          <h2 className="reader-subject">{sanitizeDisplaySubject(message.subject)}</h2>
 
           {/* ---- 发件人行（点击展开/收起完整元信息） ---- */}
           <div className="reader-sender">

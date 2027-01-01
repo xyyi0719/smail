@@ -7,8 +7,12 @@ import { formatRowTime, pickTime } from "../time";
 import VirtualList, { ROW_HEIGHT } from "./VirtualList";
 import { useNarrow } from "../useNarrow";
 import SenderAvatar from "./SenderAvatar";
+import {
+  sanitizeDisplaySubject,
+  sanitizeSenderShortName,
+} from "../headerSanitizer";
 import type { FlagTarget, Folder, MailFilter, Message } from "../types";
-import { isStarred, isUnread, shortName } from "../types";
+import { isStarred, isUnread } from "../types";
 import MessageContextMenu, { type ContextMenuState } from "./MessageContextMenu";
 
 interface Props {
@@ -155,8 +159,8 @@ function MessageList({
     const sender = inSentFolder ? (message.to[0] ?? message.from[0] ?? null) : (message.from[0] ?? null);
     const senderName = sender
       ? inSentFolder
-        ? `发给 ${shortName(sender)}`
-        : shortName(sender)
+        ? `发给 ${sanitizeSenderShortName(sender)}`
+        : sanitizeSenderShortName(sender)
       : inSentFolder
         ? "（无收件人）"
         : "（未知发件人）";
@@ -213,7 +217,7 @@ function MessageList({
             )}
           </span>
           <span className={unread ? "row-subject row-unread" : "row-subject"}>
-            {message.subject || "（无主题）"}
+            {sanitizeDisplaySubject(message.subject)}
             {threadSize > 1 && (
               <span className="row-thread-count tabular" data-testid="thread-count">
                 {threadSize}
