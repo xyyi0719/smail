@@ -122,8 +122,10 @@ impl<R: Runtime> TauriSink<R> {
     ///
     /// 失败全部吞掉并降级成日志：通知发不出去不该让一轮同步变成失败。
     fn notify(&self, account_id: &str, reports: &[smail_sync::pull::FolderSyncReport]) {
-        // 先做**最便宜的**判断：没有新邮件就不必去查账户。
+        // 先做**最便宜的**判断：没有新邮件就不必去查账户，同时把托盘上的新邮件状态复位。
         if crate::notify::inbox_added(reports).is_none() {
+            #[cfg(desktop)]
+            crate::tray::reset_status_if_new_mail(&self.app);
             return;
         }
 
@@ -146,7 +148,13 @@ impl<R: Runtime> TauriSink<R> {
             let Ok(Some(account)) = accounts.get(&account_id).await else {
                 return;
             };
-            crate::notify::notify_new_mail(&app, &account.email, &reports);
+            crate::notify::notify_new_mail(
+                &app,
+                &account.id,
+                &account.email,
+                &reports,
+                crate::notify::NewMailSource::Poll,
+            );
         });
     }
 
