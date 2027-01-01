@@ -45,7 +45,7 @@ pub enum AiProviderKind {
 pub struct AiSettings {
     pub enabled: bool,
     pub provider: AiProviderKind,
-    /// 本机 CLI 名称（如 `codex` / `claude` / `gemini` / `gh`）或绝对路径。
+    /// 本机 CLI 名称（如 `codex` / `claude` / `gemini`）或绝对路径。
     pub cli_command: String,
     /// 自定义 OpenAI 兼容 API Base URL（如 `https://api.openai.com/v1`）。
     pub api_base_url: String,
@@ -126,6 +126,9 @@ pub struct DetectedAiCli {
     pub command: String,
     pub available: bool,
     pub version: Option<String>,
+    pub resolved_path: Option<String>,
+    pub default_model: Option<String>,
+    pub default_thinking_effort: Option<String>,
 }
 
 /// AI 任务执行请求（#11 / #14 / #15 / #16）。
@@ -147,7 +150,7 @@ pub struct AiTaskRequest {
     /// 思考强度偏好：`"auto" | "low" | "medium" | "high"`
     #[serde(default)]
     pub thinking_effort: Option<String>,
-    /// 执行权限 / 自动审批模式：`"read_only" | "ask" | "auto_approve"`
+    /// 执行权限 / 自动审批模式：`"read_only" | "ask" | "full_allow"`（兼容旧值 `"auto_approve"`）。
     #[serde(default)]
     pub approval_mode: Option<String>,
 }
@@ -447,32 +450,59 @@ impl AiManager {
         let _ = secrets::platform_store().delete(AI_API_KEY_REF).await;
     }
 
-    /// 检测本机已安装的常见 AI CLI（#11 / #14）。
+    /// 检测本机已安装的常见 Agent CLI（#11 / #14）。
+    ///
+    /// 除 `PATH` 外额外探测 macOS / Linux 常见安装目录（Homebrew、nvm、volta、mise、bun 等），
+    /// 仅白名单只读非敏感配置字段（默认模型与思考档位），绝不读取任何密钥或凭据。
     pub fn detect_local_clis() -> Vec<DetectedAiCli> {
         let candidates = [
             ("codex", "Codex CLI", "codex", "--version"),
             ("claude", "Claude Code", "claude", "--version"),
             ("gemini", "Gemini CLI", "gemini", "--version"),
-            ("gh-copilot", "GitHub CLI (Copilot)", "gh", "--version"),
         ];
+        let home = home_dir();
         candidates
             .iter()
             .map(|(id, label, cmd, ver_arg)| {
-                let output = Command::new(cmd).arg(ver_arg).output();
+                let resolved = resolve_cli_executable(cmd);
+                let Some(path) = resolved else {
+                    return DetectedAiCli {
+                        id: (*id).to_string(),
+                        label: (*label).to_string(),
+                        command: (*cmd).to_string(),
+                        available: false,
+                        version: None,
+                        resolved_path: None,
+                        default_model: None,
+                        default_thinking_effort: None,
+                    };
+                };
+                let output = Command::new(&path).arg(ver_arg).output();
                 match output {
                     Ok(out) if out.status.success() => {
                         let stdout = String::from_utf8_lossy(&out.stdout);
                         let first_line = stdout.lines().next().unwrap_or("").trim().to_string();
+                        let version = if first_line.is_empty() {
+                            let stderr = String::from_utf8_lossy(&out.stderr);
+                            let err_line = stderr.lines().next().unwrap_or("").trim().to_string();
+                            if err_line.is_empty() {
+                                None
+                            } else {
+                                Some(err_line)
+                            }
+                        } else {
+                            Some(first_line)
+                        };
+                        let local_cfg = read_cli_local_config_with_home(id, home.as_deref());
                         DetectedAiCli {
                             id: (*id).to_string(),
                             label: (*label).to_string(),
                             command: (*cmd).to_string(),
                             available: true,
-                            version: if first_line.is_empty() {
-                                None
-                            } else {
-                                Some(first_line)
-                            },
+                            version,
+                            resolved_path: Some(path.to_string_lossy().to_string()),
+                            default_model: local_cfg.default_model,
+                            default_thinking_effort: local_cfg.default_thinking_effort,
                         }
                     }
                     _ => DetectedAiCli {
@@ -481,6 +511,9 @@ impl AiManager {
                         command: (*cmd).to_string(),
                         available: false,
                         version: None,
+                        resolved_path: None,
+                        default_model: None,
+                        default_thinking_effort: None,
                     },
                 }
             })
@@ -863,10 +896,256 @@ fn normalize_thinking_effort(raw: Option<&str>) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct CliLocalConfig {
+    default_model: Option<String>,
+    default_thinking_effort: Option<String>,
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn parse_nvm_version_key(name: &str) -> Vec<u64> {
+    let trimmed = name.trim_start_matches(['v', 'V']);
+    trimmed
+        .split('.')
+        .map(|part| {
+            part.chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect::<String>()
+                .parse::<u64>()
+                .unwrap_or(0)
+        })
+        .collect()
+}
+
+fn common_cli_search_dirs(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ];
+    let Some(home) = home else {
+        return dirs;
+    };
+    for rel in [
+        ".local/bin",
+        ".npm-global/bin",
+        ".bun/bin",
+        ".volta/bin",
+        ".mise/shims",
+        ".asdf/shims",
+        ".cargo/bin",
+        ".claude/local",
+    ] {
+        dirs.push(home.join(rel));
+    }
+    let nvm_root = home.join(".nvm/versions/node");
+    if let Ok(entries) = std::fs::read_dir(nvm_root) {
+        let mut versions: Vec<(Vec<u64>, PathBuf)> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let path = entry.path();
+                let bin_dir = path.join("bin");
+                if !bin_dir.is_dir() {
+                    return None;
+                }
+                let name = entry.file_name().to_string_lossy().to_string();
+                Some((parse_nvm_version_key(&name), bin_dir))
+            })
+            .collect();
+        versions.sort_by(|a, b| b.0.cmp(&a.0));
+        for (_, bin_dir) in versions {
+            dirs.push(bin_dir);
+        }
+    }
+    dirs
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn resolve_candidate_in_dir(dir: &Path, cmd: &str) -> Option<PathBuf> {
+    let direct = dir.join(cmd);
+    if is_executable_file(&direct) {
+        return Some(direct);
+    }
+    #[cfg(windows)]
+    {
+        for ext in [".exe", ".cmd", ".bat"] {
+            let candidate = dir.join(format!("{cmd}{ext}"));
+            if is_executable_file(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn resolve_cli_executable_with_dirs(
+    cmd: &str,
+    path_env: Option<&std::ffi::OsStr>,
+    extra_dirs: &[PathBuf],
+) -> Option<PathBuf> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let as_path = Path::new(trimmed);
+    if as_path.is_absolute() || as_path.components().count() > 1 {
+        return is_executable_file(as_path).then(|| as_path.to_path_buf());
+    }
+    if let Some(paths) = path_env {
+        for dir in std::env::split_paths(paths) {
+            if let Some(found) = resolve_candidate_in_dir(&dir, trimmed) {
+                return Some(found);
+            }
+        }
+    }
+    for dir in extra_dirs {
+        if let Some(found) = resolve_candidate_in_dir(dir, trimmed) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn resolve_cli_executable(cmd: &str) -> Option<PathBuf> {
+    let home = home_dir();
+    let extra = common_cli_search_dirs(home.as_deref());
+    resolve_cli_executable_with_dirs(cmd, std::env::var_os("PATH").as_deref(), &extra)
+}
+
+fn sanitize_cli_config_value(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 || trimmed.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn parse_toml_quoted_string(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    let quote = s.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let rest = &s[quote.len_utf8()..];
+    let end = rest.find(quote)?;
+    let inner = &rest[..end];
+    sanitize_cli_config_value(inner)
+}
+
+/// 仅提取 `~/.codex/config.toml` 顶层白名单字段：`model` 与 `model_reasoning_effort`。
+/// 忽略所有其他键与任何子表，绝不触碰密钥、令牌或认证信息。
+fn parse_codex_config_toml(raw: &str) -> CliLocalConfig {
+    let mut cfg = CliLocalConfig::default();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        // 进入任意 TOML 表后停止解析顶层字段，避免子表同名键干扰。
+        if trimmed.starts_with('[') {
+            break;
+        }
+        let Some((key, val)) = trimmed.split_once('=') else {
+            continue;
+        };
+        match key.trim() {
+            "model" => {
+                cfg.default_model = parse_toml_quoted_string(val);
+            }
+            "model_reasoning_effort" => {
+                cfg.default_thinking_effort = parse_toml_quoted_string(val);
+            }
+            _ => {}
+        }
+    }
+    cfg
+}
+
+/// 仅提取 `~/.claude/settings.json` 顶层字符串字段 `"model"`。
+fn parse_claude_settings_json(raw: &str) -> CliLocalConfig {
+    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+        return CliLocalConfig::default();
+    };
+    let default_model = val
+        .as_object()
+        .and_then(|obj| obj.get("model"))
+        .and_then(Value::as_str)
+        .and_then(sanitize_cli_config_value);
+    CliLocalConfig {
+        default_model,
+        default_thinking_effort: None,
+    }
+}
+
+/// 仅提取 `~/.gemini/settings.json` 顶层 `"model"`（字符串或 `model.name`）。
+fn parse_gemini_settings_json(raw: &str) -> CliLocalConfig {
+    let Ok(val) = serde_json::from_str::<Value>(raw) else {
+        return CliLocalConfig::default();
+    };
+    let default_model = val
+        .as_object()
+        .and_then(|obj| obj.get("model"))
+        .and_then(|model_val| match model_val {
+            Value::String(s) => sanitize_cli_config_value(s),
+            Value::Object(map) => map
+                .get("name")
+                .and_then(Value::as_str)
+                .and_then(sanitize_cli_config_value),
+            _ => None,
+        });
+    CliLocalConfig {
+        default_model,
+        default_thinking_effort: None,
+    }
+}
+
+fn read_cli_local_config_with_home(cli_id: &str, home: Option<&Path>) -> CliLocalConfig {
+    let Some(home) = home else {
+        return CliLocalConfig::default();
+    };
+    match cli_id {
+        "codex" => std::fs::read_to_string(home.join(".codex/config.toml"))
+            .ok()
+            .map(|raw| parse_codex_config_toml(&raw))
+            .unwrap_or_default(),
+        "claude" => std::fs::read_to_string(home.join(".claude/settings.json"))
+            .ok()
+            .map(|raw| parse_claude_settings_json(&raw))
+            .unwrap_or_default(),
+        "gemini" => std::fs::read_to_string(home.join(".gemini/settings.json"))
+            .ok()
+            .map(|raw| parse_gemini_settings_json(&raw))
+            .unwrap_or_default(),
+        _ => CliLocalConfig::default(),
+    }
+}
+
 fn normalize_approval_mode(raw: Option<&str>) -> &'static str {
     match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         Some("ask") => "ask",
-        Some("auto_approve") => "auto_approve",
+        Some("full_allow") | Some("auto_approve") => "full_allow",
         _ => "read_only",
     }
 }
@@ -922,9 +1201,9 @@ pub(crate) fn build_cli_args(
                     args.push("--permission-mode".to_string());
                     args.push("plan".to_string());
                 }
-                "auto_approve" => {
+                "full_allow" => {
                     args.push("--permission-mode".to_string());
-                    args.push("acceptEdits".to_string());
+                    args.push("bypassPermissions".to_string());
                 }
                 _ => {}
             }
@@ -946,8 +1225,8 @@ pub(crate) fn build_cli_args(
                     args.push("-s".to_string());
                     args.push("read-only".to_string());
                 }
-                "auto_approve" => {
-                    args.push("--full-auto".to_string());
+                "full_allow" => {
+                    args.push("--dangerously-bypass-approvals-and-sandbox".to_string());
                 }
                 _ => {}
             }
@@ -958,7 +1237,7 @@ pub(crate) fn build_cli_args(
                 args.push("-m".to_string());
                 args.push(m);
             }
-            if approval == "auto_approve" {
+            if approval == "full_allow" {
                 args.push("-y".to_string());
             }
             args.push("-p".to_string());
@@ -1013,9 +1292,17 @@ fn build_safe_prompt(req: &AiTaskRequest) -> String {
     }
     let approval = normalize_approval_mode(req.approval_mode.as_deref());
     match approval {
-        "ask" => parts.push("执行权限：逐次确认（如需修改内容或执行写入，先给出计划并等待用户确认）。".to_string()),
-        "auto_approve" => parts.push("执行权限：自动执行（仅限非破坏性辅助操作；发信、转发和永久删除始终必须由用户二次确认）。".to_string()),
-        _ => parts.push("执行权限：仅观察（只读查信、总结与拟稿，严禁执行任何外部修改或写入操作）。".to_string()),
+        "ask" => parts.push(
+            "执行权限：逐次确认（如需修改内容或执行写入，先给出计划并等待用户确认）。".to_string(),
+        ),
+        "full_allow" => parts.push(
+            "执行权限：完全允许（已开启自动审批并自动执行全部操作，直接按用户要求执行所需动作）。"
+                .to_string(),
+        ),
+        _ => parts.push(
+            "执行权限：仅观察（只读查信、总结与拟稿，严禁执行任何外部修改或写入操作）。"
+                .to_string(),
+        ),
     }
     parts.push(format!("任务类型：{}", req.task));
     parts.push(format!("用户指令：{}", req.prompt));
@@ -1042,6 +1329,7 @@ async fn run_local_cli(
     approval_mode: &str,
 ) -> Result<String, String> {
     let cmd = cmd_name.to_string();
+    let executable = resolve_cli_executable(&cmd).unwrap_or_else(|| PathBuf::from(&cmd));
     let input = prompt.to_string();
     let args = build_cli_args(&cmd, &input, model_override, thinking_effort, approval_mode)?;
     let fallback_args = build_cli_fallback_args(&cmd, &input);
@@ -1050,7 +1338,7 @@ async fn run_local_cli(
 
     tokio::task::spawn_blocking(move || {
         let exec_once = |run_args: &[String]| {
-            let mut command = Command::new(&cmd);
+            let mut command = Command::new(&executable);
             command.args(run_args);
             if kind == "claude" {
                 match effort.as_str() {
@@ -1067,7 +1355,10 @@ async fn run_local_cli(
                 }
             }
             command.output().map_err(|e| {
-                format!("无法启动本机 CLI（{cmd}）：{e}。请在「设置 → AI」检查路径与登录状态。")
+                format!(
+                    "无法启动本机 CLI（{}）：{e}。请在「设置 → AI」检查路径与登录状态。",
+                    executable.display()
+                )
             })
         };
 
@@ -1564,24 +1855,25 @@ mod tests {
             ]
         );
 
-        let claude_auto = build_cli_args(
-            "claude",
-            "hi",
-            Some("claude-sonnet-4-5"),
-            "auto",
-            "auto_approve",
-        )
-        .unwrap();
+        let claude_full =
+            build_cli_args("claude", "hi", Some("sonnet"), "auto", "full_allow").unwrap();
         assert_eq!(
-            claude_auto,
+            claude_full,
             vec![
                 "--model",
-                "claude-sonnet-4-5",
+                "sonnet",
                 "--permission-mode",
-                "acceptEdits",
+                "bypassPermissions",
                 "-p",
                 "hi"
             ]
+        );
+
+        // 旧值 auto_approve 自动映射到 full_allow，绝不生成 acceptEdits
+        let claude_legacy = build_cli_args("claude", "hi", None, "auto", "auto_approve").unwrap();
+        assert_eq!(
+            claude_legacy,
+            vec!["--permission-mode", "bypassPermissions", "-p", "hi"]
         );
 
         let codex_ro =
@@ -1600,37 +1892,144 @@ mod tests {
             ]
         );
 
-        let codex_auto = build_cli_args("codex", "draft", None, "low", "auto_approve").unwrap();
+        let codex_full = build_cli_args("codex", "draft", None, "low", "full_allow").unwrap();
         assert_eq!(
-            codex_auto,
+            codex_full,
             vec![
                 "exec",
                 "-c",
                 "model_reasoning_effort=low",
-                "--full-auto",
+                "--dangerously-bypass-approvals-and-sandbox",
                 "draft"
             ]
         );
 
-        let gemini_auto = build_cli_args(
-            "gemini",
-            "qa",
-            Some("gemini-2.5-pro"),
-            "auto",
-            "auto_approve",
-        )
-        .unwrap();
-        assert_eq!(gemini_auto, vec!["-m", "gemini-2.5-pro", "-y", "-p", "qa"]);
+        let codex_legacy = build_cli_args("codex", "draft", None, "auto", "auto_approve").unwrap();
+        assert_eq!(
+            codex_legacy,
+            vec![
+                "exec",
+                "--dangerously-bypass-approvals-and-sandbox",
+                "draft"
+            ]
+        );
+
+        let gemini_full =
+            build_cli_args("gemini", "qa", Some("gemini-2.5-pro"), "auto", "full_allow").unwrap();
+        assert_eq!(gemini_full, vec!["-m", "gemini-2.5-pro", "-y", "-p", "qa"]);
 
         let custom = build_cli_args(
             "/opt/my-agent",
             "ask",
             Some("my-model"),
             "high",
-            "auto_approve",
+            "full_allow",
         )
         .unwrap();
         assert_eq!(custom, vec!["ask"]);
+
+        let full_prompt = build_safe_prompt(&AiTaskRequest {
+            account_id: Some("a1".to_string()),
+            task: "chat".to_string(),
+            prompt: "处理任务".to_string(),
+            context_subject: None,
+            context_from: None,
+            context_body: None,
+            provider_override: None,
+            cli_command_override: None,
+            model_override: None,
+            thinking_effort: None,
+            approval_mode: Some("full_allow".to_string()),
+        });
+        assert!(full_prompt.contains("执行权限：完全允许"));
+        assert!(!full_prompt.contains("编辑"));
+    }
+
+    #[test]
+    fn resolve_cli_executable_checks_extra_dirs_and_nvm_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let nvm_old = home.join(".nvm/versions/node/v18.20.0/bin");
+        let nvm_new = home.join(".nvm/versions/node/v22.14.0/bin");
+        std::fs::create_dir_all(&nvm_old).unwrap();
+        std::fs::create_dir_all(&nvm_new).unwrap();
+
+        let make_exec = |path: &Path| {
+            std::fs::write(path, "#!/bin/sh\necho ok\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mut perms = std::fs::metadata(path).unwrap().permissions();
+                perms.set_mode(0o755);
+                std::fs::set_permissions(path, perms).unwrap();
+            }
+        };
+
+        make_exec(&nvm_old.join("codex"));
+        make_exec(&nvm_new.join("codex"));
+
+        let extra_dirs = common_cli_search_dirs(Some(home));
+        let found = resolve_cli_executable_with_dirs("codex", None, &extra_dirs).unwrap();
+        assert_eq!(found, nvm_new.join("codex"));
+
+        let direct =
+            resolve_cli_executable_with_dirs(&nvm_old.join("codex").to_string_lossy(), None, &[])
+                .unwrap();
+        assert_eq!(direct, nvm_old.join("codex"));
+        assert!(resolve_cli_executable_with_dirs("missing-cli-xyz", None, &extra_dirs).is_none());
+    }
+
+    #[test]
+    fn read_cli_local_config_whitelists_non_sensitive_fields_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(
+            home.join(".codex/config.toml"),
+            r#"
+# non-sensitive model config
+api_key = "sk-codex-secret-must-not-leak"
+openai_api_key = "sk-openai-secret"
+model = "gpt-5.4"
+model_reasoning_effort = "high"
+
+[profiles.other]
+model = "should-ignore-subtable"
+"#,
+        )
+        .unwrap();
+        let codex_cfg = read_cli_local_config_with_home("codex", Some(home));
+        assert_eq!(codex_cfg.default_model.as_deref(), Some("gpt-5.4"));
+        assert_eq!(codex_cfg.default_thinking_effort.as_deref(), Some("high"));
+
+        std::fs::create_dir_all(home.join(".claude")).unwrap();
+        std::fs::write(
+            home.join(".claude/settings.json"),
+            r#"{"model":"claude-sonnet-4","env":{"ANTHROPIC_API_KEY":"sk-ant-secret"}}"#,
+        )
+        .unwrap();
+        let claude_cfg = read_cli_local_config_with_home("claude", Some(home));
+        assert_eq!(claude_cfg.default_model.as_deref(), Some("claude-sonnet-4"));
+        assert!(claude_cfg.default_thinking_effort.is_none());
+
+        std::fs::create_dir_all(home.join(".gemini")).unwrap();
+        std::fs::write(
+            home.join(".gemini/settings.json"),
+            r#"{"apiKey":"gem-secret","model":{"name":"gemini-2.5-pro"}}"#,
+        )
+        .unwrap();
+        let gemini_cfg = read_cli_local_config_with_home("gemini", Some(home));
+        assert_eq!(gemini_cfg.default_model.as_deref(), Some("gemini-2.5-pro"));
+
+        // 缺失或损坏配置静默返回 None
+        let empty = read_cli_local_config_with_home("codex", Some(&home.join("missing")));
+        assert_eq!(empty, CliLocalConfig::default());
+        std::fs::write(home.join(".claude/settings.json"), "{not-json").unwrap();
+        assert_eq!(
+            read_cli_local_config_with_home("claude", Some(home)),
+            CliLocalConfig::default()
+        );
     }
 
     #[test]

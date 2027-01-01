@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
   Copy,
   Globe,
   KeyRound,
@@ -31,8 +32,8 @@ import "../styles/ai-sidebar.css";
 type TurnRole = "user" | "assistant" | "error";
 type AiProviderKind = "local_cli" | "custom_api";
 type ThinkingEffort = "auto" | "low" | "medium" | "high";
-type ApprovalMode = "read_only" | "ask" | "auto_approve";
-type OpenPopover = "model" | "thinking" | "approval" | null;
+type ApprovalMode = "read_only" | "ask" | "full_allow";
+type OpenPopover = "cli" | "model" | "thinking" | "approval" | null;
 
 interface ChatTurn {
   id: string;
@@ -67,6 +68,9 @@ interface DetectedCliSummary {
   command: string;
   available: boolean;
   version: string | null;
+  resolvedPath?: string | null;
+  defaultModel?: string | null;
+  defaultThinkingEffort?: string | null;
 }
 
 interface AiComposerPrefs {
@@ -120,25 +124,27 @@ const APPROVAL_OPTIONS: ReadonlyArray<{
   {
     value: "read_only",
     label: "仅观察",
-    desc: "只读查信、总结与拟稿，不自动改写或写入",
+    desc: "只读分析，不执行修改动作",
   },
   {
     value: "ask",
     label: "逐次确认",
-    desc: "涉及修改动作时先说明计划并等待确认",
+    desc: "需要执行动作时由 CLI/用户确认",
   },
   {
-    value: "auto_approve",
-    label: "自动执行",
-    desc: "跳过低风险确认（CLI 自动审批非破坏动作）",
+    value: "full_allow",
+    label: "完全允许",
+    desc: "自动审批并自动执行全部操作",
   },
 ];
 
-const CLI_MODEL_PRESETS: Record<"claude" | "codex" | "gemini" | "custom", readonly string[]> = {
-  claude: ["sonnet", "opus", "haiku", "claude-sonnet-4-5", "claude-opus-4-1"],
-  codex: ["gpt-5.4", "gpt-5.3-codex", "gpt-5", "o3"],
-  gemini: ["gemini-2.5-pro", "gemini-2.5-flash"],
-  custom: ["gpt-5.4", "claude-sonnet-4-5", "gemini-2.5-pro", "o3"],
+// 仅保留 Claude Code 官方通用别名，其余 CLI 跟随本机配置或由用户按需指定。
+const CLAUDE_MODEL_ALIASES: readonly string[] = ["sonnet", "opus", "haiku"];
+
+const CLI_DISPLAY_NAMES: Record<"claude" | "codex" | "gemini", string> = {
+  claude: "Claude Code",
+  codex: "Codex CLI",
+  gemini: "Gemini CLI",
 };
 
 function makeId(prefix: string): string {
@@ -183,8 +189,10 @@ function isThinkingEffort(value: unknown): value is ThinkingEffort {
   return value === "auto" || value === "low" || value === "medium" || value === "high";
 }
 
-function isApprovalMode(value: unknown): value is ApprovalMode {
-  return value === "read_only" || value === "ask" || value === "auto_approve";
+function normalizeStoredApprovalMode(value: unknown): ApprovalMode {
+  if (value === "ask") return "ask";
+  if (value === "full_allow" || value === "auto_approve") return "full_allow";
+  return "read_only";
 }
 
 function isProviderKind(value: unknown): value is AiProviderKind {
@@ -213,9 +221,7 @@ function loadPrefs(): AiComposerPrefs {
       thinkingEffort: isThinkingEffort(record.thinkingEffort)
         ? record.thinkingEffort
         : "auto",
-      approvalMode: isApprovalMode(record.approvalMode)
-        ? record.approvalMode
-        : "read_only",
+      approvalMode: normalizeStoredApprovalMode(record.approvalMode),
     };
   } catch {
     return DEFAULT_PREFS;
@@ -278,6 +284,59 @@ function shortModelName(name: string): string {
   return parts[parts.length - 1] ?? trimmed;
 }
 
+function shortVersionLabel(version: string | null | undefined): string | null {
+  if (!version) return null;
+  const trimmed = version.trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(/v?\d+(?:\.\d+)+/);
+  if (match) return match[0];
+  return trimmed.length > 14 ? `${trimmed.slice(0, 14)}…` : trimmed;
+}
+
+function formatCliDisplayLabel(cmd: string, detectedClis: DetectedCliSummary[]): string {
+  const trimmed = cmd.trim();
+  if (!trimmed) return "未关联本机 CLI";
+  const matched = detectedClis.find(
+    (cli) =>
+      cli.command === trimmed ||
+      cli.resolvedPath === trimmed ||
+      detectCliKind(cli.command) === detectCliKind(trimmed) && detectCliKind(trimmed) !== "custom",
+  );
+  if (matched) return matched.label;
+  const kind = detectCliKind(trimmed);
+  if (kind !== "custom") return CLI_DISPLAY_NAMES[kind];
+  return shortModelName(trimmed);
+}
+
+function formatTurnSourceTag(
+  modelOrCli: string | undefined,
+  detectedClis: DetectedCliSummary[],
+): string | null {
+  const raw = modelOrCli?.trim();
+  if (!raw) return null;
+  const sepIdx = raw.indexOf(" · ");
+  if (sepIdx > 0) {
+    const cliPart = raw.slice(0, sepIdx).trim();
+    const modelPart = raw.slice(sepIdx + 3).trim();
+    const cliLabel = formatCliDisplayLabel(cliPart, detectedClis);
+    return `${cliLabel} · ${modelPart || "CLI 默认"}`;
+  }
+  const kind = detectCliKind(raw);
+  const matched = detectedClis.find(
+    (cli) => cli.command === raw || cli.resolvedPath === raw,
+  );
+  if (matched) {
+    const modelLabel = matched.defaultModel
+      ? shortModelName(matched.defaultModel)
+      : "CLI 默认";
+    return `${matched.label} · ${modelLabel}`;
+  }
+  if (kind !== "custom") {
+    return `${CLI_DISPLAY_NAMES[kind]} · CLI 默认`;
+  }
+  return raw;
+}
+
 function copyTextSafely(text: string): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
     return navigator.clipboard
@@ -318,6 +377,7 @@ export default function AiSidebar({
 
   const [settings, setSettings] = useState<AiSettingsSummary | null>(null);
   const [detectedClis, setDetectedClis] = useState<DetectedCliSummary[]>([]);
+  const [cliScanning, setCliScanning] = useState(false);
   const [apiModels, setApiModels] = useState<string[]>([]);
   const [apiModelsLoading, setApiModelsLoading] = useState(false);
   const [apiModelsError, setApiModelsError] = useState<string | null>(null);
@@ -341,37 +401,80 @@ export default function AiSidebar({
     (prefs.cliCommandOverride ?? settings?.cliCommand ?? "").trim();
   const effectiveCliKind = detectCliKind(effectiveCliCommand);
 
-  const cliPresets = useMemo(() => {
-    return CLI_MODEL_PRESETS[effectiveCliKind];
-  }, [effectiveCliKind]);
+  const activeDetectedCli = useMemo(() => {
+    if (!effectiveCliCommand) return null;
+    return (
+      detectedClis.find(
+        (cli) =>
+          cli.command === effectiveCliCommand ||
+          cli.resolvedPath === effectiveCliCommand,
+      ) ??
+      (effectiveCliKind !== "custom"
+        ? detectedClis.find((cli) => cli.id === effectiveCliKind) ?? null
+        : null)
+    );
+  }, [detectedClis, effectiveCliCommand, effectiveCliKind]);
 
   const availableCliSwitchItems = useMemo(() => {
-    const items: Array<{ id: string; label: string; command: string }> = [];
+    const items: DetectedCliSummary[] = [];
     const seen = new Set<string>();
     for (const cli of detectedClis) {
       if (!cli.available) continue;
       if (seen.has(cli.command)) continue;
       seen.add(cli.command);
-      items.push({ id: cli.id, label: cli.label, command: cli.command });
+      items.push(cli);
     }
     const configuredCli = settings?.cliCommand?.trim();
     if (configuredCli && !seen.has(configuredCli)) {
+      const kind = detectCliKind(configuredCli);
       seen.add(configuredCli);
       items.push({
         id: `cfg-${configuredCli}`,
-        label: shortModelName(configuredCli),
+        label: kind !== "custom" ? CLI_DISPLAY_NAMES[kind] : shortModelName(configuredCli),
         command: configuredCli,
-      });
-    }
-    if (prefs.cliCommandOverride && !seen.has(prefs.cliCommandOverride)) {
-      items.push({
-        id: `ovr-${prefs.cliCommandOverride}`,
-        label: shortModelName(prefs.cliCommandOverride),
-        command: prefs.cliCommandOverride,
+        available: false,
+        version: null,
+        resolvedPath: configuredCli.includes("/") ? configuredCli : null,
       });
     }
     return items;
-  }, [detectedClis, prefs.cliCommandOverride, settings?.cliCommand]);
+  }, [detectedClis, settings?.cliCommand]);
+
+  const cliHeaderInfo = useMemo(() => {
+    if (effectiveProvider === "custom_api") {
+      return {
+        label: "自定义 API",
+        versionShort: null as string | null,
+        connected: Boolean(settings?.apiBaseUrl?.trim()),
+        isCustomApi: true,
+        title: settings?.apiBaseUrl
+          ? `自定义 API · ${settings.apiBaseUrl}`
+          : "自定义 API（未配置地址）",
+      };
+    }
+    if (!effectiveCliCommand) {
+      return {
+        label: "选择本机 CLI",
+        versionShort: null as string | null,
+        connected: false,
+        isCustomApi: false,
+        title: "点击选择要关联的本机 CLI 助手",
+      };
+    }
+    const label = activeDetectedCli?.label ?? formatCliDisplayLabel(effectiveCliCommand, detectedClis);
+    const connected = Boolean(activeDetectedCli?.available);
+    const versionShort = shortVersionLabel(activeDetectedCli?.version);
+    const detailParts = [label];
+    if (activeDetectedCli?.version) detailParts.push(activeDetectedCli.version);
+    if (activeDetectedCli?.resolvedPath) detailParts.push(activeDetectedCli.resolvedPath);
+    return {
+      label,
+      versionShort,
+      connected,
+      isCustomApi: false,
+      title: detailParts.join(" · "),
+    };
+  }, [activeDetectedCli, detectedClis, effectiveCliCommand, effectiveProvider, settings?.apiBaseUrl]);
 
   const filteredApiModels = useMemo(() => {
     const q = modelFilter.trim().toLowerCase();
@@ -381,35 +484,34 @@ export default function AiSidebar({
 
   const modelButtonInfo = useMemo(() => {
     if (prefs.modelOverride) {
-      const prefix =
-        effectiveProvider === "custom_api"
-          ? "API"
-          : effectiveCliCommand
-            ? shortModelName(effectiveCliCommand)
-            : "CLI";
       return {
         short: shortModelName(prefs.modelOverride),
-        title: `${prefix} · ${prefs.modelOverride}`,
+        title: `已指定模型 · ${prefs.modelOverride}`,
       };
-    }
-    if (settings?.enabled === false && !prefs.providerOverride) {
-      return { short: "未启用", title: "AI 未启用 · 请前往设置" };
     }
     if (effectiveProvider === "custom_api") {
       const apiModel = settings?.apiModel?.trim() ?? "";
       return {
-        short: apiModel ? shortModelName(apiModel) : "API",
-        title: apiModel ? `API · ${apiModel}` : "自定义 API（未填模型）",
+        short: apiModel ? shortModelName(apiModel) : "API 默认",
+        title: apiModel ? `自定义 API 默认模型 · ${apiModel}` : "自定义 API（未填模型）",
       };
     }
-    if (effectiveCliCommand) {
+    const defaultModel = activeDetectedCli?.defaultModel?.trim() ?? "";
+    if (defaultModel) {
+      const label = `${shortModelName(defaultModel)} (CLI 默认)`;
+      const pathHint = activeDetectedCli?.resolvedPath
+        ? ` · ${activeDetectedCli.resolvedPath}`
+        : "";
       return {
-        short: shortModelName(effectiveCliCommand),
-        title: `CLI · ${effectiveCliCommand}`,
+        short: label,
+        title: `跟随本机 CLI 默认配置：${defaultModel}${pathHint}`,
       };
     }
-    return { short: "默认", title: "跟随默认配置" };
-  }, [effectiveCliCommand, effectiveProvider, prefs.modelOverride, prefs.providerOverride, settings]);
+    return {
+      short: "CLI 默认",
+      title: "跟随本机 CLI 默认配置",
+    };
+  }, [activeDetectedCli, effectiveProvider, prefs.modelOverride, settings?.apiModel]);
 
   const activeThinking = useMemo(
     () => THINKING_OPTIONS.find((item) => item.value === prefs.thinkingEffort) ?? THINKING_OPTIONS[0]!,
@@ -421,7 +523,10 @@ export default function AiSidebar({
     [prefs.approvalMode],
   );
 
-  const currentSessionTitle = turns.length > 0 ? deriveSessionTitle(turns) : "新对话";
+  const defaultThinkingHint =
+    effectiveProvider === "local_cli" && activeDetectedCli?.defaultThinkingEffort
+      ? `跟随本机默认（当前：${activeDetectedCli.defaultThinkingEffort}）`
+      : "跟随模型默认深度";
 
   const updatePrefs = useCallback((patch: Partial<AiComposerPrefs>) => {
     setPrefs((prev) => {
@@ -443,6 +548,20 @@ export default function AiSidebar({
     const el = chatBodyRef.current;
     if (!el) return;
     el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const rescanLocalClis = useCallback(async () => {
+    setCliScanning(true);
+    try {
+      const res = await invoke<DetectedCliSummary[]>("detect_local_ai_clis");
+      if (Array.isArray(res)) {
+        setDetectedClis(res);
+      }
+    } catch {
+      // 静默容错，不阻断侧栏使用
+    } finally {
+      setCliScanning(false);
+    }
   }, []);
 
   const loadApiModels = useCallback(async () => {
@@ -509,10 +628,20 @@ export default function AiSidebar({
     const handleMouseDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
-      if (historyOpen && headerRef.current && !headerRef.current.contains(target)) {
+      if (
+        (historyOpen || openPopover === "cli") &&
+        headerRef.current &&
+        !headerRef.current.contains(target)
+      ) {
         setHistoryOpen(false);
+        if (openPopover === "cli") setOpenPopover(null);
       }
-      if (openPopover && controlsRef.current && !controlsRef.current.contains(target)) {
+      if (
+        openPopover &&
+        openPopover !== "cli" &&
+        controlsRef.current &&
+        !controlsRef.current.contains(target)
+      ) {
         setOpenPopover(null);
       }
     };
@@ -829,82 +958,236 @@ export default function AiSidebar({
       data-testid="ai-sidebar"
       aria-label="AI 助手"
     >
-      {/* 1. 极简单行顶栏 */}
+      {/* 1. 顶栏：直显本机 CLI 助手选择器 + 历史/新对话/设置/关闭 */}
       <header className="ai-sidebar-head" ref={headerRef}>
-        <div className="ai-session-picker">
+        <div className="ai-cli-picker">
           <button
             type="button"
             className={
-              historyOpen
-                ? "ai-session-trigger ai-session-trigger-open"
-                : "ai-session-trigger"
+              openPopover === "cli"
+                ? "ai-cli-trigger ai-cli-trigger-open"
+                : "ai-cli-trigger"
             }
-            data-testid="ai-history-toggle-btn"
-            aria-label="切换历史对话列表"
-            aria-expanded={historyOpen}
-            onClick={() => {
-              setOpenPopover(null);
-              setHistoryOpen((v) => !v);
-            }}
+            data-testid="ai-cli-selector"
+            title={cliHeaderInfo.title}
+            aria-label="选择本机 CLI 助手"
+            aria-expanded={openPopover === "cli"}
+            aria-haspopup="menu"
+            onClick={() => togglePopover("cli")}
           >
-            <span className="ai-session-trigger-text">{currentSessionTitle}</span>
-            <ChevronDown size={13} aria-hidden="true" />
+            {cliHeaderInfo.isCustomApi ? (
+              <Globe size={13} className="ai-cli-globe" aria-hidden="true" />
+            ) : (
+              <span
+                className={
+                  cliHeaderInfo.connected
+                    ? "ai-cli-dot ai-cli-dot-online"
+                    : "ai-cli-dot"
+                }
+                aria-hidden="true"
+              />
+            )}
+            <span className="ai-cli-trigger-text">{cliHeaderInfo.label}</span>
+            {cliHeaderInfo.versionShort && (
+              <span className="ai-cli-trigger-ver">{cliHeaderInfo.versionShort}</span>
+            )}
+            <ChevronDown size={12} aria-hidden="true" />
           </button>
 
-          {historyOpen && (
-            <div className="ai-history-panel" data-testid="ai-history-panel">
-              <button
-                type="button"
-                className="ai-history-new"
-                onClick={handleNewSession}
-              >
-                <Plus size={13} aria-hidden="true" />
-                <span>新建对话</span>
-              </button>
-              <div className="ai-history-divider" />
-              <div className="ai-history-head">
-                <span>历史对话（{sessions.length}）</span>
-              </div>
-              {sessions.length === 0 ? (
-                <p className="ai-history-empty">暂无历史对话。</p>
+          {openPopover === "cli" && (
+            <div
+              className="ai-cli-popover"
+              data-testid="ai-cli-popover"
+              role="menu"
+            >
+              <div className="ai-popover-section-label">本机已安装 CLI</div>
+              {availableCliSwitchItems.length === 0 ? (
+                <div className="ai-cli-empty">
+                  <p className="ai-cli-empty-text">
+                    未检测到 Claude Code、Codex CLI 或 Gemini CLI。请先在本机安装并登录，或前往设置手动指定路径。
+                  </p>
+                  <button
+                    type="button"
+                    className="ai-cli-settings-link"
+                    onClick={() => {
+                      setOpenPopover(null);
+                      onOpenAiSettings();
+                    }}
+                  >
+                    前往设置指定路径
+                  </button>
+                </div>
               ) : (
-                <div className="ai-history-list">
-                  {sessions.map((session) => (
-                    <div
-                      key={session.id}
-                      className={
-                        session.id === activeSessionId
-                          ? "ai-history-item ai-history-item-active"
-                          : "ai-history-item"
-                      }
-                    >
+                <div className="ai-cli-list">
+                  {availableCliSwitchItems.map((cli) => {
+                    const active =
+                      effectiveProvider === "local_cli" &&
+                      effectiveCliCommand === cli.command;
+                    const metaParts: string[] = [];
+                    if (cli.version) metaParts.push(cli.version);
+                    if (cli.resolvedPath) metaParts.push(cli.resolvedPath);
+                    return (
                       <button
+                        key={cli.id}
                         type="button"
-                        className="ai-history-select"
-                        onClick={() => handleSelectSession(session)}
+                        className={
+                          active
+                            ? "ai-popover-item ai-popover-item-active"
+                            : "ai-popover-item"
+                        }
+                        data-testid={`ai-cli-option-${cli.id}`}
+                        onClick={() => {
+                          updatePrefs({
+                            providerOverride: "local_cli",
+                            cliCommandOverride: cli.command,
+                            modelOverride: null,
+                          });
+                          setOpenPopover(null);
+                        }}
                       >
-                        <span className="ai-history-title">{session.title}</span>
-                        <span className="ai-history-meta">
-                          {session.turns.length} 条消息
-                        </span>
+                        <div className="ai-cli-item-main">
+                          <span
+                            className={
+                              cli.available
+                                ? "ai-cli-dot ai-cli-dot-online"
+                                : "ai-cli-dot"
+                            }
+                            aria-hidden="true"
+                          />
+                          <div className="ai-popover-item-copy">
+                            <span className="ai-popover-item-title">{cli.label}</span>
+                            {metaParts.length > 0 && (
+                              <span className="ai-popover-item-desc ai-popover-item-mono">
+                                {metaParts.join(" · ")}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {active && (
+                          <Check size={13} className="ai-popover-check" aria-hidden="true" />
+                        )}
                       </button>
-                      <button
-                        type="button"
-                        className="ai-history-del"
-                        aria-label={`删除会话：${session.title}`}
-                        onClick={() => handleDeleteSession(session.id)}
-                      >
-                        <Trash2 size={12} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
+
+              <div className="ai-popover-divider" />
+              <button
+                type="button"
+                className={
+                  effectiveProvider === "custom_api"
+                    ? "ai-popover-item ai-popover-item-active"
+                    : "ai-popover-item"
+                }
+                data-testid="ai-cli-option-custom_api"
+                onClick={() => {
+                  updatePrefs({
+                    providerOverride: "custom_api",
+                    cliCommandOverride: null,
+                    modelOverride: null,
+                  });
+                  setOpenPopover(null);
+                }}
+              >
+                <div className="ai-cli-item-main">
+                  <Globe size={13} className="ai-cli-globe" aria-hidden="true" />
+                  <div className="ai-popover-item-copy">
+                    <span className="ai-popover-item-title">自定义 API</span>
+                    <span className="ai-popover-item-desc">
+                      {settings?.apiBaseUrl || "使用 OpenAI 兼容接口"}
+                    </span>
+                  </div>
+                </div>
+                {effectiveProvider === "custom_api" && (
+                  <Check size={13} className="ai-popover-check" aria-hidden="true" />
+                )}
+              </button>
+
+              <div className="ai-popover-divider" />
+              <button
+                type="button"
+                className="ai-cli-rescan-btn"
+                data-testid="ai-cli-rescan-btn"
+                disabled={cliScanning}
+                onClick={() => void rescanLocalClis()}
+              >
+                <RefreshCw size={12} aria-hidden="true" />
+                <span>{cliScanning ? "正在检测本机 CLI…" : "重新检测本机 CLI"}</span>
+              </button>
             </div>
           )}
         </div>
 
         <div className="ai-sidebar-actions">
+          <div className="ai-history-anchor">
+            <button
+              type="button"
+              className="ai-icon-btn"
+              data-testid="ai-history-toggle-btn"
+              title="历史对话"
+              aria-label="切换历史对话列表"
+              aria-expanded={historyOpen}
+              onClick={() => {
+                setOpenPopover(null);
+                setHistoryOpen((v) => !v);
+              }}
+            >
+              <Clock size={15} aria-hidden="true" />
+            </button>
+
+            {historyOpen && (
+              <div className="ai-history-panel" data-testid="ai-history-panel">
+                <button
+                  type="button"
+                  className="ai-history-new"
+                  onClick={handleNewSession}
+                >
+                  <Plus size={13} aria-hidden="true" />
+                  <span>新建对话</span>
+                </button>
+                <div className="ai-history-divider" />
+                <div className="ai-history-head">
+                  <span>历史对话（{sessions.length}）</span>
+                </div>
+                {sessions.length === 0 ? (
+                  <p className="ai-history-empty">暂无历史对话。</p>
+                ) : (
+                  <div className="ai-history-list">
+                    {sessions.map((session) => (
+                      <div
+                        key={session.id}
+                        className={
+                          session.id === activeSessionId
+                            ? "ai-history-item ai-history-item-active"
+                            : "ai-history-item"
+                        }
+                      >
+                        <button
+                          type="button"
+                          className="ai-history-select"
+                          onClick={() => handleSelectSession(session)}
+                        >
+                          <span className="ai-history-title">{session.title}</span>
+                          <span className="ai-history-meta">
+                            {session.turns.length} 条消息
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="ai-history-del"
+                          aria-label={`删除会话：${session.title}`}
+                          onClick={() => handleDeleteSession(session.id)}
+                        >
+                          <Trash2 size={12} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <button
             type="button"
             className="ai-icon-btn"
@@ -1051,6 +1334,7 @@ export default function AiSidebar({
             const traceSteps = turn.traceSteps ?? [];
             const traceOpen = Boolean(expandedTraces[turn.id]);
             const draftHighlight = isLikelyDraftReply(turn);
+            const sourceTag = formatTurnSourceTag(turn.modelOrCli, detectedClis);
 
             return (
               <div
@@ -1132,6 +1416,15 @@ export default function AiSidebar({
                           <PenLine size={12} aria-hidden="true" />
                           <span>放入回复</span>
                         </button>
+                        {sourceTag && (
+                          <span
+                            className="ai-turn-source-tag"
+                            data-testid="ai-turn-source-tag"
+                            title={`本次回复来源：${sourceTag}`}
+                          >
+                            {sourceTag}
+                          </span>
+                        )}
                       </div>
                     </>
                   )}
@@ -1270,7 +1563,7 @@ export default function AiSidebar({
                 className={[
                   "ai-ctrl-btn",
                   openPopover === "approval" ? "ai-ctrl-btn-open" : "",
-                  prefs.approvalMode === "auto_approve" ? "ai-ctrl-btn-warn" : "",
+                  prefs.approvalMode === "full_allow" ? "ai-ctrl-btn-warn" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -1280,7 +1573,7 @@ export default function AiSidebar({
                 aria-haspopup="menu"
                 onClick={() => togglePopover("approval")}
               >
-                {prefs.approvalMode === "auto_approve" ? (
+                {prefs.approvalMode === "full_allow" ? (
                   <ShieldAlert size={12} aria-hidden="true" />
                 ) : (
                   <ShieldCheck size={12} aria-hidden="true" />
@@ -1288,127 +1581,121 @@ export default function AiSidebar({
                 <span className="ai-ctrl-text">{activeApproval.label}</span>
               </button>
 
-              {/* 浮层 1：模型与来源选择菜单 */}
+              {/* 浮层 1：模型配置菜单 */}
               {openPopover === "model" && (
                 <div
                   className="ai-popover ai-popover-model"
                   data-testid="ai-model-popover"
                   role="menu"
                 >
-                  <div className="ai-popover-section-label">切换来源</div>
-                  <div className="ai-source-chips">
-                    {availableCliSwitchItems.map((cli) => {
-                      const active =
-                        effectiveProvider === "local_cli" &&
-                        effectiveCliCommand === cli.command;
-                      return (
-                        <button
-                          key={cli.id}
-                          type="button"
-                          className={
-                            active
-                              ? "ai-source-chip ai-source-chip-active"
-                              : "ai-source-chip"
-                          }
-                          onClick={() => {
-                            updatePrefs({
-                              providerOverride: "local_cli",
-                              cliCommandOverride: cli.command,
-                              modelOverride: null,
-                            });
-                          }}
-                        >
-                          <Robot size={11} aria-hidden="true" />
-                          <span>{cli.command}</span>
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      className={
-                        effectiveProvider === "custom_api"
-                          ? "ai-source-chip ai-source-chip-active"
-                          : "ai-source-chip"
-                      }
-                      onClick={() => {
-                        updatePrefs({
-                          providerOverride: "custom_api",
-                          cliCommandOverride: null,
-                          modelOverride: null,
-                        });
-                      }}
-                    >
-                      <Globe size={11} aria-hidden="true" />
-                      <span>自定义 API</span>
-                    </button>
-                  </div>
-
-                  <div className="ai-popover-divider" />
-
                   <button
                     type="button"
                     className={
-                      !prefs.modelOverride && !prefs.providerOverride && !prefs.cliCommandOverride
+                      !prefs.modelOverride
                         ? "ai-popover-item ai-popover-item-active"
                         : "ai-popover-item"
                     }
+                    data-testid="ai-model-default-option"
                     onClick={() => {
-                      updatePrefs({
-                        providerOverride: null,
-                        cliCommandOverride: null,
-                        modelOverride: null,
-                      });
+                      updatePrefs({ modelOverride: null });
                       setOpenPopover(null);
                     }}
                   >
                     <div className="ai-popover-item-copy">
-                      <span className="ai-popover-item-title">跟随默认配置</span>
-                      <span className="ai-popover-item-desc">使用「设置 → AI」中的默认来源与模型</span>
+                      <span className="ai-popover-item-title">
+                        {effectiveProvider === "custom_api"
+                          ? "跟随设置中的默认模型"
+                          : "跟随本机 CLI 默认配置"}
+                      </span>
+                      <span className="ai-popover-item-desc">
+                        {effectiveProvider === "custom_api"
+                          ? settings?.apiModel || "请在设置中填写默认模型名"
+                          : activeDetectedCli?.defaultModel
+                            ? `当前：${activeDetectedCli.defaultModel}${activeDetectedCli.resolvedPath ? ` · ${activeDetectedCli.resolvedPath}` : ""}`
+                            : activeDetectedCli?.resolvedPath
+                              ? `未在本地配置指定模型 · ${activeDetectedCli.resolvedPath}`
+                              : "由本机 CLI 自身默认配置决定"}
+                      </span>
                     </div>
-                    {!prefs.modelOverride &&
-                      !prefs.providerOverride &&
-                      !prefs.cliCommandOverride && (
-                        <Check size={13} className="ai-popover-check" aria-hidden="true" />
-                      )}
+                    {!prefs.modelOverride && (
+                      <Check size={13} className="ai-popover-check" aria-hidden="true" />
+                    )}
                   </button>
 
                   {effectiveProvider === "custom_api" ? (
-                    <div className="ai-popover-models">
-                      <div className="ai-popover-row-head">
-                        <span className="ai-popover-section-label">API 可用模型</span>
-                        <button
-                          type="button"
-                          className="ai-popover-refresh"
-                          title="刷新模型列表"
-                          aria-label="刷新模型列表"
-                          disabled={apiModelsLoading}
-                          onClick={() => void loadApiModels()}
-                        >
-                          <RefreshCw size={11} aria-hidden="true" />
-                        </button>
+                    <>
+                      <div className="ai-popover-divider" />
+                      <div className="ai-popover-models">
+                        <div className="ai-popover-row-head">
+                          <span className="ai-popover-section-label">API 可用模型</span>
+                          <button
+                            type="button"
+                            className="ai-popover-refresh"
+                            title="刷新模型列表"
+                            aria-label="刷新模型列表"
+                            disabled={apiModelsLoading}
+                            onClick={() => void loadApiModels()}
+                          >
+                            <RefreshCw size={11} aria-hidden="true" />
+                          </button>
+                        </div>
+                        {apiModels.length > 6 && (
+                          <input
+                            type="text"
+                            className="ai-popover-filter"
+                            placeholder="筛选模型…"
+                            value={modelFilter}
+                            onChange={(e) => setModelFilter(e.target.value)}
+                          />
+                        )}
+                        {apiModelsLoading ? (
+                          <div className="ai-popover-hint">正在拉取模型列表…</div>
+                        ) : apiModelsError ? (
+                          <div className="ai-popover-hint">{apiModelsError}</div>
+                        ) : filteredApiModels.length === 0 ? (
+                          <div className="ai-popover-hint">未找到匹配模型，可在下方手动输入</div>
+                        ) : (
+                          <div className="ai-popover-list">
+                            {filteredApiModels.map((modelName) => {
+                              const selected = prefs.modelOverride === modelName;
+                              return (
+                                <button
+                                  key={modelName}
+                                  type="button"
+                                  className={
+                                    selected
+                                      ? "ai-popover-item ai-popover-item-active"
+                                      : "ai-popover-item"
+                                  }
+                                  onClick={() => {
+                                    updatePrefs({ modelOverride: modelName });
+                                    setOpenPopover(null);
+                                  }}
+                                >
+                                  <span className="ai-popover-item-title ai-popover-item-mono">
+                                    {modelName}
+                                  </span>
+                                  {selected && (
+                                    <Check size={13} className="ai-popover-check" aria-hidden="true" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                      {apiModels.length > 6 && (
-                        <input
-                          type="text"
-                          className="ai-popover-filter"
-                          placeholder="筛选模型…"
-                          value={modelFilter}
-                          onChange={(e) => setModelFilter(e.target.value)}
-                        />
-                      )}
-                      {apiModelsLoading ? (
-                        <div className="ai-popover-hint">正在拉取模型列表…</div>
-                      ) : apiModelsError ? (
-                        <div className="ai-popover-hint">{apiModelsError}</div>
-                      ) : filteredApiModels.length === 0 ? (
-                        <div className="ai-popover-hint">未找到匹配模型，可在下方手动输入</div>
-                      ) : (
+                    </>
+                  ) : effectiveCliKind === "claude" ? (
+                    <>
+                      <div className="ai-popover-divider" />
+                      <div className="ai-popover-models">
+                        <div className="ai-popover-section-label">Claude 官方通用别名</div>
                         <div className="ai-popover-list">
-                          {filteredApiModels.map((modelName) => {
-                            const selected = prefs.modelOverride === modelName;
+                          {CLAUDE_MODEL_ALIASES.map((alias) => {
+                            const selected = prefs.modelOverride === alias;
                             return (
                               <button
-                                key={modelName}
+                                key={alias}
                                 type="button"
                                 className={
                                   selected
@@ -1416,12 +1703,12 @@ export default function AiSidebar({
                                     : "ai-popover-item"
                                 }
                                 onClick={() => {
-                                  updatePrefs({ modelOverride: modelName });
+                                  updatePrefs({ modelOverride: alias });
                                   setOpenPopover(null);
                                 }}
                               >
                                 <span className="ai-popover-item-title ai-popover-item-mono">
-                                  {modelName}
+                                  {alias}
                                 </span>
                                 {selected && (
                                   <Check size={13} className="ai-popover-check" aria-hidden="true" />
@@ -1430,51 +1717,19 @@ export default function AiSidebar({
                             );
                           })}
                         </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="ai-popover-models">
-                      <div className="ai-popover-section-label">
-                        {effectiveCliKind === "custom" ? "常用模型预设" : `${effectiveCliKind} 常用模型`}
                       </div>
-                      <div className="ai-popover-list">
-                        {cliPresets.map((preset) => {
-                          const selected = prefs.modelOverride === preset;
-                          return (
-                            <button
-                              key={preset}
-                              type="button"
-                              className={
-                                selected
-                                  ? "ai-popover-item ai-popover-item-active"
-                                  : "ai-popover-item"
-                              }
-                              onClick={() => {
-                                updatePrefs({ modelOverride: preset });
-                                setOpenPopover(null);
-                              }}
-                            >
-                              <span className="ai-popover-item-title ai-popover-item-mono">
-                                {preset}
-                              </span>
-                              {selected && (
-                                <Check size={13} className="ai-popover-check" aria-hidden="true" />
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                    </>
+                  ) : null}
 
                   <div className="ai-popover-divider" />
+                  <div className="ai-popover-section-label">指定模型名（可选）</div>
                   <div className="ai-custom-model-row">
                     <input
                       type="text"
                       className="ai-custom-model-input"
                       data-testid="ai-custom-model-input"
-                      aria-label="自定义模型名"
-                      placeholder="输入自定义模型名，回车应用"
+                      aria-label="指定模型名（可选）"
+                      placeholder="按需覆盖模型名，回车应用"
                       value={customModelInput}
                       onChange={(e) => setCustomModelInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -1506,6 +1761,7 @@ export default function AiSidebar({
                   <div className="ai-popover-section-label">思考强度</div>
                   {THINKING_OPTIONS.map((opt) => {
                     const selected = prefs.thinkingEffort === opt.value;
+                    const desc = opt.value === "auto" ? defaultThinkingHint : opt.desc;
                     return (
                       <button
                         key={opt.value}
@@ -1523,7 +1779,7 @@ export default function AiSidebar({
                       >
                         <div className="ai-popover-item-copy">
                           <span className="ai-popover-item-title">{opt.label}</span>
-                          <span className="ai-popover-item-desc">{opt.desc}</span>
+                          <span className="ai-popover-item-desc">{desc}</span>
                         </div>
                         {selected && (
                           <Check size={13} className="ai-popover-check" aria-hidden="true" />
@@ -1562,7 +1818,7 @@ export default function AiSidebar({
                         <div className="ai-popover-item-copy">
                           <span
                             className={
-                              opt.value === "auto_approve"
+                              opt.value === "full_allow"
                                 ? "ai-popover-item-title ai-popover-item-warn"
                                 : "ai-popover-item-title"
                             }
@@ -1579,7 +1835,7 @@ export default function AiSidebar({
                   })}
                   <div className="ai-popover-divider" />
                   <p className="ai-popover-footnote">
-                    发信、转发和永久删除始终需人工二次确认。
+                    选择「完全允许」将向本机 CLI 传入全自动审批参数，不再限制操作范围。
                   </p>
                 </div>
               )}

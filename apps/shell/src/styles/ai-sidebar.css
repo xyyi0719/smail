@@ -36,44 +36,164 @@
   background: var(--surface-paper);
 }
 
-.ai-session-picker {
+.ai-cli-picker {
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  margin-right: 8px;
+  margin-right: 6px;
 }
 
-.ai-session-trigger {
+.ai-cli-trigger {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
   height: 28px;
   padding: 0 8px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-canvas);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.ai-session-trigger:hover,
-.ai-session-trigger-open {
+.ai-cli-trigger:hover,
+.ai-cli-trigger-open {
   background: var(--wash);
+  border-color: var(--line-strong);
 }
 
-.ai-session-trigger-text {
+.ai-cli-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--text-tertiary);
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.ai-cli-dot-online {
+  background: var(--success);
+}
+
+.ai-cli-globe {
+  margin-right: 6px;
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.ai-cli-trigger-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 196px;
+  max-width: 112px;
 }
 
-.ai-session-trigger > svg {
+.ai-cli-trigger-ver {
+  margin-left: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  flex-shrink: 0;
+}
+
+.ai-cli-trigger > svg:last-child {
   margin-left: 4px;
   color: var(--text-tertiary);
   flex-shrink: 0;
+}
+
+.ai-cli-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  width: 296px;
+  max-width: calc(100vw - 24px);
+  padding: 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-float);
+}
+
+.ai-cli-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ai-cli-item-main {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.ai-cli-empty {
+  padding: 6px 8px 4px;
+}
+
+.ai-cli-empty-text {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ai-cli-settings-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-sm);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ai-cli-settings-link:hover {
+  background: var(--brand);
+  color: var(--primary-foreground);
+}
+
+.ai-cli-rescan-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ai-cli-rescan-btn:hover:not(:disabled) {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+
+.ai-cli-rescan-btn:disabled {
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+}
+
+.ai-cli-rescan-btn > svg {
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.ai-history-anchor {
+  position: relative;
+  display: inline-flex;
 }
 
 .ai-sidebar-v2 .ai-sidebar-actions {
@@ -109,7 +229,7 @@
 .ai-history-panel {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   z-index: 60;
   width: 268px;
   max-width: calc(100vw - 32px);
@@ -669,6 +789,17 @@
   color: var(--primary-foreground);
 }
 
+.ai-turn-source-tag {
+  margin-left: auto;
+  padding-left: 8px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
 /* ---- 轻量行内权限与错误提示 ---- */
 .ai-error-inline {
   display: flex;
@@ -866,7 +997,7 @@
   display: inline-flex;
   align-items: center;
   height: 24px;
-  max-width: 118px;
+  max-width: 148px;
   padding: 0 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
