@@ -6,7 +6,7 @@
  * - 绝不移动服务器文件夹、绝不偷偷修改服务器已读状态。
  */
 
-import type { Message } from "./types";
+import { FLAG_ANSWERED, isUnread, type Message } from "./types";
 
 export type MailCategory =
   | "personal"
@@ -15,6 +15,20 @@ export type MailCategory =
   | "subscription"
   | "promotion"
   | "uncategorized";
+
+export type ReplyNeedLevel = "actionable" | "uncertain" | "none";
+
+export interface ReplyNeedEvaluation {
+  level: ReplyNeedLevel;
+  reason: string;
+}
+
+export interface ReplyNeedOptions {
+  /** 当前账号邮箱，用于识别纯抄送与同域同事往来。 */
+  accountEmail?: string | null;
+  /** 已知用户已回复的邮件 ID 集合。 */
+  repliedMessageIds?: Set<string>;
+}
 
 export const MAIL_CATEGORY_LABELS: Record<MailCategory, string> = {
   personal: "往来",
@@ -179,11 +193,33 @@ function matchesRule(
   );
 }
 
+const BULK_SENDER_PATTERN =
+  /(?:^|[\s<"'._-])(no-?reply|donotreply|do-not-reply|mailer-daemon|notification|notifications|system|bounce|robot|auto|alert|alerts|postmaster|marketing|promo|promotions|ads|ad|edm|campaign|newsletter|digest|bulk)@/i;
+
+const PROMO_SENDER_PATTERN =
+  /(?:^|[\s<"'._-])(marketing|promo|promotions|ads|ad|edm|campaign|deals|offers)@/i;
+
+const PROMO_TEXT_PATTERN =
+  /(\[ad\]|\(ad\)|【广告】|\[广告\]|广告|推广|营销|\bedm\b|活动邀请|限时|福利|优惠|领券|促销|新品发布|专属邀请|限时折扣|优惠券|立减|满减|双11|黑五|特惠|秒杀|\bpromo\b|\bdiscount\b|sale\s*%|\bcoupon\b|limited\s+offer|special\s+offer)/i;
+
+const PERSONAL_DOMAIN_PATTERN =
+  /^(gmail\.com|qq\.com|163\.com|126\.com|foxmail\.com|outlook\.com|hotmail\.com|icloud\.com|me\.com|sina\.com|sohu\.com|aliyun\.com|139\.com|189\.cn|wo\.cn|yahoo\.com|live\.com|yeah\.net|proton\.me|protonmail\.com)$/i;
+
+const HUMAN_CORRESPONDENCE_PATTERN =
+  /(\?|？|请|麻烦|确认|反馈|回复|报价|合同|会议|评审|同步|安排|跟进|截止|方案|审批|审核|你好|您好|\bplease\b|\bconfirm\b|\breview\b|\breply\b|\bschedule\b|\bmeeting\b|\bquote\b|\bproposal\b|\bdeadline\b|\bhi\b|\bhello\b|\bthanks\b)/i;
+
+const AUTO_REPLY_PATTERN =
+  /(automatic reply|auto-?reply|out of office|自动回复|休假回复|离开办公室|autoreply)/i;
+
+const DIRECT_REPLY_REQUEST_PATTERN =
+  /(\?|？|请(?:问|确认|回复|查收|审核|审批|反馈|尽快|于|在.*前|帮忙|提供|评估|安排|跟进)|麻烦|需要您|需要你|能否|是否方便|方便.*吗|待回复|待确认|截止|deadline|before\s+\w+|please\s+(?:reply|confirm|review|send|check|advise|respond|update|let\s+me\s+know)|could\s+you|can\s+you|would\s+you|need\s+your|awaiting\s+your|rsvp|urgent|asap|报价|合同|评审|排期)/i;
+
 /** 对单封邮件执行分类：手动纠错 > 用户规则 > 本地启发式。 */
 export function classifyMessage(
   msg: Message,
   options?: {
     accountId?: string | null;
+    accountEmail?: string | null;
     rules?: CategoryRule[];
     overrides?: Record<string, MailCategory>;
   },
@@ -212,6 +248,10 @@ export function classifyMessage(
   const subject = (msg.subject || "").toLowerCase();
   const snippet = (msg.snippet || "").toLowerCase();
   const from = messageFromText(msg);
+  const senderDomain = extractDomain(from);
+  const accountDomain = options?.accountEmail
+    ? extractDomain(options.accountEmail.toLowerCase())
+    : "";
   const text = `${subject} ${snippet}`;
 
   // 1. 交易 / 订单 / 账单 / 发票（优先于促销与退订链接）
@@ -240,16 +280,12 @@ export function classifyMessage(
     };
   }
 
-  // 3. 推广 / 促销折扣（必须有明确促销信号，绝不因仅含退订链接就归入推广）
-  if (
-    /(限时折扣|优惠券|立减|满减|双11|黑五|特惠|秒杀|promo|discount|sale %|coupon|limited offer)/i.test(
-      text,
-    )
-  ) {
+  // 3. 推广 / 广告 / 营销（必须有明确广告或促销信号，绝不因仅含退订链接就归入推广）
+  if (PROMO_TEXT_PATTERN.test(text) || PROMO_SENDER_PATTERN.test(from)) {
     return {
       category: "promotion",
       source: "heuristic",
-      reason: "包含明确促销或折扣信号",
+      reason: "包含明确广告、活动邀请或营销促销信号",
     };
   }
 
@@ -266,23 +302,125 @@ export function classifyMessage(
     };
   }
 
-  // 5. 常规个人/工作往来（含回复/转发或非 noreply 发件人）
+  // 5. 常规个人/工作往来：必须具备真实人工往来信号，避免把群发或未知商业邮件误归往来
+  const isBulk = BULK_SENDER_PATTERN.test(from);
+  const isReplyOrForward = /^(re:|fwd:|fw:|回复:|转发:)/i.test(subject.trim());
+  const isPersonalDomain = Boolean(
+    senderDomain && PERSONAL_DOMAIN_PATTERN.test(senderDomain),
+  );
+  const isColleague = Boolean(
+    senderDomain && accountDomain && senderDomain === accountDomain,
+  );
+  const hasHumanSignal = HUMAN_CORRESPONDENCE_PATTERN.test(text);
+
   if (
-    /^(re:|fwd:|回复:|转发:)/i.test(subject.trim()) ||
-    (!/no-?reply|donotreply|mailer-daemon|notification@/i.test(from) && from.includes("@"))
+    from.includes("@") &&
+    !isBulk &&
+    (isReplyOrForward || isPersonalDomain || isColleague || hasHumanSignal)
   ) {
     return {
       category: "personal",
       source: "heuristic",
-      reason: "识别为个人或工作往来邮件",
+      reason: isReplyOrForward
+        ? "识别为人工回复或转发往来"
+        : isColleague
+          ? "识别为同域同事往来邮件"
+          : "具备明确个人或工作往来信号",
     };
   }
 
   return {
     category: "uncategorized",
     source: "heuristic",
-    reason: "置信度不足，保留在正常收件流",
+    reason: "缺少明确人工往来信号，暂归未分类",
   };
+}
+
+/**
+ * 评估单封邮件是否需要回复（#100）：
+ * - 区分 actionable（明确待回复）、uncertain（待确认）、none（无需回复）；
+ * - 不再一刀切依赖未读状态：已读但含明确提问/截止请求的往来邮件仍可识别；
+ * - 广告/订阅/通知/交易、已回复、自动回复直接排除；纯抄送自动降级。
+ */
+export function evaluateReplyNeed(
+  msg: Message,
+  classification: ClassificationResult,
+  options?: ReplyNeedOptions,
+): ReplyNeedEvaluation {
+  if (
+    classification.category === "promotion" ||
+    classification.category === "subscription" ||
+    classification.category === "notification" ||
+    classification.category === "transaction"
+  ) {
+    return {
+      level: "none",
+      reason: `属于「${MAIL_CATEGORY_LABELS[classification.category]}」，通常无需回复`,
+    };
+  }
+
+  if (
+    (msg.flags & FLAG_ANSWERED) !== 0 ||
+    options?.repliedMessageIds?.has(msg.id)
+  ) {
+    return { level: "none", reason: "已标记回复" };
+  }
+
+  const from = messageFromText(msg);
+  const text = `${msg.subject ?? ""} ${msg.snippet ?? ""}`;
+
+  if (AUTO_REPLY_PATTERN.test(text)) {
+    return { level: "none", reason: "自动回复邮件，无需跟进回复" };
+  }
+
+  if (BULK_SENDER_PATTERN.test(from)) {
+    return { level: "none", reason: "批量或系统发件人，通常无需回复" };
+  }
+
+  const me = options?.accountEmail?.trim().toLowerCase() ?? "";
+  const inTo = Boolean(
+    me && (msg.to ?? []).some((a) => a.email.trim().toLowerCase() === me),
+  );
+  const inCc = Boolean(
+    me && (msg.cc ?? []).some((a) => a.email.trim().toLowerCase() === me),
+  );
+  const ccOnly = inCc && !inTo;
+  const hasDirectAsk = DIRECT_REPLY_REQUEST_PATTERN.test(text);
+
+  if (classification.category === "personal") {
+    if (ccOnly) {
+      return hasDirectAsk
+        ? {
+            level: "uncertain",
+            reason: "仅抄送给你，但含提问或请求，待确认是否需回复",
+          }
+        : { level: "none", reason: "仅抄送知会，通常无需回复" };
+    }
+    if (hasDirectAsk) {
+      return {
+        level: "actionable",
+        reason: isUnread(msg)
+          ? "往来邮件含明确请求或待确认事项"
+          : "虽已读但仍含明确待回复请求",
+      };
+    }
+    if (isUnread(msg)) {
+      return {
+        level: "uncertain",
+        reason: "未读往来邮件，暂未识别到明确提问",
+      };
+    }
+    return { level: "none", reason: "已读且无明显待回复请求" };
+  }
+
+  // uncategorized
+  if (!ccOnly && hasDirectAsk) {
+    return {
+      level: "uncertain",
+      reason: "未分类邮件但含请求或截止词，待确认",
+    };
+  }
+  return { level: "none", reason: "未分类邮件，暂无明确待回复信号" };
 }
 
 /** 根据发件人邮箱一键创建「以后也这样分」规则（#16）。 */
