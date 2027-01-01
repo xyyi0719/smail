@@ -290,9 +290,27 @@ pub fn split_head_body(bytes: &[u8]) -> (HeaderMap, Vec<u8>) {
         None => (bytes, Vec::new()),
     };
 
-    let text = String::from_utf8_lossy(head);
+    let text = header_text(head);
     let fields = Vec::new();
     (parse_header_fields(&text, fields), body)
+}
+
+/// 头块字节 → 文本。
+///
+/// 编码字（`=?charset?B?…?=`）是纯 ASCII，怎么解都不变；受影响的是**没编码**
+/// 的 8-bit 头——国内邮箱常直接塞 GBK 字节。此前一律 `from_utf8_lossy`，
+/// GBK 字节在进 `decode_encoded_words` 之前就已经变成连续 U+FFFD、不可逆转
+/// （#101：简报里部分主题/发件人连续乱码）。
+///
+/// 顺序与正文一致（`charset` 模块的策略）：严格 UTF-8 能过就 UTF-8，
+/// 过不了走猜测兜底（GB18030 → windows-1252）。GB18030 与 ASCII 兼容，
+/// 编码字、地址、日期这些 ASCII 头不受影响；`\n` / `\r\n` 也不会出现在
+/// 任何多字节序列内部，按行切分的逻辑不变。
+fn header_text(head: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(head) {
+        return text.to_string();
+    }
+    crate::charset::decode_lossy(head, None)
 }
 
 /// 解析头字段：折行（以空白开头的续行）并入上一行。
