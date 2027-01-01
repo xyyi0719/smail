@@ -23,6 +23,14 @@ import {
 import type { Account } from "../types";
 import { isAiMasterEnabled, setAiMasterEnabled } from "../aiMaster";
 import { dismissToast, showToast } from "../toast";
+import {
+  cancelPendingBriefingRefresh,
+  loadBriefingPrefs,
+  refreshBriefing,
+  subscribeBriefingPrefs,
+  updateBriefingPrefs,
+  type AutoBriefingPrefs,
+} from "../briefingEngine";
 import "../styles/ai-settings.css";
 
 export type AiProviderKind = "local_cli" | "custom_api";
@@ -155,7 +163,18 @@ export default function AiSettingsPanel({
     ...DEFAULT_VIEW,
     enabled: isAiMasterEnabled(),
   }));
+  const [briefingPrefs, setBriefingPrefs] = useState<AutoBriefingPrefs>(() =>
+    loadBriefingPrefs(),
+  );
   const [clis, setClis] = useState<DetectedAiCli[]>([]);
+
+  useEffect(
+    () =>
+      subscribeBriefingPrefs(() => {
+        setBriefingPrefs(loadBriefingPrefs());
+      }),
+    [],
+  );
   const [detecting, setDetecting] = useState(false);
 
   // 自定义 CLI 路径（默认折叠，不干扰主视觉）
@@ -256,8 +275,11 @@ export default function AiSettingsPanel({
       }
       if (patch.enabled !== undefined) {
         setAiMasterEnabled(saved.enabled);
-        if (!saved.enabled && saved.mcpRunning) {
-          void invoke("stop_mcp_server").catch(() => undefined);
+        if (!saved.enabled) {
+          cancelPendingBriefingRefresh();
+          if (saved.mcpRunning) {
+            void invoke("stop_mcp_server").catch(() => undefined);
+          }
         }
       }
       if (opts?.newApiKey) {
@@ -831,6 +853,87 @@ export default function AiSettingsPanel({
               </div>
             </div>
           )}
+        </section>
+      </div>
+
+      {/* 自动今日简报开关（独立于模态框，AI 总开关关闭时置灰提示） */}
+      <div className="settings-block" data-testid="ai-section-auto-briefing">
+        <h4 className="settings-group-label">自动今日简报</h4>
+        <section className="settings-group">
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">自动汇总今日简报并置顶收件箱</div>
+              <div className="settings-row-desc">
+                {view.enabled
+                  ? "开启后会在收件箱顶部常驻可折叠的今日简报卡片，并在同步完成后自动更新。仅读取授权范围内的本地收件箱邮件，不会修改已读状态。"
+                  : "需先开启上方 AI 总开关后才能启用自动汇总与置顶简报卡片。"}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={briefingPrefs.enabled}
+              aria-label="自动汇总今日简报并置顶收件箱"
+              data-testid="ai-auto-briefing-toggle"
+              disabled={!view.enabled}
+              className={
+                briefingPrefs.enabled && view.enabled
+                  ? "settings-switch settings-switch-on"
+                  : "settings-switch"
+              }
+              onClick={() => {
+                if (!view.enabled) return;
+                const nextEnabled = !briefingPrefs.enabled;
+                const updated = updateBriefingPrefs({ enabled: nextEnabled });
+                setBriefingPrefs(updated);
+                if (nextEnabled) {
+                  void refreshBriefing({
+                    accounts,
+                    timeRange: updated.defaultTimeRange,
+                    accountScope: updated.defaultAccountScope,
+                    selectedAccountIds: updated.selectedAccountIds,
+                  });
+                } else {
+                  cancelPendingBriefingRefresh();
+                }
+              }}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">每日首次打开应用时自动弹出一次简报</div>
+              <div className="settings-row-desc">
+                {view.enabled && briefingPrefs.enabled
+                  ? "按本地自然日计算，每天最多自动弹出一次完整简报，不重复打扰。"
+                  : "启用上方「自动汇总今日简报」后生效。"}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={briefingPrefs.firstOpenPopup}
+              aria-label="每日首次打开应用时自动弹出一次简报"
+              data-testid="ai-auto-briefing-popup-toggle"
+              disabled={!view.enabled || !briefingPrefs.enabled}
+              className={
+                briefingPrefs.firstOpenPopup && view.enabled && briefingPrefs.enabled
+                  ? "settings-switch settings-switch-on"
+                  : "settings-switch"
+              }
+              onClick={() => {
+                if (!view.enabled || !briefingPrefs.enabled) return;
+                const updated = updateBriefingPrefs({
+                  firstOpenPopup: !briefingPrefs.firstOpenPopup,
+                });
+                setBriefingPrefs(updated);
+              }}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
         </section>
       </div>
 

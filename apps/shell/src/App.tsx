@@ -43,7 +43,23 @@ import TodoModal from "./components/TodoModal";
 import SubscriptionsModal from "./components/SubscriptionsModal";
 import OnboardingGuide from "./components/OnboardingGuide";
 import AiSidebar from "./components/AiSidebar";
+import BriefingPinnedCard from "./components/BriefingPinnedCard";
 import HomeBriefingModal from "./components/HomeBriefingModal";
+import {
+  cancelPendingBriefingRefresh,
+  ensureDailyRollover,
+  getBriefingSnapshot,
+  loadBriefingPrefs,
+  markBriefingPopupShown,
+  refreshBriefing,
+  scheduleDebouncedBriefingRefresh,
+  shouldAutoPopupBriefing,
+  subscribeBriefingPrefs,
+  subscribeBriefingState,
+  type AutoBriefingPrefs,
+  type BriefingItem,
+  type BriefingSnapshot,
+} from "./briefingEngine";
 import {
   sanitizeDisplaySender,
   sanitizeDisplaySubject,
@@ -106,6 +122,8 @@ import {
   loadTodos,
   removeTodo,
   toggleTodoDone,
+  updateTodoItem,
+  upsertBriefingTodo,
   type MailTodo,
 } from "./todoAndContacts";
 import {
@@ -200,8 +218,19 @@ function App() {
   const [subscriptionsOpen, setSubscriptionsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [aiMasterEnabled, setAiMasterEnabled] = useState(() => isAiMasterEnabled());
+  const [autoBriefingPrefs, setAutoBriefingPrefs] = useState<AutoBriefingPrefs>(() =>
+    loadBriefingPrefs(),
+  );
+  const [briefingSnapshot, setBriefingSnapshot] = useState<BriefingSnapshot | null>(() =>
+    getBriefingSnapshot(),
+  );
+  const [briefingLoading, setBriefingLoading] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [aiSidebarOpen, setAiSidebarOpen] = useState(false);
+  const aiMasterEnabledRef = useRef(aiMasterEnabled);
+  aiMasterEnabledRef.current = aiMasterEnabled;
+  const autoBriefingPrefsRef = useRef(autoBriefingPrefs);
+  autoBriefingPrefsRef.current = autoBriefingPrefs;
 
   useEffect(
     () =>
@@ -209,13 +238,34 @@ function App() {
         const next = isAiMasterEnabled();
         setAiMasterEnabled(next);
         if (!next) {
+          cancelPendingBriefingRefresh();
           setBriefingOpen(false);
           setAiSidebarOpen(false);
         }
       }),
     [],
   );
+  useEffect(
+    () =>
+      subscribeBriefingPrefs(() => {
+        const next = loadBriefingPrefs();
+        setAutoBriefingPrefs(next);
+        if (!next.enabled) {
+          cancelPendingBriefingRefresh();
+        }
+      }),
+    [],
+  );
+  useEffect(
+    () =>
+      subscribeBriefingState(() => {
+        setBriefingSnapshot(getBriefingSnapshot());
+      }),
+    [],
+  );
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
+  const todosRef = useRef(todos);
+  todosRef.current = todos;
   const [composeInitialDraftId, setComposeInitialDraftId] = useState<string | null>(null);
   const [composeRedockSnapshot, setComposeRedockSnapshot] =
     useState<RedockComposePayload | null>(null);
@@ -671,6 +721,18 @@ function App() {
     [folders, folderId, starredView, unifiedInboxView],
   );
 
+  const inInboxView = useMemo(
+    () =>
+      Boolean(
+        currentFolder &&
+          defaultFolderRank(currentFolder, accountId, activeFolderRoles) === 0,
+      ),
+    [currentFolder, accountId, activeFolderRoles],
+  );
+
+  const showPinnedBriefing =
+    aiMasterEnabled && autoBriefingPrefs.enabled && (inInboxView || unifiedInboxView);
+
   const inJunkView = useMemo(
     () => Boolean(currentFolder && isJunkFolder(currentFolder, accountId, activeFolderRoles)),
     [currentFolder, accountId, activeFolderRoles],
@@ -876,6 +938,81 @@ function App() {
     };
   }, [refresh]);
 
+  const runBriefingRefresh = useCallback(async () => {
+    if (!aiMasterEnabledRef.current || !autoBriefingPrefsRef.current.enabled) {
+      return;
+    }
+    setBriefingLoading(true);
+    try {
+      const snap = await refreshBriefing({
+        accounts: accountsRef.current ?? [],
+        todos: todosRef.current,
+        currentAccountId: activeScopeRef.current.accountId,
+      });
+      setBriefingSnapshot(snap);
+    } finally {
+      setBriefingLoading(false);
+    }
+  }, []);
+
+  // 冷启动恢复缓存 + 增量追平刷新 + 每日首次打开自动弹窗 + 本地跨日滚动重置
+  useEffect(() => {
+    if (!aiMasterEnabled || !autoBriefingPrefs.enabled) {
+      cancelPendingBriefingRefresh();
+      return;
+    }
+    const rolled = ensureDailyRollover();
+    const cached = getBriefingSnapshot();
+    if (rolled || !cached) {
+      setBriefingSnapshot(null);
+    } else {
+      setBriefingSnapshot(cached);
+    }
+    void runBriefingRefresh();
+
+    if (shouldAutoPopupBriefing(aiMasterEnabled, autoBriefingPrefs)) {
+      markBriefingPopupShown();
+      setBriefingOpen(true);
+    }
+
+    const checkRollover = () => {
+      if (!aiMasterEnabledRef.current || !autoBriefingPrefsRef.current.enabled) return;
+      if (ensureDailyRollover()) {
+        void runBriefingRefresh();
+      }
+    };
+    window.addEventListener("focus", checkRollover);
+    const timer = window.setInterval(checkRollover, 60_000);
+    return () => {
+      window.removeEventListener("focus", checkRollover);
+      window.clearInterval(timer);
+    };
+  }, [aiMasterEnabled, autoBriefingPrefs.enabled, autoBriefingPrefs.firstOpenPopup, runBriefingRefresh]);
+
+  const handleToggleBriefingItemDone = useCallback(
+    (item: BriefingItem, nextDone: boolean) => {
+      if (item.kind === "due_today" && item.todoId) {
+        setTodos(updateTodoItem(item.todoId, { done: nextDone }));
+        return;
+      }
+      const next = upsertBriefingTodo({
+        messageId: item.messageId,
+        accountId: item.accountId,
+        folderId: item.folderId,
+        uid: item.uid,
+        title: item.subject,
+        sender: item.sender,
+        kind: item.todoKind ?? "todo",
+        itemKey: item.todoItemKey ?? item.kind,
+        source: "briefing",
+        dueAt: item.dueAt,
+        done: nextDone,
+      });
+      setTodos(next);
+    },
+    [],
+  );
+
   // 订阅同步状态 / 同步错误 / 操作队列变更事件。
   useEffect(() => {
     let disposed = false;
@@ -921,6 +1058,9 @@ function App() {
         void refresh();
         if ((accountsRef.current?.length ?? 0) >= 2) {
           void refreshUnifiedInboxCount();
+        }
+        if (aiMasterEnabledRef.current && autoBriefingPrefsRef.current.enabled) {
+          scheduleDebouncedBriefingRefresh(() => runBriefingRefresh(), 1200);
         }
         const scope = activeScopeRef.current;
         if (!accId && scope.accountId) {
@@ -3190,6 +3330,7 @@ function App() {
         messages={messages}
         onOpenMessage={(msg) => setMessage(msg)}
         onAddTodo={handleAddTodo}
+        onToggleTodoItem={handleToggleBriefingItemDone}
         onJumpToMessage={handleJumpToMessage}
         onOpenSubscriptions={() => setSubscriptionsOpen(true)}
         onNotice={showNotice}
@@ -3770,6 +3911,20 @@ function App() {
                     </div>
                   )}
                 </div>
+              )}
+
+              {showPinnedBriefing && (
+                <BriefingPinnedCard
+                  snapshot={briefingSnapshot}
+                  loading={briefingLoading}
+                  todos={todos}
+                  accounts={accounts ?? []}
+                  multiAccount={unifiedInboxView || (accounts?.length ?? 0) > 1}
+                  onRefresh={() => void runBriefingRefresh()}
+                  onOpenFullModal={() => setBriefingOpen(true)}
+                  onToggleItemDone={handleToggleBriefingItemDone}
+                  onJumpToMessage={handleJumpToMessage}
+                />
               )}
 
               {((accountId && folderId) || unifiedInboxView) && (

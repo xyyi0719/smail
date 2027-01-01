@@ -1,6 +1,26 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import * as Dialog from "@radix-ui/react-dialog";
-import { CheckCircle2, Inbox, ListTodo, X } from "./icons";
+import {
+  AlertCircle,
+  CheckCircle2,
+  CheckSquare,
+  Inbox,
+  ListTodo,
+  RefreshCw,
+  Square,
+  X,
+} from "./icons";
+import {
+  formatBriefingClock,
+  formatCoverageLabel,
+  resolveRequestedAccountIds,
+  resolveTimeBounds,
+  type BriefingAccountScope,
+  type BriefingBackendResponse,
+  type BriefingItem,
+  type BriefingTimeRange,
+} from "../briefingEngine";
 import {
   MAIL_CATEGORY_LABELS,
   addSenderCategoryRule,
@@ -19,7 +39,10 @@ import {
   sanitizeDisplaySubject,
 } from "../headerSanitizer";
 import { formatRowTime, pickTime } from "../time";
-import type { MailTodo } from "../todoAndContacts";
+import {
+  findMatchingBriefingTodo,
+  type MailTodo,
+} from "../todoAndContacts";
 import { detectPlatform } from "./SettingsModal";
 import { isUnread, type Account, type Message, type Notice } from "../types";
 import "../styles/briefing.css";
@@ -34,14 +57,13 @@ interface Props {
   messages: Message[];
   onOpenMessage: (msg: Message) => void;
   onAddTodo: (msg: Message) => void;
+  onToggleTodoItem?: (item: BriefingItem, nextDone: boolean) => void;
   onJumpToMessage?: (target: { accountId: string; folderId: string; uid: number }) => void;
   onMarkMessagesRead?: (msgs: Message[]) => void | Promise<void>;
   onOpenSubscriptions?: () => void;
   onNotice?: (notice: Notice) => void;
 }
 
-type TimeRange = "today" | "7d" | "all";
-type AccountScope = "current" | "all";
 type BriefingTab = "focus" | "classify";
 
 const CATEGORIES: MailCategory[] = [
@@ -56,18 +78,37 @@ const CATEGORIES: MailCategory[] = [
 const PREVIEW_LIMIT = 5;
 const CLASSIFY_PREVIEW_LIMIT = 30;
 
-function formatUpdatedClock(date: Date): string {
-  const hh = String(date.getHours()).padStart(2, "0");
-  const mm = String(date.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
+const TIME_RANGE_OPTIONS: Array<[BriefingTimeRange, string]> = [
+  ["today", "今日"],
+  ["yesterday", "昨天"],
+  ["7d", "近 7 天"],
+  ["all", "全部历史"],
+  ["custom", "自定义日期"],
+];
+
+interface FetchedState {
+  messages: Message[];
+  coveredAccountIds: string[];
+  unsyncedAccountIds: string[];
+  excludedUnauthorizedCount: number;
+  totalScanned: number;
+  usingAllLocalAccounts: boolean;
+  generatedAt: number;
+}
+
+function accountShortLabel(account: Account): string {
+  const display = account.displayName?.trim();
+  if (display) return display;
+  const at = account.email.indexOf("@");
+  return at > 0 ? account.email.slice(0, at) : account.email;
 }
 
 /**
- * 首页「今日简报与智能分类」（#99 / #100 / #101）：
- * - 克制极简顶部栏：纯文字标题、Apple 风格轻量分段控制器与淡灰更新时间；
- * - 直角平直底栏双页签：「今日重点」与「智能分类」；
- * - 空态仅保留唯一一个大留白居中提示，不重复堆叠摘要横幅；
- * - 操作提醒优先通过 `onNotice` 外抛至全局气泡，不在弹窗内插入横条。
+ * 首页「今日简报与智能分类」（#89 / #99 / #100 / #101）：
+ * - 时间范围与账号范围彻底解耦于当前浏览列表，默认「今日」（含已读与未读）；
+ * - 优先通过后端只读接口 `list_briefing_messages` 跨账号拉取，失败时保留上次数据并给出重试；
+ * - 隔离单测未 mock IPC 时平滑回退到传入的 `messages` prop；
+ * - 条目勾选完成态与 `todos` 双向联动。
  */
 export default function HomeBriefingModal({
   open,
@@ -79,6 +120,7 @@ export default function HomeBriefingModal({
   messages,
   onOpenMessage,
   onAddTodo,
+  onToggleTodoItem,
   onJumpToMessage,
   onMarkMessagesRead,
   onOpenSubscriptions,
@@ -86,8 +128,13 @@ export default function HomeBriefingModal({
 }: Props) {
   const mac = detectPlatform() === "macos";
   const [activeTab, setActiveTab] = useState<BriefingTab>("focus");
-  const [timeRange, setTimeRange] = useState<TimeRange>("all");
-  const [accountScope, setAccountScope] = useState<AccountScope>("current");
+  const [timeRange, setTimeRange] = useState<BriefingTimeRange>("today");
+  const [customStartDate, setCustomStartDate] = useState("");
+  const [customEndDate, setCustomEndDate] = useState("");
+  const [accountScope, setAccountScope] = useState<BriefingAccountScope>("current");
+  const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>(() =>
+    accountId ? [accountId] : [],
+  );
   const [selectedCategory, setSelectedCategory] = useState<MailCategory | "all">("all");
   const [showZeroCats, setShowZeroCats] = useState(false);
   const [onlyAiReadUnread, setOnlyAiReadUnread] = useState(false);
@@ -112,7 +159,101 @@ export default function HomeBriefingModal({
     classify: false,
   });
 
-  const updatedLabel = useMemo(() => formatUpdatedClock(new Date()), [open, messages.length]);
+  const [fetched, setFetched] = useState<FetchedState | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [localDoneMap, setLocalDoneMap] = useState<Record<string, boolean>>({});
+  const fetchSeqRef = useRef(0);
+
+  // 当默认账号变化且用户尚未勾选任何指定账号时，顺手预填当前账号
+  useEffect(() => {
+    if (accountId && selectedAccountIds.length === 0) {
+      setSelectedAccountIds([accountId]);
+    }
+  }, [accountId, selectedAccountIds.length]);
+
+  const fetchBackendMessages = useCallback(async () => {
+    if (!open) return;
+    const seq = ++fetchSeqRef.current;
+    const { sinceMs, untilMs } = resolveTimeBounds(
+      timeRange,
+      customStartDate || null,
+      customEndDate || null,
+    );
+    const requestedIds = resolveRequestedAccountIds(
+      accountScope,
+      accountId,
+      selectedAccountIds,
+    );
+
+    if (accountScope === "selected" && requestedIds.length === 0) {
+      setFetched({
+        messages: [],
+        coveredAccountIds: [],
+        unsyncedAccountIds: [],
+        excludedUnauthorizedCount: 0,
+        totalScanned: 0,
+        usingAllLocalAccounts: false,
+        generatedAt: Date.now(),
+      });
+      setFetchError(null);
+      setFetching(false);
+      return;
+    }
+
+    setFetching(true);
+    try {
+      const resp = await invoke<BriefingBackendResponse | undefined>(
+        "list_briefing_messages",
+        {
+          request: {
+            accountIds: requestedIds,
+            sinceMs,
+            untilMs,
+            limitPerAccount: 120,
+          },
+        },
+      );
+      if (seq !== fetchSeqRef.current) return;
+      if (resp && Array.isArray(resp.messages)) {
+        setFetched({
+          messages: resp.messages,
+          coveredAccountIds: resp.coveredAccountIds ?? [],
+          unsyncedAccountIds: resp.unsyncedAccountIds ?? [],
+          excludedUnauthorizedCount: resp.excludedUnauthorizedCount ?? 0,
+          totalScanned: resp.totalScanned ?? resp.messages.length,
+          usingAllLocalAccounts: resp.usingAllLocalAccounts ?? false,
+          generatedAt: Date.now(),
+        });
+        setFetchError(null);
+      } else {
+        // 独立单测中 invoke 返回 undefined/null 时平滑回退到传入的 messages prop
+        setFetched((prev) => (prev === null ? prev : null));
+        setFetchError((prev) => (prev === null ? prev : null));
+      }
+    } catch (err) {
+      if (seq !== fetchSeqRef.current) return;
+      // 保留上次成功的数据，仅记录错误供重试
+      setFetchError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (seq === fetchSeqRef.current) {
+        setFetching(false);
+      }
+    }
+  }, [open, timeRange, customStartDate, customEndDate, accountScope, accountId, selectedAccountIds]);
+
+  useEffect(() => {
+    if (!open) return;
+    void fetchBackendMessages();
+    return () => {
+      fetchSeqRef.current += 1;
+    };
+  }, [open, fetchBackendMessages]);
+
+  const updatedLabel = useMemo(
+    () => formatBriefingClock(fetched?.generatedAt ?? Date.now()),
+    [fetched?.generatedAt, open, messages.length],
+  );
 
   const effectiveAccountEmail = useMemo(() => {
     if (accountEmail) return accountEmail;
@@ -128,21 +269,44 @@ export default function HomeBriefingModal({
     return map;
   }, [accounts]);
 
-  // 严格先按「账号范围」与「时间范围」过滤全量列表，再进行分类与统计。
-  const scopedMessages = useMemo(() => {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const cutoff7d = now.getTime() - 7 * 86_400_000;
+  const accountById = useMemo(() => {
+    const map: Record<string, Account> = {};
+    for (const acc of accounts) {
+      map[acc.id] = acc;
+    }
+    return map;
+  }, [accounts]);
 
-    return messages
+  // 使用后端跨账号查询结果；若未返回则回退到传入的 `messages` prop
+  const sourceMessages = fetched ? fetched.messages : messages;
+
+  // 严格按「账号范围」与「时间范围」过滤，确保回退模式与后端模式语义一致
+  const scopedMessages = useMemo(() => {
+    const { sinceMs, untilMs } = resolveTimeBounds(
+      timeRange,
+      customStartDate || null,
+      customEndDate || null,
+    );
+    const requestedIds = resolveRequestedAccountIds(
+      accountScope,
+      accountId,
+      selectedAccountIds,
+    );
+    const requestedSet = new Set(requestedIds);
+
+    return sourceMessages
       .filter((msg) => {
-        if (accountScope === "current" && accountId && msg.accountId && msg.accountId !== accountId) {
+        if (accountScope === "selected" && requestedSet.size === 0) {
           return false;
         }
-        if (timeRange !== "all") {
-          const ts = pickTime(msg.dateSent, msg.internalDate) ?? 0;
-          if (timeRange === "today" && ts < startOfToday) return false;
-          if (timeRange === "7d" && ts < cutoff7d) return false;
+        if (requestedSet.size > 0 && msg.accountId && !requestedSet.has(msg.accountId)) {
+          return false;
+        }
+        if (sinceMs !== null || untilMs !== null) {
+          const ts = pickTime(msg.dateSent, msg.internalDate);
+          if (ts === null) return false;
+          if (sinceMs !== null && ts < sinceMs) return false;
+          if (untilMs !== null && ts > untilMs) return false;
         }
         return true;
       })
@@ -151,7 +315,29 @@ export default function HomeBriefingModal({
           (pickTime(b.dateSent, b.internalDate) ?? 0) -
           (pickTime(a.dateSent, a.internalDate) ?? 0),
       );
-  }, [messages, accountScope, accountId, timeRange]);
+  }, [sourceMessages, accountScope, accountId, selectedAccountIds, timeRange, customStartDate, customEndDate]);
+
+  const coveredCount = useMemo(() => {
+    if (fetched) return fetched.coveredAccountIds.length;
+    const ids = new Set(scopedMessages.map((m) => m.accountId).filter(Boolean));
+    if (ids.size === 0 && accountScope === "current" && accountId) return 1;
+    return ids.size;
+  }, [fetched, scopedMessages, accountScope, accountId]);
+
+  const coverageLabel = useMemo(
+    () =>
+      formatCoverageLabel({
+        timeRange,
+        customStartDate: customStartDate || null,
+        customEndDate: customEndDate || null,
+        coveredCount,
+        totalMessages: scopedMessages.length,
+        unsyncedCount: fetched?.unsyncedAccountIds.length ?? 0,
+        excludedUnauthorizedCount: fetched?.excludedUnauthorizedCount ?? 0,
+        usingAllLocalAccounts: fetched?.usingAllLocalAccounts ?? false,
+      }),
+    [timeRange, customStartDate, customEndDate, coveredCount, scopedMessages.length, fetched],
+  );
 
   const classified = useMemo(
     () =>
@@ -187,6 +373,30 @@ export default function HomeBriefingModal({
     return map;
   }, [classified]);
 
+  const isItemDone = useCallback(
+    (msgId: string, itemKey: string, todoId?: string): boolean => {
+      if (todoId) {
+        const found = todos.find((t) => t.id === todoId);
+        if (found) return found.done;
+      }
+      const matched = findMatchingBriefingTodo(todos, msgId, itemKey, "todo");
+      if (matched) return matched.done;
+      return Boolean(localDoneMap[`${itemKey}:${msgId}`]);
+    },
+    [todos, localDoneMap],
+  );
+
+  const handleToggleItem = (item: BriefingItem, nextDone: boolean) => {
+    if (onToggleTodoItem) {
+      onToggleTodoItem(item, nextDone);
+      return;
+    }
+    setLocalDoneMap((prev) => ({
+      ...prev,
+      [`${item.todoItemKey ?? item.kind}:${item.messageId}`]: nextDone,
+    }));
+  };
+
   // 真实全量数组（绝不先 slice(0,5) 导致徽章总数失真）。
   const needReplyAll = useMemo(
     () => classified.filter((item) => item.replyNeed.level === "actionable"),
@@ -214,21 +424,31 @@ export default function HomeBriefingModal({
       now.getMonth(),
       now.getDate(),
     ).getTime();
+    const requestedIds = resolveRequestedAccountIds(
+      accountScope,
+      accountId,
+      selectedAccountIds,
+    );
+    const requestedSet = new Set(requestedIds);
 
     return todos
       .filter((todo) => {
-        if (todo.done) return false;
-        if (accountScope === "current" && accountId && todo.accountId !== accountId) {
+        if (accountScope === "selected" && requestedSet.size === 0) return false;
+        if (requestedSet.size > 0 && !requestedSet.has(todo.accountId)) {
           return false;
         }
-        return typeof todo.dueAt === "number" && todo.dueAt <= endOfToday;
+        if (typeof todo.dueAt !== "number" || todo.dueAt > endOfToday) {
+          return false;
+        }
+        if (!todo.done) return true;
+        return todo.source === "briefing" && todo.dueAt >= startOfToday;
       })
       .map((todo) => ({
         todo,
-        overdue: typeof todo.dueAt === "number" && todo.dueAt < startOfToday,
+        overdue: !todo.done && typeof todo.dueAt === "number" && todo.dueAt < startOfToday,
       }))
       .sort((a, b) => (a.todo.dueAt ?? 0) - (b.todo.dueAt ?? 0));
-  }, [todos, accountScope, accountId]);
+  }, [todos, accountScope, accountId, selectedAccountIds]);
 
   const importantAll = useMemo(
     () =>
@@ -259,21 +479,40 @@ export default function HomeBriefingModal({
     [scopedMessages, aiReadIds],
   );
 
+  const needReplyUndoneCount = useMemo(
+    () => needReplyAll.filter((item) => !isItemDone(item.msg.id, "need_reply")).length,
+    [needReplyAll, isItemDone],
+  );
+  const dueTodayUndoneCount = useMemo(
+    () => dueTodayAll.filter((item) => !item.todo.done).length,
+    [dueTodayAll],
+  );
+  const importantUndoneCount = useMemo(
+    () => importantAll.filter((item) => !isItemDone(item.msg.id, "follow_up")).length,
+    [importantAll, isItemDone],
+  );
+
   const summarySentence = useMemo(() => {
     const parts: string[] = [];
-    if (needReplyAll.length > 0) parts.push(`${needReplyAll.length} 封待回复`);
-    if (dueTodayAll.length > 0) parts.push(`${dueTodayAll.length} 项今天到期`);
-    if (importantAll.length > 0) parts.push(`${importantAll.length} 条重要提醒`);
+    if (needReplyUndoneCount > 0) parts.push(`${needReplyUndoneCount} 封待回复`);
+    if (dueTodayUndoneCount > 0) parts.push(`${dueTodayUndoneCount} 项今天到期`);
+    if (importantUndoneCount > 0) parts.push(`${importantUndoneCount} 条待跟进`);
 
     const rangeLabel =
-      timeRange === "today" ? "今天" : timeRange === "7d" ? "近 7 天" : "当前范围内";
+      timeRange === "today"
+        ? "今天"
+        : timeRange === "yesterday"
+          ? "昨天"
+          : timeRange === "7d"
+            ? "近 7 天"
+            : "当前范围内";
     if (parts.length === 0) {
       return `${rangeLabel}暂无需要优先处理的重点事项，可以安心浏览「智能分类」。`;
     }
     return `${rangeLabel}有 ${parts.join("、")}，建议按顺序优先处理。`;
-  }, [needReplyAll.length, dueTodayAll.length, importantAll.length, timeRange]);
+  }, [needReplyUndoneCount, dueTodayUndoneCount, importantUndoneCount, timeRange]);
 
-  const focusTotal = needReplyAll.length + dueTodayAll.length + importantAll.length;
+  const focusTotal = needReplyUndoneCount + dueTodayUndoneCount + importantUndoneCount;
   const activeGroupCount =
     (needReplyAll.length > 0 ? 1 : 0) +
     (dueTodayAll.length > 0 ? 1 : 0) +
@@ -336,6 +575,12 @@ export default function HomeBriefingModal({
     setLastCorrected(null);
   };
 
+  const handleToggleSelectedAccount = (id: string) => {
+    setSelectedAccountIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
   const openOriginalMessage = (msg: Message) => {
     onOpenMessage(msg);
     onOpenChange(false);
@@ -351,7 +596,7 @@ export default function HomeBriefingModal({
       onOpenChange(false);
       return;
     }
-    const found = messages.find((m) => m.id === todo.messageId);
+    const found = sourceMessages.find((m) => m.id === todo.messageId);
     if (found) openOriginalMessage(found);
   };
 
@@ -370,16 +615,62 @@ export default function HomeBriefingModal({
   if (dueTodayAll.length === 0) emptyGroups.push({ label: "今天到期", testId: "briefing-empty-due" });
   if (importantAll.length === 0) emptyGroups.push({ label: "重要提醒", testId: "briefing-empty-important" });
 
-  const renderMessageFocusRow = (msg: Message, extraTag?: string) => {
+  const renderMessageFocusRow = (
+    msg: Message,
+    kind: "need_reply" | "follow_up",
+    category: MailCategory,
+    reason: string,
+    extraTag?: string,
+  ) => {
     const rawSubject = msg.subject;
     const garbled = hasGarbledReplacement(rawSubject);
     const displaySubject = sanitizeDisplaySubject(rawSubject);
     const sender = msg.from?.[0];
     const displaySender = sanitizeDisplaySender(sender?.name, sender?.email);
-    const rowTime = formatRowTime(pickTime(msg.dateSent, msg.internalDate));
+    const rowTime = pickTime(msg.dateSent, msg.internalDate);
+    const rowTimeLabel = formatRowTime(rowTime);
+    const itemKey = kind;
+    const done = isItemDone(msg.id, itemKey);
+
+    const briefingItem: BriefingItem = {
+      key: `${kind}:${msg.id}`,
+      kind,
+      messageId: msg.id,
+      accountId: msg.accountId,
+      folderId: msg.folderId,
+      uid: msg.uid,
+      subject: displaySubject,
+      sender: displaySender,
+      timeMs: rowTime,
+      dueAt: null,
+      reason,
+      unread: isUnread(msg),
+      category,
+      todoItemKey: itemKey,
+      todoKind: "todo",
+      done,
+    };
 
     return (
-      <div key={msg.id} className="briefing-focus-row">
+      <div
+        key={msg.id}
+        className={done ? "briefing-focus-row briefing-item-done" : "briefing-focus-row"}
+      >
+        <button
+          type="button"
+          className="briefing-check-btn"
+          data-testid={`briefing-modal-check-${kind}:${msg.id}`}
+          aria-label={done ? `取消完成：${displaySubject}` : `标记完成：${displaySubject}`}
+          aria-pressed={done}
+          onClick={() => handleToggleItem(briefingItem, !done)}
+        >
+          {done ? (
+            <CheckSquare size={15} aria-hidden="true" />
+          ) : (
+            <Square size={15} aria-hidden="true" />
+          )}
+        </button>
+
         <button
           type="button"
           className="briefing-focus-row-main"
@@ -395,18 +686,25 @@ export default function HomeBriefingModal({
             {displaySubject}
           </span>
           <span className="briefing-focus-meta">
-            {displaySender} · {rowTime}
+            {displaySender} · {rowTimeLabel}
             {extraTag && <span className="briefing-focus-tag">{extraTag}</span>}
+            {accountScope !== "current" && accountById[msg.accountId] && (
+              <span className="briefing-focus-tag">
+                {accountShortLabel(accountById[msg.accountId]!)}
+              </span>
+            )}
           </span>
         </button>
-        <button
-          type="button"
-          className="list-action-btn briefing-row-action"
-          onClick={() => onAddTodo(msg)}
-        >
-          <ListTodo size={12} aria-hidden="true" />
-          转待办
-        </button>
+        <div className="briefing-focus-row-actions">
+          <button
+            type="button"
+            className="list-action-btn briefing-row-action"
+            onClick={() => onAddTodo(msg)}
+          >
+            <ListTodo size={12} aria-hidden="true" />
+            转待办
+          </button>
+        </div>
       </div>
     );
   };
@@ -440,14 +738,21 @@ export default function HomeBriefingModal({
             </div>
 
             <div className="briefing-head-right">
+              <span className="briefing-updated">更新于 {updatedLabel}</span>
+
+              {!mac && (
+                <Dialog.Close className="settings-close" aria-label="关闭今日简报">
+                  <X size={16} aria-hidden="true" />
+                </Dialog.Close>
+              )}
+            </div>
+          </header>
+
+          {/* 解耦的时间范围与账号范围控制栏 */}
+          <div className="briefing-scope-bar" data-testid="briefing-scope-bar">
+            <div className="briefing-scope-controls">
               <div className="briefing-segmented" role="group" aria-label="时间范围">
-                {(
-                  [
-                    ["today", "今日"],
-                    ["7d", "近 7 天"],
-                    ["all", "全部"],
-                  ] as Array<[TimeRange, string]>
-                ).map(([value, label]) => (
+                {TIME_RANGE_OPTIONS.map(([value, label]) => (
                   <button
                     key={value}
                     type="button"
@@ -463,6 +768,28 @@ export default function HomeBriefingModal({
                   </button>
                 ))}
               </div>
+
+              {timeRange === "custom" && (
+                <div className="briefing-custom-dates" data-testid="briefing-custom-dates">
+                  <input
+                    type="date"
+                    className="briefing-date-input"
+                    aria-label="开始日期"
+                    data-testid="briefing-custom-start"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                  />
+                  <span className="briefing-date-sep">至</span>
+                  <input
+                    type="date"
+                    className="briefing-date-input"
+                    aria-label="结束日期"
+                    data-testid="briefing-custom-end"
+                    value={customEndDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                  />
+                </div>
+              )}
 
               {accounts.length > 1 && (
                 <div className="briefing-segmented" role="group" aria-label="邮箱范围">
@@ -480,28 +807,56 @@ export default function HomeBriefingModal({
                   </button>
                   <button
                     type="button"
-                    data-testid="briefing-scope-all"
+                    data-testid="briefing-scope-selected"
                     className={
-                      accountScope === "all"
+                      accountScope === "selected"
                         ? "briefing-seg-btn briefing-seg-btn-active"
                         : "briefing-seg-btn"
                     }
-                    onClick={() => setAccountScope("all")}
+                    onClick={() => setAccountScope("selected")}
                   >
-                    全部邮箱
+                    指定账号
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="briefing-scope-all"
+                    className={
+                      accountScope === "all_authorized"
+                        ? "briefing-seg-btn briefing-seg-btn-active"
+                        : "briefing-seg-btn"
+                    }
+                    onClick={() => setAccountScope("all_authorized")}
+                  >
+                    所有已授权邮箱
                   </button>
                 </div>
               )}
-
-              <span className="briefing-updated">更新于 {updatedLabel}</span>
-
-              {!mac && (
-                <Dialog.Close className="settings-close" aria-label="关闭今日简报">
-                  <X size={16} aria-hidden="true" />
-                </Dialog.Close>
-              )}
             </div>
-          </header>
+
+            {accounts.length > 1 && accountScope === "selected" && (
+              <div className="briefing-account-chips" data-testid="briefing-account-chips">
+                {accounts.map((acc) => {
+                  const active = selectedAccountIds.includes(acc.id);
+                  return (
+                    <button
+                      key={acc.id}
+                      type="button"
+                      data-testid={`briefing-account-chip-${acc.id}`}
+                      aria-pressed={active}
+                      className={
+                        active
+                          ? "briefing-account-chip briefing-account-chip-active"
+                          : "briefing-account-chip"
+                      }
+                      onClick={() => handleToggleSelectedAccount(acc.id)}
+                    >
+                      {acc.email}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* 双页签栏 */}
           <div className="briefing-tabs" role="tablist" aria-label="简报视图切换">
@@ -534,6 +889,46 @@ export default function HomeBriefingModal({
           </div>
 
           <div className="briefing-content">
+            {/* 诚实范围覆盖条 + 刷新 */}
+            <div className="briefing-coverage-bar" data-testid="briefing-coverage-bar">
+              <span>{coverageLabel}</span>
+              <button
+                type="button"
+                className="briefing-coverage-refresh"
+                data-testid="briefing-modal-refresh"
+                disabled={fetching}
+                onClick={() => void fetchBackendMessages()}
+              >
+                <RefreshCw
+                  size={12}
+                  className={fetching ? "briefing-spin" : undefined}
+                  aria-hidden="true"
+                />
+                <span>{fetching ? "更新中…" : "刷新"}</span>
+              </button>
+            </div>
+
+            {fetchError && (
+              <div
+                className="briefing-error-banner"
+                role="alert"
+                data-testid="briefing-modal-error"
+              >
+                <div className="briefing-error-copy">
+                  <AlertCircle size={13} aria-hidden="true" />
+                  <span>刷新失败（已保留上次结果）：{fetchError}</span>
+                </div>
+                <button
+                  type="button"
+                  className="briefing-error-retry"
+                  data-testid="briefing-modal-retry"
+                  onClick={() => void fetchBackendMessages()}
+                >
+                  重试
+                </button>
+              </div>
+            )}
+
             {activeTab === "focus" ? (
               <div role="tabpanel" aria-label="今日重点">
                 {scopedMessages.length === 0 && dueTodayAll.length === 0 ? (
@@ -573,7 +968,6 @@ export default function HomeBriefingModal({
                   </div>
                 ) : (
                   <>
-                    {/* 仅存在重点事项时渲染克制的无框自然摘要 */}
                     <div className="briefing-summary-banner" data-testid="briefing-summary-banner">
                       <p className="briefing-summary-text">{summarySentence}</p>
                       {uncertainReplyCount > 0 && (
@@ -591,150 +985,205 @@ export default function HomeBriefingModal({
                           : "briefing-focus-grid"
                       }
                     >
-                    {needReplyAll.length > 0 && (
-                      <section
-                        className="briefing-group-card"
-                        data-testid="briefing-group-reply"
-                      >
-                        <div className="briefing-group-head">
-                          <h4 className="briefing-group-title">
-                            <span>待回复</span>
-                            <span
-                              className="briefing-group-badge"
-                              data-testid="briefing-count-reply"
-                            >
-                              {needReplyAll.length}
-                            </span>
-                          </h4>
-                        </div>
-                        {replyPreview.map(({ msg }) =>
-                          renderMessageFocusRow(
-                            msg,
-                            !isUnread(msg) ? "已读仍待回复" : undefined,
-                          ),
-                        )}
-                        {needReplyAll.length > PREVIEW_LIMIT && (
-                          <button
-                            type="button"
-                            className="briefing-expand-btn"
-                            data-testid="briefing-expand-reply"
-                            onClick={() =>
-                              setExpandedGroups((prev) => ({
-                                ...prev,
-                                reply: !prev.reply,
-                              }))
-                            }
-                          >
-                            {expandedGroups.reply
-                              ? "收起"
-                              : `展开其余 ${needReplyAll.length - PREVIEW_LIMIT} 封`}
-                          </button>
-                        )}
-                      </section>
-                    )}
-
-                    {dueTodayAll.length > 0 && (
-                      <section
-                        className="briefing-group-card"
-                        data-testid="briefing-group-due"
-                      >
-                        <div className="briefing-group-head">
-                          <h4 className="briefing-group-title">
-                            <span>今天到期</span>
-                            <span
-                              className="briefing-group-badge briefing-group-badge-warn"
-                              data-testid="briefing-count-due"
-                            >
-                              {dueTodayAll.length}
-                            </span>
-                          </h4>
-                        </div>
-                        {duePreview.map(({ todo, overdue }) => (
-                          <div key={todo.id} className="briefing-focus-row">
+                      {needReplyAll.length > 0 && (
+                        <section
+                          className="briefing-group-card"
+                          data-testid="briefing-group-reply"
+                        >
+                          <div className="briefing-group-head">
+                            <h4 className="briefing-group-title">
+                              <span>待回复</span>
+                              <span
+                                className="briefing-group-badge"
+                                data-testid="briefing-count-reply"
+                              >
+                                {needReplyUndoneCount}
+                              </span>
+                            </h4>
+                          </div>
+                          {replyPreview.map(({ msg, cls, replyNeed }) =>
+                            renderMessageFocusRow(
+                              msg,
+                              "need_reply",
+                              cls.category,
+                              replyNeed.reason,
+                              !isUnread(msg) ? "已读仍待回复" : undefined,
+                            ),
+                          )}
+                          {needReplyAll.length > PREVIEW_LIMIT && (
                             <button
                               type="button"
-                              className="briefing-focus-row-main"
-                              onClick={() => openTodoOrigin(todo)}
+                              className="briefing-expand-btn"
+                              data-testid="briefing-expand-reply"
+                              onClick={() =>
+                                setExpandedGroups((prev) => ({
+                                  ...prev,
+                                  reply: !prev.reply,
+                                }))
+                              }
                             >
-                              <span className="briefing-focus-subject">
-                                {sanitizeDisplaySubject(todo.title)}
-                              </span>
-                              <span className="briefing-focus-meta">
-                                {sanitizeDisplaySender(todo.sender, null)}
-                                {typeof todo.dueAt === "number" &&
-                                  ` · ${formatRowTime(todo.dueAt)}`}
-                                {overdue && (
-                                  <span className="briefing-focus-tag briefing-focus-tag-warn">
-                                    已逾期
-                                  </span>
-                                )}
-                              </span>
+                              {expandedGroups.reply
+                                ? "收起"
+                                : `展开其余 ${needReplyAll.length - PREVIEW_LIMIT} 封`}
                             </button>
-                          </div>
-                        ))}
-                        {dueTodayAll.length > PREVIEW_LIMIT && (
-                          <button
-                            type="button"
-                            className="briefing-expand-btn"
-                            data-testid="briefing-expand-due"
-                            onClick={() =>
-                              setExpandedGroups((prev) => ({
-                                ...prev,
-                                due: !prev.due,
-                              }))
-                            }
-                          >
-                            {expandedGroups.due
-                              ? "收起"
-                              : `展开其余 ${dueTodayAll.length - PREVIEW_LIMIT} 项`}
-                          </button>
-                        )}
-                      </section>
-                    )}
+                          )}
+                        </section>
+                      )}
 
-                    {importantAll.length > 0 && (
-                      <section
-                        className="briefing-group-card"
-                        data-testid="briefing-group-important"
-                      >
-                        <div className="briefing-group-head">
-                          <h4 className="briefing-group-title">
-                            <span>重要提醒</span>
-                            <span
-                              className="briefing-group-badge briefing-group-badge-neutral"
-                              data-testid="briefing-count-important"
+                      {dueTodayAll.length > 0 && (
+                        <section
+                          className="briefing-group-card"
+                          data-testid="briefing-group-due"
+                        >
+                          <div className="briefing-group-head">
+                            <h4 className="briefing-group-title">
+                              <span>今天到期</span>
+                              <span
+                                className="briefing-group-badge briefing-group-badge-warn"
+                                data-testid="briefing-count-due"
+                              >
+                                {dueTodayUndoneCount}
+                              </span>
+                            </h4>
+                          </div>
+                          {duePreview.map(({ todo, overdue }) => {
+                            const briefingItem: BriefingItem = {
+                              key: `due:${todo.id}`,
+                              kind: "due_today",
+                              messageId: todo.messageId,
+                              accountId: todo.accountId,
+                              folderId: todo.folderId,
+                              uid: todo.uid,
+                              subject: sanitizeDisplaySubject(todo.title, "（无主题邮件）"),
+                              sender: sanitizeDisplaySender(todo.sender, null),
+                              timeMs: todo.dueAt ?? todo.createdAt,
+                              dueAt: todo.dueAt ?? null,
+                              overdue,
+                              reason: overdue ? "已逾期" : "今天到期",
+                              unread: false,
+                              category: "uncategorized",
+                              todoId: todo.id,
+                              todoItemKey: todo.itemKey,
+                              todoKind: todo.kind,
+                              done: todo.done,
+                            };
+                            return (
+                              <div
+                                key={todo.id}
+                                className={
+                                  todo.done
+                                    ? "briefing-focus-row briefing-item-done"
+                                    : "briefing-focus-row"
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  className="briefing-check-btn"
+                                  data-testid={`briefing-modal-check-due:${todo.id}`}
+                                  aria-label={
+                                    todo.done
+                                      ? `取消完成：${briefingItem.subject}`
+                                      : `标记完成：${briefingItem.subject}`
+                                  }
+                                  aria-pressed={todo.done}
+                                  onClick={() => handleToggleItem(briefingItem, !todo.done)}
+                                >
+                                  {todo.done ? (
+                                    <CheckSquare size={15} aria-hidden="true" />
+                                  ) : (
+                                    <Square size={15} aria-hidden="true" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="briefing-focus-row-main"
+                                  onClick={() => openTodoOrigin(todo)}
+                                >
+                                  <span className="briefing-focus-subject">
+                                    {sanitizeDisplaySubject(todo.title)}
+                                  </span>
+                                  <span className="briefing-focus-meta">
+                                    {sanitizeDisplaySender(todo.sender, null)}
+                                    {typeof todo.dueAt === "number" &&
+                                      ` · ${formatRowTime(todo.dueAt)}`}
+                                    {overdue && (
+                                      <span className="briefing-focus-tag briefing-focus-tag-warn">
+                                        已逾期
+                                      </span>
+                                    )}
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                          {dueTodayAll.length > PREVIEW_LIMIT && (
+                            <button
+                              type="button"
+                              className="briefing-expand-btn"
+                              data-testid="briefing-expand-due"
+                              onClick={() =>
+                                setExpandedGroups((prev) => ({
+                                  ...prev,
+                                  due: !prev.due,
+                                }))
+                              }
                             >
-                              {importantAll.length}
-                            </span>
-                          </h4>
-                        </div>
-                        {importantPreview.map(({ msg, cls }) =>
-                          renderMessageFocusRow(msg, MAIL_CATEGORY_LABELS[cls.category]),
-                        )}
-                        {importantAll.length > PREVIEW_LIMIT && (
-                          <button
-                            type="button"
-                            className="briefing-expand-btn"
-                            data-testid="briefing-expand-important"
-                            onClick={() =>
-                              setExpandedGroups((prev) => ({
-                                ...prev,
-                                important: !prev.important,
-                              }))
-                            }
-                          >
-                            {expandedGroups.important
-                              ? "收起"
-                              : `展开其余 ${importantAll.length - PREVIEW_LIMIT} 封`}
-                          </button>
-                        )}
-                      </section>
-                    )}
+                              {expandedGroups.due
+                                ? "收起"
+                                : `展开其余 ${dueTodayAll.length - PREVIEW_LIMIT} 项`}
+                            </button>
+                          )}
+                        </section>
+                      )}
+
+                      {importantAll.length > 0 && (
+                        <section
+                          className="briefing-group-card"
+                          data-testid="briefing-group-important"
+                        >
+                          <div className="briefing-group-head">
+                            <h4 className="briefing-group-title">
+                              <span>重要提醒</span>
+                              <span
+                                className="briefing-group-badge briefing-group-badge-neutral"
+                                data-testid="briefing-count-important"
+                              >
+                                {importantUndoneCount}
+                              </span>
+                            </h4>
+                          </div>
+                          {importantPreview.map(({ msg, cls }) =>
+                            renderMessageFocusRow(
+                              msg,
+                              "follow_up",
+                              cls.category,
+                              cls.reason,
+                              MAIL_CATEGORY_LABELS[cls.category],
+                            ),
+                          )}
+                          {importantAll.length > PREVIEW_LIMIT && (
+                            <button
+                              type="button"
+                              className="briefing-expand-btn"
+                              data-testid="briefing-expand-important"
+                              onClick={() =>
+                                setExpandedGroups((prev) => ({
+                                  ...prev,
+                                  important: !prev.important,
+                                }))
+                              }
+                            >
+                              {expandedGroups.important
+                                ? "收起"
+                                : `展开其余 ${importantAll.length - PREVIEW_LIMIT} 封`}
+                            </button>
+                          )}
+                        </section>
+                      )}
                     </div>
                   </>
                 )}
 
-                {/* 空分组收起成极简单行 */}
                 {activeGroupCount > 0 && emptyGroups.length > 0 && (
                   <div className="briefing-empty-strips" data-testid="briefing-empty-strips">
                     {emptyGroups.map((group) => (
@@ -751,7 +1200,6 @@ export default function HomeBriefingModal({
               </div>
             ) : (
               <div role="tabpanel" aria-label="智能分类">
-                {/* 分类筛选胶囊（默认隐藏零计数） */}
                 <div className="briefing-cats" role="group" aria-label="邮件分类筛选">
                   <button
                     type="button"
@@ -813,7 +1261,6 @@ export default function HomeBriefingModal({
                   </button>
                 </div>
 
-                {/* 工具栏：AI 已读标记、订阅管理、同步标为已读（显式影响封数） */}
                 <div className="briefing-toolbar">
                   <button
                     type="button"
@@ -864,7 +1311,6 @@ export default function HomeBriefingModal({
                   </div>
                 )}
 
-                {/* 分类明细与纠错 */}
                 {visibleList.length === 0 ? (
                   <div className="briefing-empty-state">
                     <Inbox
