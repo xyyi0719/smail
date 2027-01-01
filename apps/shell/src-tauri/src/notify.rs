@@ -48,8 +48,54 @@
 //! **只记日志，不影响同步。** 通知是锦上添花：没有通知守护进程的机器
 //! （无头 CI、没装通知服务的桌面）本来就发不出来，那不该让一轮同步失败。
 
-use tauri::{AppHandle, Manager, Runtime};
-use tauri_plugin_notification::NotificationExt;
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri_plugin_notification::{NotificationExt, PermissionState};
+
+/// 统一的新邮件到达事件名。
+pub const NEW_MAIL_EVENT: &str = "sync://new-mail";
+
+/// 新邮件同步触发来源。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NewMailSource {
+    /// 后台自动轮询 / IDLE 推送触发。
+    Poll,
+    /// 用户主动手动刷新触发。
+    Manual,
+}
+
+/// 派发给前端的结构化新邮件到达事件。
+///
+/// 只携带计数与前后台分流结果，绝不包含发件人、主题或正文。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewMailEvent {
+    pub account_id: String,
+    pub email: String,
+    pub added: usize,
+    pub source: NewMailSource,
+    pub focused: bool,
+    pub system_notified: bool,
+}
+
+/// 一次新邮件提醒的分流决策（纯数据，便于单测）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewMailPlan {
+    pub added: usize,
+    pub focused: bool,
+    pub send_system_notice: bool,
+    pub notice: NewMailNotice,
+}
+
+/// 测试系统通知横幅的执行结果。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestNotificationResult {
+    pub permission: String,
+    pub sent: bool,
+    pub message: String,
+}
 
 /// 收件箱的线路名（IMAP 规定它就是 `INBOX`，且**不做** modified UTF-7 编码）。
 const INBOX: &str = "INBOX";
@@ -133,42 +179,173 @@ fn window_is_focused<R: Runtime>(app: &AppHandle<R>) -> bool {
         .unwrap_or(false)
 }
 
-/// 一轮同步完成后，按需弹一条通知。
+/// 根据同步报告、窗口聚焦状态与触发来源计算前后台分流决策。
 ///
-/// 调用方是 `TauriSink`（它手里有 `AccountEvent::Synced` 的 `summary`）。
-/// 所有失败都只记日志：通知发不出去不该影响同步。
-pub fn notify_new_mail<R: Runtime>(
-    app: &AppHandle<R>,
+/// * 仅在 `source == Poll` 且主窗口未聚焦（后台/最小化）时发送系统通知横幅；
+/// * 主窗口聚焦时交由前端展示应用内气泡，绝不重复叠弹；
+/// * 手动刷新交由前台展示聚合气泡，不弹系统横幅。
+pub fn plan_new_mail(
     account_address: &str,
     reports: &[smail_sync::pull::FolderSyncReport],
-) {
-    // 前台不通知：用户就在看，再弹一次是噪音。
-    if window_is_focused(app) {
-        return;
+    focused: bool,
+    source: NewMailSource,
+) -> Option<NewMailPlan> {
+    let added = inbox_added(reports)?;
+    let notice = compose_notice(account_address, reports)?;
+    let send_system_notice = !focused && matches!(source, NewMailSource::Poll);
+    Some(NewMailPlan {
+        added,
+        focused,
+        send_system_notice,
+        notice,
+    })
+}
+
+/// 将插件返回的权限枚举映射到统一字符串。
+pub fn permission_state_label(state: PermissionState) -> &'static str {
+    match state {
+        PermissionState::Granted => "granted",
+        PermissionState::Denied => "denied",
+        PermissionState::Prompt | PermissionState::PromptWithRationale => "prompt",
     }
-    let Some(notice) = compose_notice(account_address, reports) else {
-        return;
+}
+
+/// 查询当前系统通知权限状态（`granted` / `denied` / `prompt` / `unsupported`）。
+pub fn query_permission_status<R: Runtime>(app: &AppHandle<R>) -> String {
+    match app.notification().permission_state() {
+        Ok(state) => permission_state_label(state).to_string(),
+        Err(error) => {
+            tracing::debug!(%error, "通知：查询权限状态失败");
+            "unsupported".to_string()
+        }
+    }
+}
+
+/// 主动申请权限（如尚未授权）并发送一条测试系统通知横幅。
+pub fn send_test_notification<R: Runtime>(app: &AppHandle<R>) -> TestNotificationResult {
+    let current = match app.notification().permission_state() {
+        Ok(state) => state,
+        Err(error) => {
+            tracing::debug!(%error, "通知：查询权限状态失败");
+            return TestNotificationResult {
+                permission: "unsupported".to_string(),
+                sent: false,
+                message: "当前环境不支持系统通知横幅，请使用应用内气泡提醒。".to_string(),
+            };
+        }
     };
 
-    // 权限：Linux 上 D-Bus 通知通常不需要显式申请，Windows/Android 需要。
-    // 失败只记日志——申请被拒绝就说明用户不想要通知，不必再弹。
-    if let Err(error) = app.notification().request_permission() {
-        tracing::debug!(%error, "通知：申请权限失败，跳过");
-        return;
+    let effective = if current == PermissionState::Granted {
+        current
+    } else {
+        match app.notification().request_permission() {
+            Ok(next) => next,
+            Err(error) => {
+                tracing::debug!(%error, "通知：申请权限失败");
+                return TestNotificationResult {
+                    permission: permission_state_label(current).to_string(),
+                    sent: false,
+                    message: "未能向系统申请通知权限，请前往系统设置手动开启 Smail 通知。"
+                        .to_string(),
+                };
+            }
+        }
+    };
+
+    let permission = permission_state_label(effective).to_string();
+    if effective != PermissionState::Granted {
+        return TestNotificationResult {
+            permission,
+            sent: false,
+            message: "系统通知权限尚未开启，请前往系统设置允许 Smail 发送通知。".to_string(),
+        };
     }
 
     match app
         .notification()
         .builder()
-        .title(&notice.title)
-        .body(&notice.body)
+        .title("Smail 提醒测试")
+        .body("系统通知横幅已正常工作")
         .show()
     {
-        Ok(()) => tracing::debug!(title = %notice.title, "已弹出新邮件通知"),
-        // 发不出去（没有通知守护进程）是**正常情况**，不是错误：
-        // 无头 CI、精简桌面都可能没有。所以是 `debug` 不是 `warn`。
-        Err(error) => tracing::debug!(%error, "通知：发送失败（多半是没有通知守护进程）"),
+        Ok(()) => TestNotificationResult {
+            permission,
+            sent: true,
+            message: if cfg!(target_os = "macos") {
+                "测试请求已提交给系统通知中心。若未看到横幅，请检查「系统设置 → 通知 → Smail」或专注模式。"
+                    .to_string()
+            } else {
+                "测试系统通知横幅已发送。".to_string()
+            },
+        },
+        Err(error) => {
+            tracing::debug!(%error, "通知：测试横幅发送失败");
+            TestNotificationResult {
+                permission,
+                sent: false,
+                message: format!("发送测试通知失败：{error}"),
+            }
+        }
     }
+}
+
+/// 一轮同步完成后，按需更新托盘状态、发送系统横幅并向前端派发 `sync://new-mail`。
+///
+/// 所有通知发送失败都只记日志，绝不影响同步主流程。
+pub fn notify_new_mail<R: Runtime>(
+    app: &AppHandle<R>,
+    account_id: &str,
+    account_address: &str,
+    reports: &[smail_sync::pull::FolderSyncReport],
+    source: NewMailSource,
+) -> Option<NewMailEvent> {
+    let focused = window_is_focused(app);
+    let plan = plan_new_mail(account_address, reports, focused, source)?;
+
+    #[cfg(desktop)]
+    crate::tray::flash_new_mail_status(app, plan.added);
+
+    let mut system_notified = false;
+    if plan.send_system_notice {
+        // 权限：Linux 上通常无需显式申请，Windows/Android 需要。
+        match app.notification().request_permission() {
+            Ok(PermissionState::Granted) => {
+                match app
+                    .notification()
+                    .builder()
+                    .title(&plan.notice.title)
+                    .body(&plan.notice.body)
+                    .show()
+                {
+                    Ok(()) => {
+                        system_notified = true;
+                        tracing::debug!(title = %plan.notice.title, "已弹出新邮件通知");
+                    }
+                    // 发不出去（没有通知守护进程）是正常情况，降级为 debug。
+                    Err(error) => {
+                        tracing::debug!(%error, "通知：发送失败（多半是没有通知守护进程）");
+                    }
+                }
+            }
+            Ok(state) => {
+                tracing::debug!(?state, "通知：系统权限未授权，跳过系统横幅");
+            }
+            Err(error) => {
+                tracing::debug!(%error, "通知：申请权限失败，跳过");
+            }
+        }
+    }
+
+    let event = NewMailEvent {
+        account_id: account_id.to_string(),
+        email: account_address.to_string(),
+        added: plan.added,
+        source,
+        focused: plan.focused,
+        system_notified,
+    };
+    let _ = app.emit(NEW_MAIL_EVENT, &event);
+    Some(event)
 }
 
 #[cfg(test)]
@@ -268,5 +445,78 @@ mod tests {
             "只数 INBOX 的：{}",
             notice.title
         );
+    }
+
+    #[test]
+    fn poll_when_unfocused_sends_system_notice() {
+        let plan = plan_new_mail(
+            "a@163.com",
+            &[report("INBOX", 3)],
+            false,
+            NewMailSource::Poll,
+        )
+        .expect("后台轮询到信应当生成提醒计划");
+        assert_eq!(plan.added, 3);
+        assert!(!plan.focused);
+        assert!(plan.send_system_notice);
+    }
+
+    #[test]
+    fn poll_when_focused_skips_system_notice_to_avoid_duplicate_alert() {
+        let plan = plan_new_mail(
+            "a@163.com",
+            &[report("INBOX", 2)],
+            true,
+            NewMailSource::Poll,
+        )
+        .expect("前台轮询到信仍应派发事件给前端气泡");
+        assert_eq!(plan.added, 2);
+        assert!(plan.focused);
+        assert!(
+            !plan.send_system_notice,
+            "前台聚焦时跳过系统横幅，交由应用内气泡提示"
+        );
+    }
+
+    #[test]
+    fn manual_sync_skips_system_notice_even_if_unfocused() {
+        let plan = plan_new_mail(
+            "a@163.com",
+            &[report("INBOX", 4)],
+            false,
+            NewMailSource::Manual,
+        )
+        .expect("手动同步到信应当返回计划供前端聚合提示");
+        assert!(!plan.send_system_notice);
+    }
+
+    #[test]
+    fn permission_state_maps_to_expected_labels() {
+        assert_eq!(permission_state_label(PermissionState::Granted), "granted");
+        assert_eq!(permission_state_label(PermissionState::Denied), "denied");
+        assert_eq!(permission_state_label(PermissionState::Prompt), "prompt");
+        assert_eq!(
+            permission_state_label(PermissionState::PromptWithRationale),
+            "prompt"
+        );
+    }
+
+    #[test]
+    fn new_mail_event_serializes_in_camel_case() {
+        let event = NewMailEvent {
+            account_id: "acc-1".to_string(),
+            email: "a@163.com".to_string(),
+            added: 2,
+            source: NewMailSource::Poll,
+            focused: true,
+            system_notified: false,
+        };
+        let value = serde_json::to_value(event).expect("序列化失败");
+        assert_eq!(value["accountId"], "acc-1");
+        assert_eq!(value["email"], "a@163.com");
+        assert_eq!(value["added"], 2);
+        assert_eq!(value["source"], "poll");
+        assert_eq!(value["focused"], true);
+        assert_eq!(value["systemNotified"], false);
     }
 }

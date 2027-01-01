@@ -52,6 +52,12 @@ import {
   setAutoCloseOnAccountSwitchEnabled,
   subscribeReadingPrefs,
 } from "../readingPrefs";
+import {
+  isMacPlatform,
+  loadHoldShortcutEnabled,
+  saveHoldShortcutEnabled,
+  subscribeHoldShortcutEnabled,
+} from "../shortcutsPlatform";
 
 /**
  * 通用与显示设置面板：控制品牌域名 Logo 头像开关、自动收信默认间隔与本地图标缓存清理。
@@ -77,6 +83,10 @@ export default function GeneralPanel({
   const [autostart, setAutostart] = useState<boolean>(false);
   const [hasPasscode, setHasPasscode] = useState<boolean>(false);
   const [passcodeInput, setPasscodeInput] = useState<string>("");
+  const mac = isMacPlatform();
+  const [holdShortcutEnabled, setHoldShortcutEnabled] = useState<boolean>(() =>
+    loadHoldShortcutEnabled(mac),
+  );
   const [autoCloseOnSwitch, setAutoCloseOnSwitch] = useState<boolean>(() =>
     isAutoCloseOnAccountSwitchEnabled(),
   );
@@ -151,6 +161,20 @@ export default function GeneralPanel({
     } catch (e) {
       setFeedback({ kind: "err", text: String(e) });
     }
+  };
+
+  useEffect(
+    () =>
+      subscribeHoldShortcutEnabled(() => {
+        setHoldShortcutEnabled(loadHoldShortcutEnabled(mac));
+      }),
+    [mac],
+  );
+
+  const handleToggleHoldShortcut = () => {
+    const next = !holdShortcutEnabled;
+    setHoldShortcutEnabled(next);
+    saveHoldShortcutEnabled(next);
   };
 
   useEffect(
@@ -764,6 +788,35 @@ export default function GeneralPanel({
                 )}
               </div>
             </div>
+          </div>
+        </section>
+      </div>
+
+      <div className="settings-block">
+        <h4 className="settings-group-label">快捷键</h4>
+        <section className="settings-group">
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">长按修饰键显示快捷键速查</div>
+              <div className="settings-row-desc">
+                {mac
+                  ? "默认关闭，避免与 macOS 系统长按 ⌘ 快捷键浮层重叠；随时可按 ? 或点击侧栏键盘图标查看全部快捷键。"
+                  : "长按左 Alt 键 0.45 秒临时显示快捷键速查浮层，松开即关；随时可按 ? 或点击侧栏键盘图标查看全部快捷键。"}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={holdShortcutEnabled}
+              aria-label="长按修饰键显示快捷键速查"
+              data-testid="hold-shortcut-switch"
+              className={
+                holdShortcutEnabled ? "settings-switch settings-switch-on" : "settings-switch"
+              }
+              onClick={handleToggleHoldShortcut}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
           </div>
         </section>
       </div>

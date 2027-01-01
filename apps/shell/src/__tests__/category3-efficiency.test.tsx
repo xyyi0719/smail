@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import NotificationsPanel from "../components/NotificationsPanel";
 import SubscriptionsModal from "../components/SubscriptionsModal";
@@ -206,7 +206,7 @@ describe("第3类验收：效率管理 8 大核心能力（#19 #22 #27 #32 #33 #
     expect(describeSendProtection("uncertain").title).toContain("不会自动重发");
   });
 
-  it("#18：按账号通知、VIP 与跨夜勿扰精准判定，样信预览即时反馈", () => {
+  it("#18：按账号通知、VIP 与跨夜勿扰精准判定，样信预览即时反馈", async () => {
     const work = makeAccount({ id: "work", email: "work@corp.com" });
     const personal = makeAccount({ id: "personal", email: "me@163.com" });
 
@@ -251,5 +251,10 @@ describe("第3类验收：效率管理 8 大核心能力（#19 #22 #27 #32 #33 #
     render(<NotificationsPanel accounts={[work, personal]} />);
     fireEvent.click(screen.getByTestId("dnd-toggle-switch"));
     expect(screen.getByTestId("notify-sim-result")).toHaveTextContent("不提醒");
+    await waitFor(() => {
+      expect(screen.getByTestId("notification-permission-status")).not.toHaveTextContent(
+        "检测中",
+      );
+    });
   });
 });

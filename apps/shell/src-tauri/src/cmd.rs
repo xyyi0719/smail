@@ -188,10 +188,12 @@ pub async fn update_account_sync_interval<R: Runtime>(
 pub struct SyncResult {
     /// 同步了几个文件夹。
     pub folders: usize,
-    /// 新拉到多少封。
+    /// 新拉到多少封（全部文件夹汇总）。
     pub added: usize,
     /// 服务器已删、清掉多少封。
     pub removed: usize,
+    /// 收件箱（INBOX）真实新增封数（排除首次同步与 epoch 切换）。
+    pub inbox_added: usize,
 }
 
 /// 同步一个账户的全部文件夹。
@@ -220,6 +222,9 @@ pub async fn sync_account<R: Runtime>(
     // 传了凭据就记进内存，供后续的「按需拉正文」「回写标记」用。
     if let Some(raw) = credential {
         state.remember_credential(&account_id, SecretValue::new(raw.into_bytes()));
+    } else {
+        // 用户主动点击「立即同步 / 重试」时，解除该账户此前因取消钥匙串弹窗触发的熔断。
+        crate::secrets::reset_keychain_access_backoff(Some(&account_id));
     }
 
     // 内存里没有就去平台钥匙串取。两处都没有 → 这个账户还没保存授权码。
@@ -257,10 +262,26 @@ pub async fn sync_account<R: Runtime>(
     let _ = app.emit(event.name(), &event);
 
     result
-        .map(|summary| SyncResult {
-            folders: summary.folders,
-            added: summary.added,
-            removed: summary.removed,
+        .map(|summary| {
+            let inbox_added = crate::notify::inbox_added(&summary.reports).unwrap_or(0);
+            if inbox_added > 0 {
+                crate::notify::notify_new_mail(
+                    &app,
+                    &account.id,
+                    &account.email,
+                    &summary.reports,
+                    crate::notify::NewMailSource::Manual,
+                );
+            } else {
+                #[cfg(desktop)]
+                crate::tray::reset_status_if_new_mail(&app);
+            }
+            SyncResult {
+                folders: summary.folders,
+                added: summary.added,
+                removed: summary.removed,
+                inbox_added,
+            }
         })
         .map_err(|e| user_error(&e))
 }
@@ -727,6 +748,17 @@ pub async fn forget_credential(
     state.forget_credential(&account_id);
 
     Ok(deleted)
+}
+
+/// 显式解除 macOS 钥匙串访问取消 / 拒绝熔断（Issue #93）。
+///
+/// 传 `account_id` 时仅重置该账号对应条目；传 `None` 时重置全部熔断条目。
+/// 返回实际清除的熔断条目数。
+#[tauri::command]
+pub fn reset_keychain_backoff(account_id: Option<String>) -> Result<usize, String> {
+    Ok(crate::secrets::reset_keychain_access_backoff(
+        account_id.as_deref(),
+    ))
 }
 
 /// 保存某个账户的 DKIM 配置（选择器 / 签名域 / 私钥）。
@@ -2032,7 +2064,7 @@ pub fn set_window_glass_effect(
             window
                 .set_effects(config)
                 .map_err(|e| format!("设置 macOS 液态玻璃材质失败：{e}"))?;
-            return Ok(true);
+            Ok(true)
         }
 
         #[cfg(windows)]
@@ -2048,7 +2080,7 @@ pub fn set_window_glass_effect(
             window
                 .set_effects(config)
                 .map_err(|e| format!("设置 Windows 毛玻璃材质失败：{e}"))?;
-            return Ok(true);
+            Ok(true)
         }
     }
 
@@ -2464,6 +2496,9 @@ pub fn set_app_lock_state(
     locked: bool,
 ) -> Result<bool, String> {
     use tauri::Emitter;
+    if locked {
+        invalidate_system_auth_context();
+    }
     state.ai.set_app_locked(locked);
     let _ = app.emit("app://lock-state", serde_json::json!({ "locked": locked }));
     Ok(locked)
@@ -2543,68 +2578,317 @@ pub struct SystemAuthResultDto {
     pub supported: bool,
     pub authenticated: bool,
     pub method: String,
+    pub status: String,
     pub message: String,
 }
 
-/// 调用系统原生身份验证（#37）：macOS 优先唤起 Touch ID / 系统密码验证框，其他平台诚实回报交由本机口令解锁。
+const SYSTEM_AUTH_REUSE_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
+
+struct SystemAuthContextCache {
+    last_success: Option<(std::time::Instant, String)>,
+}
+
+fn system_auth_cache() -> &'static std::sync::Mutex<SystemAuthContextCache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<SystemAuthContextCache>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(SystemAuthContextCache { last_success: None }))
+}
+
+#[cfg(target_os = "macos")]
+fn system_auth_gate() -> &'static tokio::sync::Mutex<()> {
+    static GATE: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+    GATE.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+/// 显式重新上锁时立即作废短时间窗内的系统认证复用状态。
+fn invalidate_system_auth_context() {
+    if let Ok(mut guard) = system_auth_cache().lock() {
+        guard.last_success = None;
+    }
+}
+
+fn reusable_auth_method(
+    last_success: Option<&(std::time::Instant, String)>,
+    now: std::time::Instant,
+    window: std::time::Duration,
+) -> Option<String> {
+    let (at, method) = last_success?;
+    if now.saturating_duration_since(*at) <= window {
+        Some(method.clone())
+    } else {
+        None
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn map_swift_auth_outcome(exit_code: Option<i32>, stdout: &str) -> SystemAuthResultDto {
+    let tag = stdout.trim();
+    match (exit_code, tag) {
+        (Some(0), _) | (_, "biometric_used") => SystemAuthResultDto {
+            supported: true,
+            authenticated: true,
+            method: "touch_id".to_string(),
+            status: "biometric_used".to_string(),
+            message: "已通过 Touch ID 验证解锁".to_string(),
+        },
+        (Some(10), _) | (_, "fallback_password") => SystemAuthResultDto {
+            supported: true,
+            authenticated: true,
+            method: "macos_password".to_string(),
+            status: "fallback_password".to_string(),
+            message: "已通过 macOS 系统密码验证解锁".to_string(),
+        },
+        (Some(1), _) | (_, "cancelled") => SystemAuthResultDto {
+            supported: true,
+            authenticated: false,
+            method: "macos_local_auth".to_string(),
+            status: "cancelled".to_string(),
+            message: "已取消 Touch ID 验证，可再次使用指纹或输入本机解锁口令解锁。".to_string(),
+        },
+        (Some(2), _) | (_, "unavailable") => SystemAuthResultDto {
+            supported: false,
+            authenticated: false,
+            method: "passcode".to_string(),
+            status: "unavailable".to_string(),
+            message: "当前系统环境不可用 Touch ID 或系统密码验证，请使用本机解锁口令。".to_string(),
+        },
+        _ => SystemAuthResultDto {
+            supported: true,
+            authenticated: false,
+            method: "macos_local_auth".to_string(),
+            status: "failed".to_string(),
+            message: "系统身份验证未通过，可再次使用 Touch ID 或输入本机解锁口令解锁。".to_string(),
+        },
+    }
+}
+
+#[cfg(target_os = "macos")]
+const MACOS_LOCAL_AUTH_SWIFT: &str = r#"
+import LocalAuthentication
+import Foundation
+
+let reason = ProcessInfo.processInfo.environment["SMAIL_AUTH_REASON"] ?? "验证身份以解锁 Smail"
+let ctx = LAContext()
+ctx.touchIDAuthenticationAllowableReuseDuration = 5
+let sem = DispatchSemaphore(value: 0)
+
+var bioErr: NSError?
+if ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &bioErr) {
+    var shouldFallback = false
+    var exitCode: Int32 = 3
+    var status = "failed"
+    ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, err in
+        defer { sem.signal() }
+        if ok {
+            status = "biometric_used"
+            exitCode = 0
+            return
+        }
+        let code = (err as NSError?)?.code ?? -1
+        if code == LAError.userCancel.rawValue
+            || code == LAError.systemCancel.rawValue
+            || code == LAError.appCancel.rawValue {
+            status = "cancelled"
+            exitCode = 1
+            return
+        }
+        if code == LAError.userFallback.rawValue
+            || code == LAError.biometryNotAvailable.rawValue
+            || code == LAError.biometryNotEnrolled.rawValue
+            || code == LAError.biometryLockout.rawValue {
+            shouldFallback = true
+            return
+        }
+        status = "failed"
+        exitCode = 3
+    }
+    sem.wait()
+    if !shouldFallback {
+        print(status)
+        exit(exitCode)
+    }
+}
+
+let fbCtx = LAContext()
+var fbErr: NSError?
+if fbCtx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &fbErr) {
+    var fbCode: Int32 = 3
+    var fbStatus = "failed"
+    fbCtx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, err in
+        defer { sem.signal() }
+        if ok {
+            fbStatus = "fallback_password"
+            fbCode = 10
+            return
+        }
+        let code = (err as NSError?)?.code ?? -1
+        if code == LAError.userCancel.rawValue
+            || code == LAError.systemCancel.rawValue
+            || code == LAError.appCancel.rawValue {
+            fbStatus = "cancelled"
+            fbCode = 1
+            return
+        }
+        fbStatus = "failed"
+        fbCode = 3
+    }
+    sem.wait()
+    print(fbStatus)
+    exit(fbCode)
+} else {
+    print("unavailable")
+    exit(2)
+}
+"#;
+
+/// 调用系统原生身份验证（#37 / #93）：
+/// - macOS 优先唤起 Touch ID，无硬件/未录入/选择回退时平滑切换至系统密码；
+/// - 同一解锁动作串行合并，且短时间窗内复用有效认证上下文（显式重新上锁会立即作废）；
+/// - 脱敏记录验证状态结果（`biometric_used` / `fallback_password` / `cancelled` / `unavailable`）。
 #[tauri::command]
 pub async fn authenticate_system_user(reason: String) -> Result<SystemAuthResultDto, String> {
     #[cfg(target_os = "macos")]
     {
-        let prompt = if reason.trim().is_empty() {
-            "验证身份以解锁 Smail"
-        } else {
-            reason.trim()
+        let _gate = system_auth_gate().lock().await;
+        if let Ok(guard) = system_auth_cache().lock()
+            && let Some(method) = reusable_auth_method(
+                guard.last_success.as_ref(),
+                std::time::Instant::now(),
+                SYSTEM_AUTH_REUSE_WINDOW,
+            )
+        {
+            tracing::info!(
+                stage = "local_auth",
+                status = "reused_context",
+                method = %method,
+                "复用短时间窗内有效的系统身份验证上下文"
+            );
+            return Ok(SystemAuthResultDto {
+                supported: true,
+                authenticated: true,
+                method,
+                status: "reused_context".to_string(),
+                message: "已复用有效系统身份验证状态".to_string(),
+            });
         }
-        .replace('"', "\\\"");
-        let swift_script = format!(
-            "import LocalAuthentication; import Foundation; \
-             let ctx = LAContext(); var err: NSError?; \
-             if ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) {{ \
-               let sem = DispatchSemaphore(value: 0); var ok = false; \
-               ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: \"{prompt}\") {{ s, _ in ok = s; sem.signal() }}; \
-               sem.wait(); exit(ok ? 0 : 1) \
-             }} else {{ exit(2) }}"
-        );
+
+        let prompt = if reason.trim().is_empty() {
+            "验证身份以解锁 Smail".to_string()
+        } else {
+            reason.trim().to_string()
+        };
         let output = tokio::task::spawn_blocking(move || {
             std::process::Command::new("swift")
-                .args(["-e", &swift_script])
+                .args(["-e", MACOS_LOCAL_AUTH_SWIFT])
+                .env("SMAIL_AUTH_REASON", prompt)
                 .output()
         })
         .await
         .map_err(|e| format!("调用系统验证失败：{e}"))?;
 
-        return match output {
-            Ok(out) if out.status.success() => Ok(SystemAuthResultDto {
-                supported: true,
-                authenticated: true,
-                method: "macos_local_auth".to_string(),
-                message: "已通过 macOS 系统身份验证".to_string(),
-            }),
-            Ok(out) if out.status.code() == Some(1) => Ok(SystemAuthResultDto {
-                supported: true,
-                authenticated: false,
-                method: "macos_local_auth".to_string(),
-                message: "系统身份验证已取消或未通过".to_string(),
-            }),
-            _ => Ok(SystemAuthResultDto {
+        let result = match output {
+            Ok(out) => {
+                map_swift_auth_outcome(out.status.code(), &String::from_utf8_lossy(&out.stdout))
+            }
+            Err(_) => SystemAuthResultDto {
                 supported: false,
                 authenticated: false,
                 method: "passcode".to_string(),
-                message: "当前系统环境不可用生物识别，请使用本机解锁口令".to_string(),
-            }),
+                status: "unavailable".to_string(),
+                message: "当前系统环境无法调用 Touch ID 或系统密码验证，请使用本机解锁口令。"
+                    .to_string(),
+            },
         };
+
+        if result.authenticated
+            && let Ok(mut guard) = system_auth_cache().lock()
+        {
+            guard.last_success = Some((std::time::Instant::now(), result.method.clone()));
+        }
+
+        tracing::info!(
+            stage = "local_auth",
+            status = %result.status,
+            method = %result.method,
+            authenticated = result.authenticated,
+            "完成 macOS 应用锁系统身份验证"
+        );
+        return Ok(result);
     }
 
     #[cfg(not(target_os = "macos"))]
     {
         let _ = reason;
+        let _ = SYSTEM_AUTH_REUSE_WINDOW;
+        let _ = reusable_auth_method;
         Ok(SystemAuthResultDto {
             supported: false,
             authenticated: false,
             method: "passcode".to_string(),
-            message: "当前桌面环境不支持原生生物识别，请使用本机解锁口令".to_string(),
+            status: "unavailable".to_string(),
+            message: "当前桌面环境不支持原生生物识别，请使用本机解锁口令。".to_string(),
         })
+    }
+}
+
+#[cfg(test)]
+mod system_auth_tests {
+    use super::*;
+
+    #[test]
+    fn maps_swift_auth_exit_codes_and_tags_accurately() {
+        let bio = map_swift_auth_outcome(Some(0), "biometric_used\n");
+        assert!(bio.supported && bio.authenticated);
+        assert_eq!(bio.status, "biometric_used");
+        assert_eq!(bio.method, "touch_id");
+
+        let fb = map_swift_auth_outcome(Some(10), "fallback_password\n");
+        assert!(fb.supported && fb.authenticated);
+        assert_eq!(fb.status, "fallback_password");
+        assert_eq!(fb.method, "macos_password");
+
+        let cancel = map_swift_auth_outcome(Some(1), "cancelled\n");
+        assert!(cancel.supported && !cancel.authenticated);
+        assert_eq!(cancel.status, "cancelled");
+        assert!(cancel.message.contains("已取消 Touch ID"));
+
+        let unavail = map_swift_auth_outcome(Some(2), "unavailable\n");
+        assert!(!unavail.supported && !unavail.authenticated);
+        assert_eq!(unavail.status, "unavailable");
+
+        let failed = map_swift_auth_outcome(Some(3), "failed\n");
+        assert!(failed.supported && !failed.authenticated);
+        assert_eq!(failed.status, "failed");
+    }
+
+    #[test]
+    fn reuse_window_respects_expiration_and_manual_invalidation() {
+        let now = std::time::Instant::now();
+        let fresh = (now, "touch_id".to_string());
+        assert_eq!(
+            reusable_auth_method(
+                Some(&fresh),
+                now + std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(5),
+            ),
+            Some("touch_id".to_string())
+        );
+        assert_eq!(
+            reusable_auth_method(
+                Some(&fresh),
+                now + std::time::Duration::from_secs(6),
+                std::time::Duration::from_secs(5),
+            ),
+            None
+        );
+
+        if let Ok(mut guard) = system_auth_cache().lock() {
+            guard.last_success = Some((std::time::Instant::now(), "touch_id".to_string()));
+        }
+        invalidate_system_auth_context();
+        if let Ok(guard) = system_auth_cache().lock() {
+            assert!(guard.last_success.is_none());
+        }
     }
 }
 
@@ -2628,4 +2912,18 @@ pub fn update_live_activity_status(
         }),
     );
     Ok(())
+}
+
+/// 查询当前系统通知权限状态（`granted` / `denied` / `prompt` / `unsupported`）。
+#[tauri::command]
+pub fn get_notification_permission_status<R: Runtime>(app: AppHandle<R>) -> String {
+    crate::notify::query_permission_status(&app)
+}
+
+/// 主动申请通知权限（如尚未授权）并发送一条测试系统通知横幅。
+#[tauri::command]
+pub fn send_test_notification<R: Runtime>(
+    app: AppHandle<R>,
+) -> crate::notify::TestNotificationResult {
+    crate::notify::send_test_notification(&app)
 }

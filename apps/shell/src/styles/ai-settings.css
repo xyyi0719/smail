@@ -1,0 +1,770 @@
+/* ===========================================================================
+   「设置 → AI」分组布局样式（Issue #92）
+   约束：
+   1. 全部颜色与圆角引用 tokens.css 变量，零硬编码 hex / rgb。
+   2. 兼容 Android WebView 83：禁用 color-mix()、flex gap、inset、:has()。
+   3. 统一使用 .ais-* 前缀，避免影响其他设置面板共用样式。
+   =========================================================================== */
+
+/* ---- 首屏摘要条 ---- */
+.ais-overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-canvas);
+}
+.ais-overview-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  flex: 1 1 320px;
+  min-width: 0;
+  margin-bottom: -6px;
+}
+.ais-overview-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 112px;
+  max-width: 100%;
+  margin-right: 22px;
+  margin-bottom: 6px;
+}
+.ais-overview-item:last-child {
+  margin-right: 12px;
+}
+.ais-overview-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  line-height: 1.35;
+}
+.ais-overview-value {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.4;
+  word-break: break-word;
+}
+.ais-overview-value svg {
+  flex: none;
+  margin-right: 5px;
+}
+.ais-overview-mono {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+.ais-overview-source-ctrl {
+  flex: none;
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+}
+.ais-overview-source-ctrl .settings-select {
+  min-width: 148px;
+  height: 32px;
+  font-size: 12.5px;
+}
+
+/* ---- 语义状态文字与徽标（始终图标 + 文字双重标识） ---- */
+.ais-state-ok {
+  color: var(--success);
+}
+.ais-state-warn {
+  color: var(--warning);
+}
+.ais-state-err {
+  color: var(--danger);
+}
+.ais-state-muted {
+  color: var(--text-secondary);
+}
+.ais-state-busy {
+  color: var(--brand);
+}
+
+.ais-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.ais-badge svg {
+  flex: none;
+  margin-right: 4px;
+}
+.ais-badge-active {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.ais-badge-detected {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ais-badge-missing {
+  background: var(--wash);
+  color: var(--text-tertiary);
+}
+.ais-badge-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.ais-badge-err {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ---- 分组标题栏 ---- */
+.ais-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.ais-section-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  margin-right: 10px;
+}
+.ais-section-head .settings-group-label {
+  margin-bottom: 0;
+  margin-right: 8px;
+}
+.ais-section-meta {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.ais-compact-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s, opacity 0.12s;
+}
+.ais-compact-btn svg {
+  flex: none;
+  margin-right: 5px;
+}
+.ais-compact-btn:hover:not(:disabled) {
+  background: var(--wash);
+  border-color: var(--text-tertiary);
+}
+.ais-compact-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ais-compact-btn-primary {
+  border-color: transparent;
+  background: var(--brand);
+  color: var(--primary-foreground);
+}
+.ais-compact-btn-primary:hover:not(:disabled) {
+  background: var(--brand-hover);
+  border-color: transparent;
+}
+.ais-compact-btn-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ---- 分组一：本机 Agent 独立卡片列表 ---- */
+.ais-agent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ais-agent-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 13px 16px;
+  transition: background-color 0.12s;
+}
+.ais-agent-card + .ais-agent-card {
+  border-top: 1px solid var(--line);
+}
+.ais-agent-card[data-active="true"] {
+  box-shadow: inset 3px 0 0 var(--brand);
+  background: var(--surface-paper);
+}
+.ais-agent-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 14px;
+}
+.ais-agent-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: -4px;
+}
+.ais-agent-icon {
+  flex: none;
+  margin-right: 7px;
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+}
+.ais-agent-card[data-active="true"] .ais-agent-icon {
+  color: var(--brand);
+}
+.ais-agent-name {
+  margin-right: 8px;
+  margin-bottom: 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+.ais-agent-title-row .ais-badge {
+  margin-bottom: 4px;
+}
+.ais-agent-meta {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+.ais-agent-meta-line {
+  word-break: break-all;
+}
+.ais-agent-meta-mono {
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.ais-agent-actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 260px;
+}
+.ais-agent-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: -6px;
+}
+.ais-agent-btn-row > * {
+  margin-left: 6px;
+  margin-bottom: 6px;
+}
+.ais-agent-btn-row > *:first-child {
+  margin-left: 0;
+}
+.ais-empty-row {
+  padding: 16px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+/* ---- 就地测试结果（紧贴按钮旁显示） ---- */
+.ais-inline-status {
+  display: inline-flex;
+  align-items: flex-start;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  line-height: 1.45;
+  word-break: break-word;
+  max-width: 100%;
+}
+.ais-inline-status svg {
+  flex: none;
+  margin: 2px 5px 0 0;
+}
+.ais-inline-status-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.ais-inline-status-err {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.ais-inline-status-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.ais-inline-status-bar {
+  margin-top: 0;
+  margin-left: 8px;
+  margin-bottom: 6px;
+}
+
+/* ---- 折叠区：自定义 CLI 路径（备用） ---- */
+.ais-disclosure {
+  border-top: 1px solid var(--line);
+}
+.ais-disclosure-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s, color 0.12s;
+}
+.ais-disclosure-toggle:hover {
+  background: var(--wash);
+  color: var(--text-primary);
+}
+.ais-disclosure-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+.ais-disclosure-left {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.ais-disclosure-left svg {
+  flex: none;
+  margin-right: 6px;
+  color: var(--text-tertiary);
+}
+.ais-disclosure-hint {
+  margin-left: 12px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.ais-disclosure-body {
+  padding: 0 16px 14px;
+}
+.ais-disclosure-desc {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+/* ---- 分组二：自定义 API 表单 ---- */
+.ais-card-intro {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.ais-form-rows {
+  padding: 4px 16px;
+}
+.ais-form-row {
+  display: flex;
+  align-items: flex-start;
+  padding: 11px 0;
+}
+.ais-form-row + .ais-form-row {
+  border-top: 1px solid var(--line);
+}
+.ais-form-label {
+  flex: 0 0 116px;
+  padding-top: 7px;
+  margin-right: 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.ais-form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ais-form-control > .settings-input {
+  width: 100%;
+}
+.ais-row-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: -6px;
+}
+.ais-row-inline > * {
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+.ais-row-inline > *:last-child {
+  margin-right: 0;
+}
+.ais-row-inline > .settings-input {
+  flex: 1 1 180px;
+  min-width: 140px;
+}
+.ais-row-inline > .settings-select {
+  max-width: 100%;
+}
+.ais-key-state-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: -6px;
+}
+.ais-key-state-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-right: 10px;
+  margin-bottom: 6px;
+}
+.ais-key-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.ais-key-state-actions > * + * {
+  margin-left: 6px;
+}
+.ais-key-input-wrap {
+  margin-top: 8px;
+}
+.ais-field-hint {
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-tertiary);
+}
+.ais-model-select-row {
+  margin-top: 8px;
+}
+.ais-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-canvas);
+  margin-bottom: -6px;
+}
+.ais-card-actions > .vault-primary-btn,
+.ais-card-actions > .vault-secondary-btn {
+  margin-right: 8px;
+  margin-bottom: 6px;
+}
+
+/* ---- 分组三：MCP 工具接入 ---- */
+.ais-endpoint-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+}
+.ais-endpoint-code {
+  margin-right: 8px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--wash);
+  color: var(--text-primary);
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  word-break: break-all;
+}
+.ais-scope-label {
+  margin-top: 10px;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.ais-scope-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: -6px;
+}
+.ais-scope-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  margin-right: 6px;
+  margin-bottom: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface-canvas);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.12s, background-color 0.12s, color 0.12s;
+}
+.ais-scope-chip svg {
+  flex: none;
+  margin-right: 5px;
+}
+.ais-scope-chip:hover {
+  border-color: var(--text-tertiary);
+  color: var(--text-primary);
+}
+.ais-scope-chip-active,
+.ais-scope-chip-active:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+.ais-grant-box {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface-canvas);
+}
+.ais-grant-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.ais-grant-title {
+  margin-right: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.ais-grant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ais-grant-actions > * + * {
+  margin-left: 6px;
+}
+.ais-grant-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface-paper);
+  color: var(--text-primary);
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.ais-grant-sublabel {
+  margin: 8px 0 4px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.ais-client-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.ais-client-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+}
+.ais-client-item + .ais-client-item {
+  border-top: 1px solid var(--line);
+}
+.ais-client-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-right: 10px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+.ais-client-name {
+  font-weight: 600;
+  margin-right: 8px;
+}
+.ais-client-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-left: 8px;
+}
+
+/* ---- 分组四：安全与邮箱权限 ---- */
+.ais-account-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.ais-account-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  background: var(--surface-canvas);
+}
+.ais-account-item + .ais-account-item {
+  border-top: 1px solid var(--line);
+}
+.ais-account-check {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-right: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.ais-account-check input {
+  flex: none;
+  margin: 0 10px 0 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--brand);
+}
+.ais-account-email {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.ais-account-state {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.ais-privacy-note {
+  display: flex;
+  align-items: flex-start;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-canvas);
+}
+.ais-privacy-icon {
+  flex: none;
+  margin: 2px 10px 0 0;
+  color: var(--text-secondary);
+}
+.ais-privacy-list {
+  margin: 0;
+  padding: 0 0 0 16px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+/* ---- 旋转加载图标 ---- */
+@keyframes ais-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ais-spin {
+  animation: ais-spin 0.9s linear infinite;
+}
+
+/* ---- 窄屏与移动端适配（≤760px） ---- */
+@media (max-width: 760px) {
+  .ais-overview {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ais-overview-source-ctrl {
+    margin-top: 10px;
+  }
+  .ais-overview-source-ctrl .settings-select {
+    width: 100%;
+    max-width: none;
+  }
+  .ais-agent-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ais-agent-main {
+    margin-right: 0;
+  }
+  .ais-agent-actions {
+    align-items: flex-start;
+    max-width: none;
+    margin-top: 10px;
+  }
+  .ais-agent-btn-row {
+    justify-content: flex-start;
+  }
+  .ais-form-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ais-form-label {
+    flex: none;
+    padding-top: 0;
+    margin-right: 0;
+    margin-bottom: 6px;
+  }
+  .ais-inline-status-bar {
+    margin-left: 0;
+    margin-top: 4px;
+    width: 100%;
+  }
+  .ais-disclosure-hint {
+    display: none;
+  }
+  .ais-card-actions {
+    align-items: flex-start;
+  }
+}
+
+/* ---- 高对比度模式 ---- */
+@media (forced-colors: active) {
+  .ais-agent-card[data-active="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .ais-badge,
+  .ais-inline-status,
+  .ais-scope-chip-active,
+  .ais-compact-btn {
+    border: 1px solid ButtonText;
+  }
+  .ais-disclosure-toggle:focus-visible,
+  .ais-scope-chip:focus-visible,
+  .ais-compact-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

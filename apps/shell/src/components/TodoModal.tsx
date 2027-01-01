@@ -9,6 +9,10 @@ import {
 } from "../efficiency";
 import { showToast } from "../toast";
 import { updateTodoItem, type MailTodo } from "../todoAndContacts";
+import {
+  sanitizeDisplaySender,
+  sanitizeDisplaySubject,
+} from "../headerSanitizer";
 
 interface Props {
   open: boolean;
@@ -119,9 +123,11 @@ export default function TodoModal({
                 )}
               </button>
               <div className="att-center-info">
-                <div className="att-center-name">{item.title}</div>
+                <div className="att-center-name">
+                  {sanitizeDisplaySubject(item.title, "（无主题邮件）")}
+                </div>
                 <div className="att-center-meta">
-                  <span>来自 {item.sender}</span>
+                  <span>来自 {sanitizeDisplaySender(item.sender, null)}</span>
                   {item.dueAt && (
                     <span> · {new Date(item.dueAt).toLocaleString()}</span>
                   )}
