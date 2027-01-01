@@ -63,6 +63,8 @@ export interface BackendOptions {
   resendError?: Error | null;
   /** `save_draft` 抛这个错。 */
   saveDraftError?: Error | null;
+  /** `delete_draft` 抛这个错。 */
+  deleteDraftError?: Error | null;
   /**
    * 假后端「读文件」得到的文件大小（按绝对路径查）。
    *
@@ -127,6 +129,8 @@ export interface Backend {
   resendError: Error | null;
   /** `save_draft` 抛这个错。 */
   saveDraftError: Error | null;
+  /** `delete_draft` 抛这个错。 */
+  deleteDraftError: Error | null;
   /** 已经存过的草稿（按 `list_drafts` 的口径存着）。 */
   drafts: DraftDto[];
   /** 草稿全文（`get_draft` 的返回），按 id 存。 */
@@ -243,6 +247,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
     resendDetail: options.resendDetail ?? null,
     resendError: options.resendError ?? null,
     saveDraftError: options.saveDraftError ?? null,
+    deleteDraftError: options.deleteDraftError ?? null,
     drafts: [],
     draftDetails: new Map<string, DraftDetail>(),
     sentDrafts: [],
@@ -718,6 +723,19 @@ export function createBackend(options: BackendOptions = {}): Backend {
         ...detail,
         attachments: detail.attachments.map((one) => ({ ...one })),
       };
+    },
+    delete_draft: (args) => {
+      if (backend.deleteDraftError) {
+        throw backend.deleteDraftError;
+      }
+      const id = String(args.id);
+      const before = backend.drafts.length;
+      backend.drafts = backend.drafts.filter((one) => !(one.id === id && one.state === "draft"));
+      const deleted = backend.drafts.length < before;
+      if (deleted) {
+        backend.draftDetails.delete(id);
+      }
+      return deleted;
     },
     send_message: (args) => {
       if (backend.sendError) {

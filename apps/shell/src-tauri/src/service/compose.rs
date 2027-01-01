@@ -610,6 +610,14 @@ impl ComposeService {
         send_queue_dao::withdraw_to_draft(&self.pool, id, now).await
     }
 
+    /// 删除一条尚未发送的草稿（仅 `draft` 状态可删）。
+    ///
+    /// 用于用户明确点击「丢弃草稿」时清理自动保存产生的残留草稿，
+    /// 绝不会影响已排队、发送中、已发出或结果未确认的记录，也不会碰本地附件源文件。
+    pub async fn delete_draft(&self, id: &str) -> AppResult<bool> {
+        send_queue_dao::delete_draft(&self.pool, id).await
+    }
+
     /// 列出某账户还**没发出去**的信（草稿 / 已排队 / 结果未确认）。
     pub async fn list_pending(&self, account_id: &str) -> AppResult<Vec<DraftDto>> {
         let entries = send_queue_dao::list_entries(&self.pool, account_id).await?;

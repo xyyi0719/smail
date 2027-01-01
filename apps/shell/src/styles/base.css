@@ -218,6 +218,31 @@ select:focus-visible {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.btn-danger-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--danger-soft);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--danger);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+.btn-danger-ghost:hover:not(:disabled) {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+.btn-danger-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 /* ---- 通用表单字段 ---- */
 .field {
@@ -241,107 +266,7 @@ select:focus-visible {
   color: var(--text-tertiary);
 }
 
-/* ---- 全局左下角浮层 Toast 栈（z-index: 95，高于所有模态弹窗，不推挤主布局） ---- */
-.toast-stack {
-  position: fixed;
-  left: 16px;
-  bottom: 16px;
-  z-index: 95;
-  display: flex;
-  flex-direction: column;
-  max-width: min(400px, calc(100vw - 32px));
-  pointer-events: none;
-}
-@media (max-width: 760px) {
-  .toast-stack {
-    top: calc(var(--statusbar-h, 0px) + 10px);
-    right: 12px;
-    bottom: auto;
-    left: 12px;
-    max-width: none;
-  }
-}
-.toast-stack > * + * {
-  margin-top: 8px;
-}
-
-.app-error,
-.app-notice {
-  pointer-events: auto;
-  display: flex;
-  align-items: flex-start;
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line-strong);
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-  box-shadow: var(--shadow-float);
-  font-size: 13px;
-  line-height: 1.5;
-}
-.app-notice-icon {
-  flex: none;
-  margin: 2px 8px 0 0;
-}
-.app-notice-text {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.app-notice-action {
-  flex: none;
-  margin-left: 8px;
-  padding: 2px 8px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--brand-soft);
-  color: var(--brand);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.app-notice-action:hover {
-  background: var(--brand);
-  color: #ffffff;
-}
-.app-notice-close {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin: -1px -2px -1px 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-}
-.app-notice-close:hover {
-  background: var(--wash);
-  color: var(--text-primary);
-}
-
-.app-error,
-.app-notice-error {
-  border-color: var(--danger-soft);
-  background: var(--surface-elevated);
-  color: var(--danger);
-}
-.app-notice-ok .app-notice-icon {
-  color: var(--success);
-}
-.app-notice-info .app-notice-icon {
-  color: var(--brand);
-}
-.app-notice-warn,
-.app-notice-unknown {
-  border-color: var(--warning-soft);
-  color: var(--warning);
-}
+/* ---- 全局 Toast 样式已收口至 styles/toast.css（唯一事实源：右上角自动淡入淡出浮层气泡） ---- */
 
 /* ---- 二次确认弹窗（z-index: 80 / 81） ---- */
 .confirm-overlay {
@@ -384,10 +309,30 @@ select:focus-visible {
 .confirm-actions {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   margin-top: 18px;
 }
 .confirm-actions > * + * {
   margin-left: 8px;
+}
+.confirm-actions-split {
+  justify-content: space-between;
+}
+.confirm-actions-group {
+  display: flex;
+  align-items: center;
+}
+.confirm-actions-group > * + * {
+  margin-left: 8px;
+}
+.confirm-error {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 /* ---- 快捷键速查弹层（z-index: 80 / 81） ---- */
@@ -559,13 +504,6 @@ select:focus-visible {
 
 /* ---- WebView 83 窄屏适配 ---- */
 @media (max-width: 760px) {
-  .toast-stack {
-    top: calc(var(--statusbar-h, 0px) + 10px);
-    left: 12px;
-    right: 12px;
-    bottom: auto;
-    max-width: none;
-  }
   .welcome-card {
     padding: 28px 20px;
   }

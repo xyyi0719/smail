@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import * as tauriEvent from "@tauri-apps/api/event";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
-  AlertCircle,
-  AlertTriangle,
   Archive,
-  CheckCircle2,
   CheckSquare,
   ChevronDown,
   CloudUpload,
@@ -13,7 +11,6 @@ import {
   Columns3,
   Flag,
   FolderInput,
-  Info,
   Mail,
   MailOpen,
   Plus,
@@ -25,14 +22,16 @@ import {
   Square,
   Star,
   Trash2,
-  X,
 } from "./components/icons";
 import FolderNav from "./components/FolderNav";
 import MobileTabBar from "./components/MobileTabBar";
 import MobileSelectSheet from "./components/MobileSelectSheet";
 import MobileSearch from "./components/MobileSearch";
 import MobileMailboxSheet from "./components/MobileMailboxSheet";
-import ComposePanel, { type ComposeSeed } from "./components/ComposePanel";
+import ComposePanel, {
+  type ComposeSeed,
+  type RedockComposePayload,
+} from "./components/ComposePanel";
 import ConfirmDialog from "./components/ConfirmDialog";
 import MessageList from "./components/MessageList";
 import MessageView from "./components/MessageView";
@@ -50,6 +49,8 @@ import {
   sanitizeDisplaySubject,
 } from "./headerSanitizer";
 import AppLockOverlay from "./components/AppLockOverlay";
+import ToastViewport from "./components/ToastViewport";
+import { dismissToast, showToast, type ToastAction } from "./toast";
 import {
   loadDesktopPrefs,
   resolveReplyIdentity,
@@ -162,8 +163,6 @@ type OpsChangedEvent = {
   payload?: { account_id?: string };
 };
 
-type ToastAction = { label: string; onClick: () => void };
-
 function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("accounts");
@@ -218,6 +217,14 @@ function App() {
   );
   const [todos, setTodos] = useState<MailTodo[]>(() => loadTodos());
   const [composeInitialDraftId, setComposeInitialDraftId] = useState<string | null>(null);
+  const [composeRedockSnapshot, setComposeRedockSnapshot] =
+    useState<RedockComposePayload | null>(null);
+  const [composeCloseSeq, setComposeCloseSeq] = useState(0);
+  const [pendingRedock, setPendingRedock] = useState<RedockComposePayload | null>(null);
+  const composeDirtyRef = useRef(false);
+  const composeAccountIdRef = useRef<string | null>(null);
+  const composeDraftIdRef = useRef<string | null>(null);
+  const composeSaveHandlerRef = useRef<(() => Promise<string | null>) | null>(null);
   const [appLocked, setAppLocked] = useState(false);
   const [desktopPrefs, setDesktopPrefs] = useState(() => loadDesktopPrefs());
   const startupAppliedRef = useRef(false);
@@ -240,21 +247,43 @@ function App() {
     void invoke("set_app_lock_state", { locked: nextLocked }).catch(() => undefined);
   }, []);
 
-  // #37 跨窗口应用锁同步 + 闲置自动锁定 + 离开切后台自动锁定
+  // #37 跨窗口应用锁同步 + 闲置自动锁定 + 离开切后台自动锁定 + #96 独立窗「放回右栏」接管与现场保护
   useEffect(() => {
     let unlistenLock: UnlistenFn | null = null;
     let unlistenRedock: UnlistenFn | null = null;
+    const emitRedockResult = async (requestId: string | undefined, accepted: boolean, reason?: string) => {
+      if (!requestId) return;
+      try {
+        if (typeof tauriEvent.emit === "function") {
+          await tauriEvent.emit("app://redock-compose-result", { requestId, accepted, reason });
+        }
+      } catch {
+        // 测试 mock 未提供 emit 时忽略
+      }
+    };
     void listen<{ locked: boolean }>("app://lock-state", (ev) => {
       setAppLocked(Boolean(ev.payload?.locked));
     }).then((fn) => {
       unlistenLock = fn;
     });
-    void listen<{ accountId: string; draftId?: string | null }>("app://redock-compose", (ev) => {
-      if (ev.payload?.accountId) {
-        setComposeSeed(null);
-        setComposeInitialDraftId(ev.payload.draftId ?? null);
-        setComposeAccountId(ev.payload.accountId);
+    void listen<RedockComposePayload>("app://redock-compose", (ev) => {
+      const payload = ev.payload;
+      if (!payload?.accountId) return;
+      void invoke("focus_main_window").catch(() => undefined);
+      const currentComposeId = composeAccountIdRef.current;
+      const isSameDraft =
+        payload.draftId !== null &&
+        payload.draftId !== undefined &&
+        payload.draftId === composeDraftIdRef.current;
+      if (currentComposeId && composeDirtyRef.current && !isSameDraft) {
+        setPendingRedock(payload);
+        return;
       }
+      setComposeSeed(null);
+      setComposeInitialDraftId(payload.draftId ?? null);
+      setComposeRedockSnapshot(payload);
+      setComposeAccountId(payload.accountId);
+      void emitRedockResult(payload.requestId, true);
     }).then((fn) => {
       unlistenRedock = fn;
     });
@@ -366,10 +395,30 @@ function App() {
   }, []);
 
   const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [noticeAction, setNoticeAction] = useState<ToastAction | null>(null);
+  const setError = useCallback((next: string | null) => {
+    if (next) {
+      showToast({
+        kind: "error",
+        text: `操作失败：${next}`,
+        id: "app-error",
+        testId: "app-error",
+      });
+    } else {
+      dismissToast("app-error");
+    }
+  }, []);
+  const setAttachmentError = useCallback((next: string | null) => {
+    if (next) {
+      showToast({
+        kind: "error",
+        text: `附件：${next}`,
+        id: "attachment-error",
+        testId: "attachment-error",
+      });
+    } else {
+      dismissToast("attachment-error");
+    }
+  }, []);
   const [syncStates, setSyncStates] = useState<Record<string, SyncState>>({});
   const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
   const [lastSyncAtByAccount, setLastSyncAtByAccount] = useState<Record<string, number>>(() =>
@@ -379,17 +428,6 @@ function App() {
   const recordLastSyncAt = useCallback((targetAccountId: string, epochMs: number = Date.now()) => {
     setLastSyncAtByAccount((prev) => persistLastSyncAt(prev, targetAccountId, epochMs));
   }, []);
-
-  useEffect(() => {
-    if (notice === null || (notice.kind !== "ok" && notice.kind !== "info")) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setNotice(null);
-      setNoticeAction(null);
-    }, 6_000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   const [accountId, setAccountId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -427,6 +465,12 @@ function App() {
 
   const [composeAccountId, setComposeAccountId] = useState<string | null>(null);
   const [composeSeed, setComposeSeed] = useState<ComposeSeed | null>(null);
+  useEffect(() => {
+    composeAccountIdRef.current = composeAccountId;
+  }, [composeAccountId]);
+  useEffect(() => {
+    composeDraftIdRef.current = composeRedockSnapshot?.draftId ?? composeInitialDraftId ?? null;
+  }, [composeRedockSnapshot, composeInitialDraftId]);
   const [pendingOpen, setPendingOpen] = useState<SearchHit | null>(null);
 
   /** 当前打开邮件的正文缓存（仅用于快捷键 r/a/f 引用原正文）。 */
@@ -539,8 +583,13 @@ function App() {
   }, []);
 
   const showNotice = useCallback((next: Notice, action?: ToastAction) => {
-    setNotice(next);
-    setNoticeAction(action ?? null);
+    showToast({
+      kind: next.kind,
+      text: next.text,
+      action,
+      id: "app-notice",
+      testId: "app-notice",
+    });
   }, []);
 
   /**
@@ -2498,6 +2547,7 @@ function App() {
             )
           : null;
       setComposeInitialDraftId(null);
+      setComposeRedockSnapshot(null);
       setComposeSeed({
         ...baseSeed,
         ...(idRes?.alias && idRes.canSend ? { fromAlias: idRes.alias.email } : {}),
@@ -2539,6 +2589,7 @@ function App() {
             )
           : null;
       setComposeInitialDraftId(null);
+      setComposeRedockSnapshot(null);
       setComposeSeed({
         ...baseSeed,
         ...(idRes?.alias && idRes.canSend ? { fromAlias: idRes.alias.email } : {}),
@@ -2595,8 +2646,7 @@ function App() {
         return true;
       }
       if (composeAccountId) {
-        setComposeAccountId(null);
-        setComposeInitialDraftId(null);
+        setComposeCloseSeq((n) => n + 1);
         return true;
       }
       if (aiSidebarOpen) {
@@ -2668,6 +2718,8 @@ function App() {
   const openCompose = useCallback(() => {
     if (!accountId) return;
     setComposeSeed(null);
+    setComposeInitialDraftId(null);
+    setComposeRedockSnapshot(null);
     setComposeAccountId(accountId);
   }, [accountId]);
 
@@ -2695,7 +2747,7 @@ function App() {
       void runSharedUpdateCheck()
         .then((res) => {
           if (!disposed && res?.hasUpdate) {
-            setNotice({
+            showNotice({
               kind: "info",
               text: `发现新版本 v${res.latestVersion}，可在「设置 → 关于」中下载更新`,
             });
@@ -2853,6 +2905,8 @@ function App() {
           if (accountId !== null) {
             event.preventDefault();
             setComposeSeed(null);
+            setComposeInitialDraftId(null);
+            setComposeRedockSnapshot(null);
             setComposeAccountId(accountId);
           }
           return;
@@ -2874,12 +2928,13 @@ function App() {
           return;
         }
         case "Escape": {
+          if (event.defaultPrevented) return;
           if (batchMoveOpen) {
             event.preventDefault();
             setBatchMoveOpen(false);
           } else if (composeAccountId !== null) {
             event.preventDefault();
-            setComposeAccountId(null);
+            setComposeCloseSeq((n) => n + 1);
           } else if (selectedIds.size > 0) {
             event.preventDefault();
             setSelectedIds(new Set());
@@ -3019,81 +3074,6 @@ function App() {
   const visibleUnreadCount = useMemo(() => ordered.filter(isUnread).length, [ordered]);
   const allChecked = ordered.length > 0 && selectedCount === ordered.length;
 
-  const noticeIcon =
-    notice?.kind === "ok"
-      ? CheckCircle2
-      : notice?.kind === "warn" || notice?.kind === "unknown"
-        ? AlertTriangle
-        : notice?.kind === "error"
-          ? AlertCircle
-          : Info;
-  const NoticeIcon = noticeIcon;
-  const feedbackContent =
-    error || attachmentError || notice ? (
-      <>
-        {error && (
-          <div className="app-error" data-testid="app-error" role="alert">
-            <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-            <span className="app-notice-text">操作失败：{error}</span>
-            <button
-              type="button"
-              className="app-notice-close"
-              aria-label="关闭错误"
-              onClick={() => setError(null)}
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </div>
-        )}
-
-        {attachmentError && (
-          <div className="app-error" data-testid="attachment-error" role="alert">
-            <AlertCircle size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-            <span className="app-notice-text">附件：{attachmentError}</span>
-            <button
-              type="button"
-              className="app-notice-close"
-              aria-label="关闭附件错误"
-              onClick={() => setAttachmentError(null)}
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </div>
-        )}
-
-        {notice && (
-          <div
-            className={`app-notice app-notice-${notice.kind}`}
-            role="status"
-            data-testid="app-notice"
-          >
-            <NoticeIcon size={16} strokeWidth={2} className="app-notice-icon" aria-hidden="true" />
-            <span className="app-notice-text">{notice.text}</span>
-            {noticeAction && (
-              <button
-                type="button"
-                className="app-notice-action"
-                onClick={noticeAction.onClick}
-              >
-                {noticeAction.label}
-              </button>
-            )}
-            <button
-              type="button"
-              className="app-notice-close"
-              aria-label="关闭提示"
-              onClick={() => {
-                setNotice(null);
-                setNoticeAction(null);
-              }}
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </div>
-        )}
-      </>
-    ) : null;
-
   return (
     <main className="app-shell" data-mobile-search={mobileSearchOpen ? "true" : undefined}>
       <SettingsModal
@@ -3127,7 +3107,6 @@ function App() {
         onNotice={handleNotice}
         onChanged={refresh}
         onAddAccount={() => setAddAccountOpen(true)}
-        feedback={settingsOpen && !addAccountOpen ? feedbackContent : null}
       />
 
       <AddAccountModal
@@ -3142,8 +3121,6 @@ function App() {
               {
                 label: "立即同步",
                 onClick: () => {
-                  setNotice(null);
-                  setNoticeAction(null);
                   void handleSyncAccount(account.id);
                 },
               },
@@ -3151,7 +3128,6 @@ function App() {
           }
         }}
         onError={handleError}
-        feedback={addAccountOpen ? feedbackContent : null}
       />
 
       <ShortcutsDialog
@@ -3234,6 +3210,8 @@ function App() {
         onInsertReply={(replyText) => {
           const targetAccount = message?.accountId || accountId;
           if (!targetAccount) return;
+          setComposeInitialDraftId(null);
+          setComposeRedockSnapshot(null);
           setComposeSeed({
             to: message?.from?.[0]?.email ?? "",
             subject: message?.subject
@@ -3264,11 +3242,6 @@ function App() {
         testId="empty-folder-dialog"
         onConfirm={() => handleConfirmEmptyFolder()}
       />
-
-      {/* ---- 全局左下角浮层 Toast 栈（仅在无模态弹窗接管时渲染） ---- */}
-      {!settingsOpen && !addAccountOpen && feedbackContent && (
-        <div className="toast-stack">{feedbackContent}</div>
-      )}
 
       {/* ---- 骨架屏 ---- */}
       {accounts === null ? (
@@ -3464,7 +3437,11 @@ function App() {
           <div
             className={sidebarCollapsed ? "workspace workspace-sidebar-collapsed" : "workspace"}
             data-testid="mail-layout"
-            data-mobile-view={message !== null ? "detail" : "list"}
+            data-mobile-view={
+              message !== null || (composeAccountId !== null && composeAccount !== null)
+                ? "detail"
+                : "list"
+            }
             data-layout={layout}
           >
             {!narrow && (
@@ -3859,7 +3836,39 @@ function App() {
             </section>
 
             <section className="reader-pane" aria-label="邮件正文">
-              {message && (message.accountId || accountId) ? (
+              {!narrow && composeAccountId && composeAccount ? (
+                <ComposePanel
+                  key={`docked-${composeRedockSnapshot?.requestId ?? composeAccount.id}`}
+                  accountId={composeAccount.id}
+                  accountEmail={composeAccount.email}
+                  seed={composeSeed}
+                  initialDraftId={composeInitialDraftId}
+                  initialSnapshot={composeRedockSnapshot}
+                  docked
+                  closeRequestSeq={composeCloseSeq}
+                  onDirtyChange={(isDirty) => {
+                    composeDirtyRef.current = isDirty;
+                  }}
+                  registerSaveHandler={(fn) => {
+                    composeSaveHandlerRef.current = fn;
+                  }}
+                  onClose={() => {
+                    composeDirtyRef.current = false;
+                    setComposeAccountId(null);
+                    setComposeInitialDraftId(null);
+                    setComposeRedockSnapshot(null);
+                  }}
+                  onSent={(text, options) => {
+                    showNotice({ kind: "ok", text });
+                    if (!options?.keepOpen) {
+                      composeDirtyRef.current = false;
+                      setComposeAccountId(null);
+                      setComposeInitialDraftId(null);
+                      setComposeRedockSnapshot(null);
+                    }
+                  }}
+                />
+              ) : message && (message.accountId || accountId) ? (
                 <MessageView
                   accountId={message.accountId || accountId!}
                   folderId={message.folderId}
@@ -3908,30 +3917,91 @@ function App() {
             />
           )}
 
-          {composeAccountId && composeAccount && (
+          {narrow && composeAccountId && composeAccount && (
             <ComposePanel
+              key={`mobile-${composeRedockSnapshot?.requestId ?? composeAccount.id}`}
               accountId={composeAccount.id}
               accountEmail={composeAccount.email}
               seed={composeSeed}
               initialDraftId={composeInitialDraftId}
+              initialSnapshot={composeRedockSnapshot}
+              closeRequestSeq={composeCloseSeq}
+              onDirtyChange={(isDirty) => {
+                composeDirtyRef.current = isDirty;
+              }}
+              registerSaveHandler={(fn) => {
+                composeSaveHandlerRef.current = fn;
+              }}
               onClose={() => {
+                composeDirtyRef.current = false;
                 setComposeAccountId(null);
                 setComposeInitialDraftId(null);
+                setComposeRedockSnapshot(null);
               }}
               onSent={(text, options) => {
                 showNotice({ kind: "ok", text });
                 if (!options?.keepOpen) {
+                  composeDirtyRef.current = false;
                   setComposeAccountId(null);
                   setComposeInitialDraftId(null);
+                  setComposeRedockSnapshot(null);
                 }
               }}
             />
           )}
+
+          <ConfirmDialog
+            open={pendingRedock !== null}
+            onOpenChange={(open) => {
+              if (!open && pendingRedock) {
+                const reqId = pendingRedock.requestId;
+                setPendingRedock(null);
+                if (reqId && typeof tauriEvent.emit === "function") {
+                  void tauriEvent
+                    .emit("app://redock-compose-result", {
+                      requestId: reqId,
+                      accepted: false,
+                      reason: "cancelled",
+                    })
+                    .catch(() => undefined);
+                }
+              }
+            }}
+            title="右栏还有未保存的草稿"
+            description="放回这份草稿会替换主窗口右栏当前正在编辑的内容。原草稿会先保存到草稿箱，你可以稍后继续编辑。"
+            confirmLabel="保存原草稿并放回"
+            cancelLabel="保留当前草稿"
+            testId="redock-conflict-confirm"
+            autoFocusCancel
+            onConfirm={async () => {
+              const next = pendingRedock;
+              setPendingRedock(null);
+              if (!next) return;
+              try {
+                await composeSaveHandlerRef.current?.();
+              } catch {
+                // 即使保存失败仍继续保护用户选择或提示，此处先继续放回并提示
+              }
+              setComposeSeed(null);
+              setComposeInitialDraftId(next.draftId ?? null);
+              setComposeRedockSnapshot(next);
+              setComposeAccountId(next.accountId);
+              if (next.requestId && typeof tauriEvent.emit === "function") {
+                void tauriEvent
+                  .emit("app://redock-compose-result", {
+                    requestId: next.requestId,
+                    accepted: true,
+                  })
+                  .catch(() => undefined);
+              }
+            }}
+          />
         </>
       )}
 
       <MobileSelectSheet />
       <AppLockOverlay locked={appLocked} onUnlocked={() => triggerAppLock(false)} />
+      <ToastViewport />
     </main>
   );
 }
