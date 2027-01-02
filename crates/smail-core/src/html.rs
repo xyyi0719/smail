@@ -1719,22 +1719,48 @@ fn build_merged_display_style(
         merged.push(("background-color".to_string(), clean_bg));
     }
 
-    // 表格/单元格的宽固定像素 `width` 属性转化为流式上限，兼顾宽屏居中与窄屏不溢出（#40）。
+    // 镜像传统 HTML `align` 属性到表格居中/右对齐外边距，防止 `<table align="center">` 在流式宽度下顶到最左侧。
+    if tag == "table"
+        && let Some((_, raw_align)) = attrs.iter().find(|(n, _)| n == "align")
+    {
+        match decode_entities(raw_align)
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "center" => {
+                merged.push(("margin-left".to_string(), "auto".to_string()));
+                merged.push(("margin-right".to_string(), "auto".to_string()));
+            }
+            "right" => {
+                merged.push(("margin-left".to_string(), "auto".to_string()));
+                merged.push(("margin-right".to_string(), "0".to_string()));
+            }
+            _ => {}
+        }
+    }
+
+    // 表格/单元格的宽固定像素 `width` 属性转化为流式上限，兼顾宽屏居中与窄屏不溢出（#40）；
+    // 同时保留小宽度间隔列（如 `<th width="10">`、`<td width="24">`）的最小列宽，避免左右间距被压成 0。
     let attr_width_limit = if tag == "table" { 320.0 } else { 180.0 };
     if matches!(tag, "table" | "td" | "th")
         && let Some((_, raw_w)) = attrs.iter().find(|(n, _)| n == "width")
         && let Some(clean_w) = sanitize_html_length(&decode_entities(raw_w))
         && let Some(px) = parse_fixed_px_value(&clean_w)
-        && px > attr_width_limit
     {
         let px_css = if clean_w.to_ascii_lowercase().ends_with("px") {
             clean_w
         } else {
             format!("{clean_w}px")
         };
-        merged.push(("max-width".to_string(), px_css));
-        if tag == "table" {
-            merged.push(("width".to_string(), "100%".to_string()));
+        if px > attr_width_limit {
+            merged.push(("max-width".to_string(), px_css));
+            if tag == "table" {
+                merged.push(("width".to_string(), "100%".to_string()));
+            }
+        } else if matches!(tag, "td" | "th") && (4.0..=48.0).contains(&px) {
+            merged.push(("width".to_string(), px_css.clone()));
+            merged.push(("min-width".to_string(), px_css));
         }
     }
 
@@ -1789,7 +1815,8 @@ fn build_merged_display_style(
         let has_overflow_hidden = merged
             .iter()
             .any(|(p, v)| p == "overflow" && v.trim().eq_ignore_ascii_case("hidden"));
-        let mut softened: Vec<(String, String)> = Vec::with_capacity(merged.len() + 1);
+        let mut softened: Vec<(String, String)> = Vec::with_capacity(merged.len() + 2);
+        let mut stripped_nowrap = false;
         for (prop, val) in merged {
             if prop == "min-width" && parse_fixed_px_value(&val).is_some_and(|px| px > 240.0) {
                 continue;
@@ -1802,6 +1829,7 @@ fn build_merged_display_style(
                 && has_overflow_hidden
                 && val.trim().eq_ignore_ascii_case("nowrap")
             {
+                stripped_nowrap = true;
                 continue;
             }
             if matches!(prop.as_str(), "padding-left" | "padding-right")
@@ -1833,6 +1861,28 @@ fn build_merged_display_style(
             }
             merge_style_decls(&mut softened, &[(prop, val)]);
         }
+
+        // 防文字上下叠印：邮件排版常在祖先 `<th>`/`<td>` 上写 `font-size:0pt; line-height:0pt` 消除图片缝隙，
+        // 当内部文本元素重新声明了可见字号（>0）或取消了 `white-space:nowrap` 允许换行但未声明非零 `line-height` 时，
+        // 必须显式补回正常行高（1.4），否则折行后的第二行会在 `line-height:0` 下直接叠在第一行上。
+        let has_positive_font_size = softened
+            .iter()
+            .any(|(p, v)| p == "font-size" && is_positive_css_size(v));
+        let line_height_val = softened
+            .iter()
+            .find(|(p, _)| p == "line-height")
+            .map(|(_, v)| v.clone());
+        let line_height_missing_or_zero = match line_height_val.as_deref() {
+            None => true,
+            Some(v) => is_zero_css_size(v),
+        };
+        if (has_positive_font_size || stripped_nowrap) && line_height_missing_or_zero {
+            merge_style_decls(
+                &mut softened,
+                &[("line-height".to_string(), "1.4".to_string())],
+            );
+        }
+
         merged = softened;
     }
 
@@ -1847,6 +1897,38 @@ fn build_merged_display_style(
                 .join(";"),
         )
     }
+}
+
+/// 判断 CSS 尺寸声明是否为正数（如 `14pt`、`16px`、`1.2rem`）。
+fn is_positive_css_size(raw: &str) -> bool {
+    let cleaned = raw
+        .trim()
+        .trim_end_matches("!important")
+        .trim_end_matches("!IMPORTANT")
+        .trim()
+        .to_ascii_lowercase();
+    let num_str = cleaned
+        .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%')
+        .trim();
+    num_str
+        .parse::<f32>()
+        .is_ok_and(|v| v.is_finite() && v > 0.0)
+}
+
+/// 判断 CSS 尺寸声明是否为零（如 `0`、`0pt`、`0px`）。
+fn is_zero_css_size(raw: &str) -> bool {
+    let cleaned = raw
+        .trim()
+        .trim_end_matches("!important")
+        .trim_end_matches("!IMPORTANT")
+        .trim()
+        .to_ascii_lowercase();
+    let num_str = cleaned
+        .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%')
+        .trim();
+    num_str
+        .parse::<f32>()
+        .is_ok_and(|v| v.is_finite() && v == 0.0)
 }
 
 /// 将过大的桌面端固定 `padding` 简写（如 Steam 的 `padding: 80px`）收敛为适配三栏阅读区的舒适留白。
@@ -3261,6 +3343,43 @@ a { color:#000001; text-decoration:none }
         assert!(
             !out.html.contains("width=\"300\""),
             "300px 单元格硬宽属性应转为 max-width: {}",
+            out.html
+        );
+    }
+
+    #[test]
+    fn display_mode_prevents_zero_line_height_overlap_and_preserves_spacers_and_center() {
+        let input = r##"<table align="center" width="600">
+          <tr>
+            <th width="300" style="font-size:0pt;line-height:0pt;">
+              <table width="100%" style="table-layout:fixed;">
+                <tr>
+                  <td width="300" style="font-size:14pt;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                    Euro Truck Simulator 2 - Wheel Tuning Pack
+                  </td>
+                </tr>
+              </table>
+            </th>
+            <th width="10" style="font-size:0pt;line-height:0pt;"></th>
+            <th width="300" style="font-size:0pt;line-height:0pt;">
+              <td width="300" style="font-size:14pt;">Road to the Black Sea</td>
+            </th>
+          </tr>
+        </table>"##;
+        let out = sanitize_html_for_display(input, false);
+        assert!(
+            out.html.contains("line-height:1.4"),
+            "有可见字号或取消 nowrap 后应自动补全行高防止折行重叠: {}",
+            out.html
+        );
+        assert!(
+            out.html.contains("margin-left:auto;margin-right:auto"),
+            "align=center 的表格应保留居中外边距避免顶到最左: {}",
+            out.html
+        );
+        assert!(
+            out.html.contains("width:10px;min-width:10px"),
+            "小宽度间隔列应保留列宽避免两栏贴死: {}",
             out.html
         );
     }
