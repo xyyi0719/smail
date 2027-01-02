@@ -19,15 +19,15 @@
 
 .toast-stack {
   position: fixed;
-  top: 16px;
-  left: 50%;
+  top: var(--toast-top, 16px);
+  left: var(--toast-center-x, 50%);
   transform: translateX(-50%);
   z-index: 200;
   display: flex;
   flex-direction: column;
   align-items: center;
   width: max-content;
-  max-width: min(440px, calc(100vw - 32px));
+  max-width: var(--toast-max-width, min(440px, calc(100vw - 32px)));
   pointer-events: none;
 }
 

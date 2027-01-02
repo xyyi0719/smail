@@ -77,8 +77,8 @@ describe("全局右上角气泡（Toast）与独立窗口放回右栏修复", ()
 
     const toastCss = readFileSync("src/styles/toast.css", "utf8");
     const stripped = toastCss.replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(stripped).toContain("top: 16px;");
-    expect(stripped).toContain("left: 50%;");
+    expect(stripped).toContain("top: var(--toast-top, 16px);");
+    expect(stripped).toContain("left: var(--toast-center-x, 50%);");
     expect(stripped).toContain("z-index: 200;");
     expect(stripped).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(stripped).not.toMatch(/\brgb\s*\(/i);

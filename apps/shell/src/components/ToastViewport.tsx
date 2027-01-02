@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from "./icons";
 import {
   TOAST_CONFIG,
@@ -41,6 +41,45 @@ export default function ToastViewport() {
     getToastsSnapshot,
     getToastsSnapshot,
   );
+  const [anchor, setAnchor] = useState<{
+    centerX: number;
+    top: number;
+    maxWidth: number;
+  } | null>(null);
+
+  const hasToasts = toasts.length > 0;
+  useEffect(() => {
+    if (!hasToasts || typeof window === "undefined") {
+      setAnchor(null);
+      return;
+    }
+    const updateAnchor = () => {
+      if (window.innerWidth <= 760) {
+        setAnchor(null);
+        return;
+      }
+      const reader =
+        document.querySelector<HTMLElement>(".reader-pane") ??
+        document.querySelector<HTMLElement>(".detached-reader-pane");
+      if (!reader) {
+        setAnchor(null);
+        return;
+      }
+      const rect = reader.getBoundingClientRect();
+      if (rect.width < 240 || rect.height < 120) {
+        setAnchor(null);
+        return;
+      }
+      setAnchor({
+        centerX: Math.round(rect.left + rect.width / 2),
+        top: Math.round(Math.max(16, rect.top + 66)),
+        maxWidth: Math.min(440, Math.max(240, Math.round(rect.width - 32))),
+      });
+    };
+    updateAnchor();
+    window.addEventListener("resize", updateAnchor);
+    return () => window.removeEventListener("resize", updateAnchor);
+  }, [hasToasts, toasts.length]);
 
   if (toasts.length === 0) {
     return null;
@@ -48,6 +87,13 @@ export default function ToastViewport() {
 
   const stackStyle: CSSProperties = {
     ["--toast-fade-ms" as string]: `${TOAST_CONFIG.fadeOutMs}ms`,
+    ...(anchor
+      ? {
+          ["--toast-center-x" as string]: `${anchor.centerX}px`,
+          ["--toast-top" as string]: `${anchor.top}px`,
+          ["--toast-max-width" as string]: `${anchor.maxWidth}px`,
+        }
+      : {}),
   };
 
   return (
