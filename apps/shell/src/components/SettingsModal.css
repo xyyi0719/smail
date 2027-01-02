@@ -113,10 +113,33 @@
   padding: 12px 10px 12px;
 }
 
+.settings-nav-row {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 .settings-nav-list {
   display: flex;
   flex-direction: column;
   overflow-anchor: none;
+}
+.settings-nav-section {
+  display: flex;
+  flex-direction: column;
+}
+.settings-nav-section + .settings-nav-section {
+  margin-top: 10px;
+}
+.settings-nav-section-title {
+  padding: 2px 10px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-tertiary);
+  user-select: none;
+}
+.settings-nav-section > .settings-nav-item + .settings-nav-item {
+  margin-top: 2px;
 }
 .settings-nav-empty {
   padding: 16px 8px;
@@ -1223,6 +1246,9 @@
   min-height: 0;
   overflow-y: auto;
   padding: 14px 16px;
+}
+.vault-settings-card {
+  margin-top: 10px;
 }
 .vault-modal-foot {
   flex: none;
@@ -2963,26 +2989,55 @@
     text-align: left;
   }
   .settings-action-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .settings-action-row .settings-row-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-right: 12px;
+    margin-bottom: 0;
+  }
+  .settings-action-row select,
+  .settings-action-row .settings-select {
+    flex: none;
+    width: auto;
+    min-width: 112px;
+    max-width: 54%;
+    min-height: 36px;
+    height: 36px;
+  }
+  .settings-action-row > button {
+    flex: none;
+    align-self: center;
+  }
+  .settings-action-row-stack {
     flex-direction: column;
     align-items: stretch;
   }
-  .settings-action-row .settings-row-copy {
+  .settings-action-row-stack .settings-row-copy {
     flex: 0 0 auto;
     width: 100%;
-    min-width: 0;
     margin-right: 0;
     margin-bottom: 10px;
   }
-  .settings-action-row select,
-  .settings-action-row .settings-select,
+  .settings-action-row-stack select,
+  .settings-action-row-stack .settings-select,
   .settings-select {
     width: 100%;
     min-height: 38px;
     height: 38px;
     max-width: 100%;
   }
-  .settings-action-row > button {
+  .settings-action-row-stack > button {
     align-self: flex-start;
+  }
+  .settings-nav-section {
+    display: contents;
+  }
+  .settings-nav-section-title {
+    display: none;
   }
   .settings-body .btn-primary,
   .settings-body .btn-ghost,

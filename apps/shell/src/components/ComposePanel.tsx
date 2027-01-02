@@ -16,7 +16,11 @@ import {
 import "./ComposePanel.css";
 import ConfirmDialog from "./ConfirmDialog";
 import RichTextEditor, { htmlToPlainText, textToHtml } from "./RichTextEditor";
-import { detectMissingAttachment, getSendDelaySeconds } from "../composeGuards";
+import {
+  detectMissingAttachment,
+  formatSendDelayCountdown,
+  getSendDelaySeconds,
+} from "../composeGuards";
 import {
   addScheduledSend,
   computeSnoozeTimestamp,
@@ -1862,7 +1866,7 @@ function ComposePanel({
 
               {pendingDelayLeft !== null && (
                 <div className="compose-delay-bar" role="status" data-testid="compose-delay-bar">
-                  <span>等待发送（{pendingDelayLeft} 秒）· 尚未提交服务器</span>
+                  <span>等待发送（{formatSendDelayCountdown(pendingDelayLeft)}）· 尚未提交服务器</span>
                   <div className="compose-delay-actions">
                     <button
                       type="button"

@@ -57,7 +57,7 @@ describe("第二批A：富文本格式（#3）、发送前防护与延迟取消�
       detectMissingAttachment("回复", "好的收到\n\n> 上一封提到附件见下", 0),
     ).toBeNull();
 
-    setSendDelaySeconds(5);
+    setSendDelaySeconds(10);
     const backend = createBackend({
       accounts: [makeAccount({ id: "acc-1", email: ACCOUNT_EMAIL })],
     });
@@ -76,10 +76,10 @@ describe("第二批A：富文本格式（#3）、发送前防护与延迟取消�
     expect(screen.getByTestId("compose-missing-attachment-confirm")).toBeInTheDocument();
     expect(backend.callsTo("send_message")).toHaveLength(0);
 
-    // 确认后进入 5 秒延迟倒计时，点「取消发送」回到草稿且从未调用后端 send_message
+    // 确认后进入 10 秒延迟倒计时，点「取消发送」回到草稿且从未调用后端 send_message
     await user.click(screen.getByRole("button", { name: "仍然发送" }));
     await settle();
-    expect(screen.getByTestId("compose-delay-bar")).toHaveTextContent("等待发送（5 秒）");
+    expect(screen.getByTestId("compose-delay-bar")).toHaveTextContent("等待发送（10 秒）");
     expect(backend.callsTo("send_message")).toHaveLength(0);
 
     await user.click(screen.getByTestId("cancel-delayed-send"));

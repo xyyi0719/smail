@@ -59,14 +59,14 @@ const TABS: Array<{
   {
     id: "accounts",
     label: "账户",
-    subtitle: "管理邮箱连接、系统钥匙串授权码、发信签名与替身别名",
+    subtitle: "邮箱连接、签名与别名",
     keywords: "账户 邮箱 授权码 签名 同步 imap smtp dkim 别名 替身 alias 发件身份",
     icon: Mail,
   },
   {
     id: "general",
     label: "通用",
-    subtitle: "外观主题、启动页、应用锁与阅读偏好",
+    subtitle: "外观、主题与阅读偏好",
     keywords:
       "通用 外观 主题 深色 浅色 字体 密度 延迟发送 撤回 头像 logo 启动页 托盘 退出 开机自启 时间格式 隐私 应用锁 锁定 touch id 灵动岛 菜单栏",
     icon: SlidersHorizontal,
@@ -74,55 +74,55 @@ const TABS: Array<{
   {
     id: "notifications",
     label: "通知",
-    subtitle: "按账号提醒、VIP 重要联系人、跨夜勿扰与锁屏隐私",
+    subtitle: "提醒、VIP 与勿扰",
     keywords: "通知 提醒 vip 勿扰 免打扰 静音 dnd 角标 锁屏 摘要",
     icon: Bell,
   },
   {
     id: "ai",
     label: "MCP 与 AI",
-    subtitle: "独立管理本地 MCP 工具接入，以及 AI 助手、今日简报与模型来源",
+    subtitle: "本地 MCP 与 AI 助手",
     keywords: "mcp ai agent cli codex claude api 模型 简报 今日简报 分类 工具接入 总开关",
     icon: Sparkle,
   },
   {
     id: "contacts",
     label: "通讯录",
-    subtitle: "管理常用联系人与分组，写信时自动联想收件人",
+    subtitle: "常用联系人与分组",
     keywords: "通讯录 联系人 地址簿 分组 收件人",
     icon: Users,
   },
   {
     id: "network",
     label: "网络与代理",
-    subtitle: "配置 SOCKS5 / HTTP / HTTPS 代理与按邮箱类型分流",
+    subtitle: "SOCKS5 / HTTP 代理",
     keywords: "网络 代理 socks5 http https gmail 代理服务器",
     icon: Globe,
   },
   {
     id: "backup",
     label: "备份与迁移",
-    subtitle: "通过 WebDAV 端到端加密同步账户，并支持 EML / MBOX 历史邮件导入导出",
+    subtitle: "WebDAV 同步与邮件迁移",
     keywords: "备份 迁移 webdav 坚果云 同步 加密 eml mbox 导入 导出 归档 历史邮件",
     icon: CloudUpload,
   },
   {
     id: "storage",
     label: "用量与存储",
-    subtitle: "分开查看邮箱服务器容量、本机缓存占用与 AI 用量统计",
+    subtitle: "容量、缓存与 AI 用量",
     keywords: "用量 存储 空间 缓存 附件 清理 容量 配额 ai用量 token",
     icon: HardDrive,
   },
   {
     id: "about",
     label: "关于",
-    subtitle: "版本信息、在线更新、隐私说明与诊断日志",
+    subtitle: "版本、更新与日志",
     keywords: "关于 版本 更新 检查更新 日志 隐私 诊断",
     icon: Info,
   },
 ];
 
-const MOBILE_MENU_GROUPS: Array<{ title: string; ids: SettingsTab[] }> = [
+const SETTINGS_MENU_GROUPS: Array<{ title: string; ids: SettingsTab[] }> = [
   { title: "账号与通讯", ids: ["accounts", "contacts"] },
   { title: "外观与智能", ids: ["general", "notifications", "ai"] },
   { title: "连接与数据", ids: ["network", "backup", "storage"] },
@@ -279,19 +279,20 @@ export default function SettingsModal({
   const platform = detectPlatform();
   const isMobileOs =
     typeof navigator !== "undefined" &&
-    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
+    (/android|iphone|ipad|ipod/i.test(navigator.userAgent || "") ||
+      (/macintosh/i.test(navigator.userAgent || "") && navigator.maxTouchPoints > 1));
   const effectiveTabs = isMobileOs
     ? TABS.filter((t) => t.id !== "ai").map((t) =>
         t.id === "backup"
           ? {
               ...t,
               label: "备份与同步",
-              subtitle: "通过 WebDAV 端到端加密同步账户、设置与联系人",
+              subtitle: "WebDAV 加密同步",
             }
           : t.id === "storage"
             ? {
                 ...t,
-                subtitle: "查看邮箱服务器容量与本机缓存占用",
+                subtitle: "服务器容量与本机缓存",
               }
             : t,
       )
@@ -537,7 +538,11 @@ export default function SettingsModal({
                 type="text"
                 aria-label="搜索设置项"
                 data-testid="settings-search-input"
-                placeholder="搜索设置（如 静音、启动页、EML）…"
+                placeholder={
+                  isMobileOs
+                    ? "搜索设置（如 静音、启动页）…"
+                    : "搜索设置（如 静音、启动页、EML）…"
+                }
                 value={navFilter}
                 onChange={(e) => {
                   const q = e.target.value;
@@ -591,50 +596,65 @@ export default function SettingsModal({
                     </button>
                   </div>
                 ) : (
-                  visibleTabs.map((item) => {
-                    const Icon = item.icon;
-                    const active = item.id === tab;
+                  SETTINGS_MENU_GROUPS.map((group) => {
+                    const groupTitle =
+                      isMobileOs && group.title === "外观与智能" ? "外观与提醒" : group.title;
+                    const groupItems = group.ids
+                      .map((id) => visibleTabs.find((t) => t.id === id))
+                      .filter((item): item is (typeof TABS)[number] => Boolean(item));
+                    if (groupItems.length === 0) return null;
                     return (
-                      <button
-                        key={item.id}
-                        ref={active ? activeTabBtnRef : null}
-                        type="button"
-                        aria-label={item.label}
-                        className={
-                          active
-                            ? "settings-nav-item settings-nav-item-active"
-                            : "settings-nav-item"
-                        }
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => switchTab(item.id)}
-                      >
-                        <Icon
-                          size={16}
-                          active={active}
-                          activeWeight="duotone"
-                          aria-hidden="true"
-                        />
-                        <span className="settings-nav-label">{item.label}</span>
-                        {item.id === "accounts" && accounts.length > 0 && (
-                          <span className="settings-nav-badge tabular" aria-hidden="true">
-                            {accounts.length}
-                          </span>
-                        )}
-                        {item.id === "network" && proxyActive && (
-                          <span
-                            className="settings-nav-dot"
-                            title="已开启网络代理"
-                            aria-hidden="true"
-                          />
-                        )}
-                        {item.id === "backup" && vaultStatus && (
-                          <span
-                            className="settings-nav-dot"
-                            title="已配置云端备份"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </button>
+                      <div key={group.title} className="settings-nav-section">
+                        <div className="settings-nav-section-title" aria-hidden="true">
+                          {groupTitle}
+                        </div>
+                        {groupItems.map((item) => {
+                          const Icon = item.icon;
+                          const active = item.id === tab;
+                          return (
+                            <button
+                              key={item.id}
+                              ref={active ? activeTabBtnRef : null}
+                              type="button"
+                              aria-label={item.label}
+                              className={
+                                active
+                                  ? "settings-nav-item settings-nav-item-active"
+                                  : "settings-nav-item"
+                              }
+                              aria-current={active ? "page" : undefined}
+                              onClick={() => switchTab(item.id)}
+                            >
+                              <Icon
+                                size={16}
+                                active={active}
+                                activeWeight="duotone"
+                                aria-hidden="true"
+                              />
+                              <span className="settings-nav-label">{item.label}</span>
+                              {item.id === "accounts" && accounts.length > 0 && (
+                                <span className="settings-nav-badge tabular" aria-hidden="true">
+                                  {accounts.length}
+                                </span>
+                              )}
+                              {item.id === "network" && proxyActive && (
+                                <span
+                                  className="settings-nav-dot"
+                                  title="已开启网络代理"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              {item.id === "backup" && vaultStatus && (
+                                <span
+                                  className="settings-nav-dot"
+                                  title="已配置云端备份"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     );
                   })
                 )}
@@ -752,7 +772,7 @@ export default function SettingsModal({
                 </button>
               </div>
             ) : (
-              MOBILE_MENU_GROUPS.map((group) => {
+              SETTINGS_MENU_GROUPS.map((group) => {
                 const groupTitle =
                   isMobileOs && group.title === "外观与智能" ? "外观与提醒" : group.title;
                 const items = group.ids

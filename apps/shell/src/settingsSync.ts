@@ -31,53 +31,88 @@ import {
 } from "./syncInterval";
 import { loadContacts, saveContacts, type ContactItem } from "./todoAndContacts";
 
+export type SyncSettingCategory = "appearance" | "preferences" | "contacts";
+
+export const ALL_SYNC_SETTING_CATEGORIES: readonly SyncSettingCategory[] = [
+  "appearance",
+  "preferences",
+  "contacts",
+];
+
+export const SYNC_SETTING_ITEMS: ReadonlyArray<{
+  id: SyncSettingCategory;
+  label: string;
+  hint: string;
+}> = [
+  { id: "appearance", label: "外观与阅读", hint: "主题、强调色、字号、语言与列宽" },
+  { id: "preferences", label: "发信与通用偏好", hint: "延迟发送、同步间隔、启动页等" },
+  { id: "contacts", label: "通讯录联系人", hint: "常用联系人与分组（合并保留）" },
+];
+
 export interface SyncableAppSettings {
   version: 1;
-  appearance: AppearancePrefs;
-  readingPrefs: {
+  appearance?: AppearancePrefs;
+  readingPrefs?: {
     autoCloseOnAccountSwitch: boolean;
     listPaneWidth: number | null;
   };
-  desktopPrefs: {
+  desktopPrefs?: {
     startupPage: "last" | "unified" | "account_inbox" | "todo" | "briefing";
     timeFormat: "24h" | "12h";
     liveActivityEnabled: boolean;
   };
-  sendDelaySeconds: SendDelaySeconds;
-  defaultSyncIntervalSecs: number;
-  domainAvatarEnabled: boolean;
+  sendDelaySeconds?: SendDelaySeconds;
+  defaultSyncIntervalSecs?: number;
+  domainAvatarEnabled?: boolean;
   contacts?: ContactItem[];
 }
 
-/** 收集当前设备的跨端通用应用设置与通讯录快照（不含远程图片与通知配置）。 */
-export function collectSyncableAppSettings(): SyncableAppSettings {
-  const desktop = loadDesktopPrefs();
-  return {
-    version: 1,
-    appearance: loadAppearance(),
-    readingPrefs: {
+/** 收集当前设备指定分区的应用设置与通讯录快照（不含远程图片与通知配置）。 */
+export function collectSyncableAppSettings(
+  categories: readonly SyncSettingCategory[] = ALL_SYNC_SETTING_CATEGORIES,
+): SyncableAppSettings | null {
+  if (categories.length === 0) return null;
+  const wanted = new Set(categories);
+  const snapshot: SyncableAppSettings = { version: 1 };
+
+  if (wanted.has("appearance")) {
+    snapshot.appearance = loadAppearance();
+    snapshot.readingPrefs = {
       autoCloseOnAccountSwitch: isAutoCloseOnAccountSwitchEnabled(),
       listPaneWidth: loadListPaneWidth(),
-    },
-    desktopPrefs: {
+    };
+  }
+
+  if (wanted.has("preferences")) {
+    const desktop = loadDesktopPrefs();
+    snapshot.desktopPrefs = {
       startupPage: desktop.startupPage,
       timeFormat: desktop.timeFormat,
       liveActivityEnabled: desktop.liveActivityEnabled,
-    },
-    sendDelaySeconds: getSendDelaySeconds(),
-    defaultSyncIntervalSecs: getDefaultSyncIntervalSecs(),
-    domainAvatarEnabled: isDomainAvatarEnabled(),
-    contacts: loadContacts(),
-  };
+    };
+    snapshot.sendDelaySeconds = getSendDelaySeconds();
+    snapshot.defaultSyncIntervalSecs = getDefaultSyncIntervalSecs();
+    snapshot.domainAvatarEnabled = isDomainAvatarEnabled();
+  }
+
+  if (wanted.has("contacts")) {
+    snapshot.contacts = loadContacts();
+  }
+
+  return snapshot;
 }
 
-/** 将云端拉取的应用设置与联系人快照校验并实时应用到本机。返回是否实际应用了任意项。 */
-export function applySyncedAppSettings(raw: unknown): boolean {
-  if (!raw || typeof raw !== "object") return false;
+/** 将云端拉取的应用设置与联系人快照按所选分区校验并实时应用到本机。返回是否实际应用了任意项。 */
+export function applySyncedAppSettings(
+  raw: unknown,
+  categories: readonly SyncSettingCategory[] = ALL_SYNC_SETTING_CATEGORIES,
+): boolean {
+  if (!raw || typeof raw !== "object" || categories.length === 0) return false;
+  const wanted = new Set(categories);
   const data = raw as Partial<SyncableAppSettings>;
   let applied = false;
 
-  if (data.appearance && typeof data.appearance === "object") {
+  if (wanted.has("appearance") && data.appearance && typeof data.appearance === "object") {
     const a = data.appearance as Partial<AppearancePrefs>;
     const curr = loadAppearance();
     saveAppearance({
@@ -130,7 +165,7 @@ export function applySyncedAppSettings(raw: unknown): boolean {
     applied = true;
   }
 
-  if (data.readingPrefs && typeof data.readingPrefs === "object") {
+  if (wanted.has("appearance") && data.readingPrefs && typeof data.readingPrefs === "object") {
     const rp = data.readingPrefs;
     if (typeof rp.autoCloseOnAccountSwitch === "boolean") {
       setAutoCloseOnAccountSwitchEnabled(rp.autoCloseOnAccountSwitch);
@@ -142,7 +177,7 @@ export function applySyncedAppSettings(raw: unknown): boolean {
     }
   }
 
-  if (data.desktopPrefs && typeof data.desktopPrefs === "object") {
+  if (wanted.has("preferences") && data.desktopPrefs && typeof data.desktopPrefs === "object") {
     const d = data.desktopPrefs;
     const curr = loadDesktopPrefs();
     saveDesktopPrefs({
@@ -165,6 +200,7 @@ export function applySyncedAppSettings(raw: unknown): boolean {
   }
 
   if (
+    wanted.has("preferences") &&
     typeof data.sendDelaySeconds === "number" &&
     (SEND_DELAY_OPTIONS as readonly number[]).includes(data.sendDelaySeconds)
   ) {
@@ -172,18 +208,22 @@ export function applySyncedAppSettings(raw: unknown): boolean {
     applied = true;
   }
 
-  if (typeof data.defaultSyncIntervalSecs === "number" && data.defaultSyncIntervalSecs >= 0) {
+  if (
+    wanted.has("preferences") &&
+    typeof data.defaultSyncIntervalSecs === "number" &&
+    data.defaultSyncIntervalSecs >= 0
+  ) {
     setDefaultSyncIntervalSecs(data.defaultSyncIntervalSecs);
     applied = true;
   }
 
-  if (typeof data.domainAvatarEnabled === "boolean") {
+  if (wanted.has("preferences") && typeof data.domainAvatarEnabled === "boolean") {
     setDomainAvatarEnabled(data.domainAvatarEnabled);
     applied = true;
   }
 
   // 合并通讯录联系人（按邮箱去重，保留本机已有联系人不丢失，同时补齐云端新增联系人）
-  if (Array.isArray(data.contacts)) {
+  if (wanted.has("contacts") && Array.isArray(data.contacts)) {
     const local = loadContacts();
     const byEmail = new Map<string, ContactItem>();
     for (const item of local) {

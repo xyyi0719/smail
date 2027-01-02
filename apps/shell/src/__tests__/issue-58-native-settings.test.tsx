@@ -165,17 +165,19 @@ describe("Issue #58：跨端原生设置界面与 Apple 中性冷灰配色契约
 
     await user.clear(searchInput);
     const accountsBtn = screen.getByRole("button", { name: "账户" });
+    const contactsBtn = screen.getByRole("button", { name: "通讯录" });
     const generalBtn = screen.getByRole("button", { name: "通用" });
 
     accountsBtn.focus();
     expect(accountsBtn).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(contactsBtn).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(generalBtn).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(generalBtn).toHaveAttribute("aria-current", "page");
     expect(document.querySelector(".settings-title")?.textContent).toBe("通用");
 
-    const contactsBtn = screen.getByRole("button", { name: "通讯录" });
     await user.click(contactsBtn);
     expect(contactsBtn).toHaveAttribute("aria-current", "page");
     expect(document.querySelector(".settings-title")?.textContent).toBe("通讯录");

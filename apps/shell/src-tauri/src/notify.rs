@@ -221,6 +221,27 @@ pub fn query_permission_status<R: Runtime>(app: &AppHandle<R>) -> String {
     }
 }
 
+/// 主动向系统申请通知权限（已授权时直接返回 `granted`，不重复弹窗）。
+pub fn request_permission_status<R: Runtime>(app: &AppHandle<R>) -> String {
+    let current = match app.notification().permission_state() {
+        Ok(state) => state,
+        Err(error) => {
+            tracing::debug!(%error, "通知：申请前查询权限状态失败");
+            return "unsupported".to_string();
+        }
+    };
+    if current == PermissionState::Granted {
+        return "granted".to_string();
+    }
+    match app.notification().request_permission() {
+        Ok(next) => permission_state_label(next).to_string(),
+        Err(error) => {
+            tracing::debug!(%error, "通知：主动申请权限失败");
+            permission_state_label(current).to_string()
+        }
+    }
+}
+
 /// 主动申请权限（如尚未授权）并发送一条测试系统通知横幅。
 pub fn send_test_notification<R: Runtime>(app: &AppHandle<R>) -> TestNotificationResult {
     let current = match app.notification().permission_state() {

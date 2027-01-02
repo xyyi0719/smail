@@ -17,8 +17,11 @@ import type { Account, Folder, ProviderKind } from "../types";
 import { PROVIDER_LABELS } from "../types";
 import { dismissToast, showToast } from "../toast";
 import {
+  ALL_SYNC_SETTING_CATEGORIES,
   applySyncedAppSettings,
   collectSyncableAppSettings,
+  SYNC_SETTING_ITEMS,
+  type SyncSettingCategory,
 } from "../settingsSync";
 
 const JIANGUO_BASE = "https://dav.jianguoyun.com/dav/";
@@ -259,7 +262,9 @@ export default function VaultSyncPanel({
     accounts.map((a) => a.email.toLowerCase()),
   );
   const [selectedRemoteEmails, setSelectedRemoteEmails] = useState<string[]>([]);
-  const [includeAppSettings, setIncludeAppSettings] = useState(true);
+  const [selectedSyncCategories, setSelectedSyncCategories] = useState<SyncSettingCategory[]>(
+    () => [...ALL_SYNC_SETTING_CATEGORIES],
+  );
   const isMobileOs =
     typeof navigator !== "undefined" &&
     /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
@@ -561,8 +566,9 @@ export default function VaultSyncPanel({
   }, [conn?.connected]);
 
   const openUploadDialog = () => {
-    // 每次打开上传弹窗默认全选所有本机账号，收起新建分组输入框，并静默同步远端分组名
+    // 每次打开上传弹窗默认全选所有本机账号与全部分区设置，收起新建分组输入框，并静默同步远端分组名
     setSelectedLocalEmails(accounts.map((a) => a.email.toLowerCase()));
+    setSelectedSyncCategories([...ALL_SYNC_SETTING_CATEGORIES]);
     setCreatingGroup(false);
     setNewGroupInput("");
     setSyncDialogMode("upload");
@@ -572,12 +578,32 @@ export default function VaultSyncPanel({
   };
 
   const openPullDialog = () => {
-    // 每次打开拉取弹窗默认全选云端所有账号并自动刷新云端最新列表
+    // 每次打开拉取弹窗默认全选云端所有账号与全部分区设置并自动刷新云端最新列表
     if (remotePreview?.accounts) {
       setSelectedRemoteEmails(remotePreview.accounts.map((a) => a.email.toLowerCase()));
     }
+    setSelectedSyncCategories([...ALL_SYNC_SETTING_CATEGORIES]);
     setSyncDialogMode("pull");
     void fetchRemotePreview({ silent: true });
+  };
+
+  const toggleSyncCategory = (cat: SyncSettingCategory) => {
+    setSelectedSyncCategories((prev) =>
+      prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat],
+    );
+  };
+
+  const toggleAllSyncCategories = () => {
+    setSelectedSyncCategories((prev) =>
+      prev.length === ALL_SYNC_SETTING_CATEGORIES.length ? [] : [...ALL_SYNC_SETTING_CATEGORIES],
+    );
+  };
+
+  const describeSelectedCategories = (cats: readonly SyncSettingCategory[]): string => {
+    if (cats.length === 0) return "";
+    return SYNC_SETTING_ITEMS.filter((item) => cats.includes(item.id))
+      .map((item) => item.label)
+      .join("、");
   };
 
   const updateGroupState = (updater: (prev: LocalVaultGroupState) => LocalVaultGroupState) => {
@@ -671,16 +697,22 @@ export default function VaultSyncPanel({
 
   const handleConfirmUpload = async () => {
     const allLocal = accounts.map((a) => a.email.toLowerCase());
-    if (allLocal.length > 0 && selectedLocalEmails.length === 0) {
-      setMessage({ kind: "warn", text: "请先勾选至少一个要上传的本机邮箱账号。" });
+    if (
+      allLocal.length > 0 &&
+      selectedLocalEmails.length === 0 &&
+      selectedSyncCategories.length === 0
+    ) {
+      setMessage({ kind: "warn", text: "请先勾选至少一个邮箱账号或应用设置项。" });
       return;
     }
     const hasCustomGroups =
       groupState.groups.length > 0 || Object.keys(groupState.accountGroups).length > 0;
-    const isSubset =
+    const isAccountSubset =
       allLocal.length > 0 && selectedLocalEmails.length < allLocal.length;
+    const isCategorySubset =
+      selectedSyncCategories.length < ALL_SYNC_SETTING_CATEGORIES.length;
 
-    if (allLocal.length > 0 && (hasCustomGroups || isSubset)) {
+    if ((allLocal.length > 0 && (hasCustomGroups || isAccountSubset)) || isCategorySubset) {
       await handleSyncSelectedUpload();
       return;
     }
@@ -688,7 +720,7 @@ export default function VaultSyncPanel({
     setBusy("quick");
     setMessage(null);
     try {
-      const appSettings = includeAppSettings ? collectSyncableAppSettings() : null;
+      const appSettings = collectSyncableAppSettings(selectedSyncCategories);
       const r = await invoke<QuickUploadResult>(
         "vault_quick_upload",
         appSettings ? { appSettings } : undefined,
@@ -702,9 +734,10 @@ export default function VaultSyncPanel({
         accountCount: r.accountCount,
         ciphertextBytes: r.ciphertextBytes,
       });
+      const catText = describeSelectedCategories(selectedSyncCategories);
       setMessage({
         kind: "ok",
-        text: `已上传 ${r.accountCount} 个账户${includeAppSettings ? "、应用设置与联系人" : ""}（密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
+        text: `已上传 ${r.accountCount} 个账户${catText ? `与${catText}` : ""}（密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
       });
       setSyncDialogMode(null);
       void fetchRemotePreview({ silent: true });
@@ -716,8 +749,12 @@ export default function VaultSyncPanel({
   };
 
   const handleSyncSelectedUpload = async () => {
-    if (accounts.length > 0 && selectedLocalEmails.length === 0) {
-      setMessage({ kind: "warn", text: "请先勾选至少一个要上传的本机邮箱账号。" });
+    if (
+      accounts.length > 0 &&
+      selectedLocalEmails.length === 0 &&
+      selectedSyncCategories.length === 0
+    ) {
+      setMessage({ kind: "warn", text: "请先勾选至少一个邮箱账号或应用设置项。" });
       return;
     }
     setBusy("sync_upload");
@@ -728,12 +765,13 @@ export default function VaultSyncPanel({
         const lower = acc.email.toLowerCase();
         accountGroupsPayload[lower] = groupState.accountGroups[lower] ?? null;
       }
+      const appSettings = collectSyncableAppSettings(selectedSyncCategories);
       const r = await invoke<SyncUploadResult>("vault_sync_upload", {
-        selectedEmails: selectedLocalEmails.length > 0 ? selectedLocalEmails : null,
+        selectedEmails: accounts.length > 0 ? selectedLocalEmails : null,
         accountGroups: accountGroupsPayload,
         groups: groupState.groups,
         mergeRemote: true,
-        ...(includeAppSettings ? { appSettings: collectSyncableAppSettings() } : {}),
+        ...(appSettings ? { appSettings } : {}),
       });
       commitStatus({
         kind: "upload",
@@ -744,9 +782,14 @@ export default function VaultSyncPanel({
         accountCount: r.accountCount,
         ciphertextBytes: r.ciphertextBytes,
       });
+      const catText = describeSelectedCategories(selectedSyncCategories);
+      const headText =
+        r.uploadedCount > 0
+          ? `已上传 ${r.uploadedCount} 个选中账户${catText ? `与${catText}` : ""}`
+          : `已上传${catText || "应用设置"}`;
       setMessage({
         kind: "ok",
-        text: `已上传 ${r.uploadedCount} 个选中账户${includeAppSettings ? "、应用设置与联系人" : ""}（合并后云端共 ${r.accountCount} 个账户，密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
+        text: `${headText}（合并后云端共 ${r.accountCount} 个账户，密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
       });
       setSyncDialogMode(null);
       void fetchRemotePreview({ silent: true });
@@ -759,8 +802,12 @@ export default function VaultSyncPanel({
 
   const handleQuickImport = async (explicitEmails?: string[]) => {
     const emailsToPull = explicitEmails ?? null;
-    if (explicitEmails && explicitEmails.length === 0) {
-      setMessage({ kind: "warn", text: "请先勾选至少一个要拉取的云端邮箱账号。" });
+    if (
+      explicitEmails &&
+      explicitEmails.length === 0 &&
+      selectedSyncCategories.length === 0
+    ) {
+      setMessage({ kind: "warn", text: "请先勾选至少一个云端邮箱账号或应用设置项。" });
       return;
     }
     setBusy("quick_import");
@@ -771,8 +818,8 @@ export default function VaultSyncPanel({
       });
       mergeSyncedGroups(r.groups, r.accountGroups);
       const settingsSynced =
-        includeAppSettings && r.appSettings != null
-          ? applySyncedAppSettings(r.appSettings)
+        selectedSyncCategories.length > 0 && r.appSettings != null
+          ? applySyncedAppSettings(r.appSettings, selectedSyncCategories)
           : false;
       commitStatus({
         kind: "import",
@@ -782,13 +829,19 @@ export default function VaultSyncPanel({
         remoteDir: r.remoteDir,
         accountCount: r.imported + r.skippedExisting.length,
       });
-      const parts = [
-        r.imported > 0
-          ? `已从云端拉取并导入 ${r.imported} 个新账户`
-          : "云端所选账户均已在本机存在（无需重复导入）",
-      ];
+      const parts: string[] = [];
+      if (!explicitEmails || explicitEmails.length > 0) {
+        parts.push(
+          r.imported > 0
+            ? `已从云端拉取并导入 ${r.imported} 个新账户`
+            : "云端所选账户均已在本机存在（无需重复导入）",
+        );
+      }
       if (settingsSynced) {
-        parts.push("已同步应用设置与联系人");
+        parts.push(`已同步${describeSelectedCategories(selectedSyncCategories)}`);
+      }
+      if (parts.length === 0) {
+        parts.push("已完成同步检查（云端暂无所选设置项）");
       }
       if (r.skippedExisting.length > 0) {
         parts.push(`跳过 ${r.skippedExisting.length} 个本机已存在账户`);
@@ -1114,6 +1167,55 @@ export default function VaultSyncPanel({
         );
 
         const isPull = syncDialogMode === "pull";
+        const allCategoriesChecked =
+          selectedSyncCategories.length === ALL_SYNC_SETTING_CATEGORIES.length;
+        const someCategoriesChecked =
+          selectedSyncCategories.length > 0 && !allCategoriesChecked;
+
+        const renderSyncSettingsCard = () => (
+          <div className="vault-group-card vault-settings-card" data-testid="vault-sync-settings-card">
+            <div className="vault-group-card-head">
+              <label className="vault-group-check">
+                <input
+                  type="checkbox"
+                  className="vault-checkbox"
+                  data-testid="vault-sync-app-settings-checkbox"
+                  checked={allCategoriesChecked}
+                  ref={(el) => {
+                    if (el) el.indeterminate = someCategoriesChecked;
+                  }}
+                  onChange={toggleAllSyncCategories}
+                />
+                <span className="vault-group-name">应用设置与数据</span>
+                <span className="vault-group-count tabular">
+                  {selectedSyncCategories.length} / {ALL_SYNC_SETTING_CATEGORIES.length} 项
+                </span>
+              </label>
+            </div>
+            <ul className="vault-account-checklist">
+              {SYNC_SETTING_ITEMS.map((item) => {
+                const checked = selectedSyncCategories.includes(item.id);
+                return (
+                  <li key={item.id} className="vault-account-item">
+                    <label className="vault-account-check">
+                      <input
+                        type="checkbox"
+                        className="vault-checkbox"
+                        data-testid={`vault-sync-cat-${item.id}`}
+                        checked={checked}
+                        onChange={() => toggleSyncCategory(item.id)}
+                      />
+                      <span className="vault-account-info">
+                        <span className="vault-account-email">{item.label}</span>
+                        <span className="vault-account-meta">{item.hint}</span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
 
         return (
           <Dialog.Root
@@ -1296,24 +1398,13 @@ export default function VaultSyncPanel({
                             );
                           })}
                         </div>
+                        {renderSyncSettingsCard()}
                       </>
                     )}
                   </div>
                   <div className="vault-modal-foot">
-                    <label className="vault-settings-sync-opt">
-                      <input
-                        type="checkbox"
-                        className="vault-checkbox"
-                        data-testid="vault-sync-app-settings-checkbox"
-                        checked={includeAppSettings}
-                        onChange={(e) => setIncludeAppSettings(e.target.checked)}
-                      />
-                      <span>
-                        同时同步应用设置与通讯录联系人（外观、发信偏好、通讯录）
-                      </span>
-                    </label>
                     <span className="vault-status-hint">
-                      仅补齐本机缺失账号，不覆盖已有配置。
+                      仅补齐本机缺失账号，远程图片与通知按设备独立保留。
                     </span>
                     <div className="vault-modal-foot-btns">
                       <button
@@ -1331,14 +1422,17 @@ export default function VaultSyncPanel({
                         disabled={
                           busy !== null ||
                           remoteLoading ||
-                          selectedRemoteEmails.length === 0
+                          (selectedRemoteEmails.length === 0 &&
+                            selectedSyncCategories.length === 0)
                         }
                         onClick={() => void handleQuickImport(selectedRemoteEmails)}
                       >
                         <CloudDownload size={15} strokeWidth={1.9} aria-hidden="true" />
                         {busy === "quick_import"
                           ? "拉取中…"
-                          : `确认拉取（${selectedRemoteEmails.length}）`}
+                          : selectedRemoteEmails.length > 0
+                            ? `确认拉取（${selectedRemoteEmails.length}）`
+                            : "确认拉取设置"}
                       </button>
                     </div>
                   </div>
@@ -1543,22 +1637,11 @@ export default function VaultSyncPanel({
                         })}
                       </div>
                     )}
+                    {renderSyncSettingsCard()}
                   </div>
                   <div className="vault-modal-foot">
-                    <label className="vault-settings-sync-opt">
-                      <input
-                        type="checkbox"
-                        className="vault-checkbox"
-                        data-testid="vault-sync-app-settings-checkbox"
-                        checked={includeAppSettings}
-                        onChange={(e) => setIncludeAppSettings(e.target.checked)}
-                      />
-                      <span>
-                        同时备份应用设置与通讯录联系人（外观、发信偏好、通讯录）
-                      </span>
-                    </label>
                     <span className="vault-status-hint">
-                      自动保留云端其他设备的账号与分组，互不覆盖。
+                      自动保留云端其他设备的账号与未勾选设置，互不覆盖。
                     </span>
                     <div className="vault-modal-foot-btns">
                       <button
@@ -1575,14 +1658,16 @@ export default function VaultSyncPanel({
                         data-testid="vault-upload-selected-btn"
                         disabled={
                           busy !== null ||
-                          (accounts.length > 0 && selectedLocalEmails.length === 0)
+                          (accounts.length > 0 &&
+                            selectedLocalEmails.length === 0 &&
+                            selectedSyncCategories.length === 0)
                         }
                         onClick={() => void handleConfirmUpload()}
                       >
                         <CloudUpload size={15} strokeWidth={1.9} aria-hidden="true" />
                         {busy === "quick" || busy === "sync_upload"
                           ? "上传中…"
-                          : accounts.length > 0
+                          : accounts.length > 0 && selectedLocalEmails.length > 0
                             ? `确认上传（${selectedLocalEmails.length}）`
                             : "确认上传"}
                       </button>

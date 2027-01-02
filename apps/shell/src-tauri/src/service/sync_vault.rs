@@ -331,7 +331,6 @@ impl SyncVaultService {
         let selected_set: Option<HashSet<String>> = options
             .selected_emails
             .as_ref()
-            .filter(|list| !list.is_empty())
             .map(|list| list.iter().map(|e| e.trim().to_lowercase()).collect());
 
         let normalized_group_map: HashMap<String, Option<String>> = options
@@ -363,7 +362,8 @@ impl SyncVaultService {
             selected_vault_accounts.push(to_vault_account(account, credential, group));
         }
 
-        if selected_vault_accounts.is_empty() {
+        let settings_only_allowed = options.merge_remote && options.app_settings.is_some();
+        if selected_vault_accounts.is_empty() && !settings_only_allowed {
             return Err(AppError::Invalid(
                 if selected_set.is_some() {
                     "所选账户均未保存授权码，请至少选择一个已配置授权码的账户"
@@ -379,13 +379,11 @@ impl SyncVaultService {
         let mut final_accounts: Vec<VaultAccount> = Vec::new();
         let mut final_app_settings = options.app_settings.clone();
 
-        // 合并云端已有账号：保留另一台设备上传过但本次未勾选覆盖的账号，防止多设备互相冲掉。
+        // 合并云端已有账号与未勾选的设置分区：保留另一台设备上传过的内容，防止互相冲掉。
         if options.merge_remote
             && let Ok(Some(remote_payload)) = self.fetch_remote_payload(dav, passphrase).await
         {
-            if final_app_settings.is_none() {
-                final_app_settings = remote_payload.app_settings;
-            }
+            final_app_settings = merge_app_settings(remote_payload.app_settings, final_app_settings);
             for g in remote_payload.groups {
                 let trimmed = g.trim();
                 if !trimmed.is_empty() && !merged_groups.iter().any(|x| x == trimmed) {
@@ -408,6 +406,9 @@ impl SyncVaultService {
             }
         }
         final_accounts.extend(selected_vault_accounts);
+        if final_accounts.is_empty() && final_app_settings.is_none() {
+            return Err(AppError::Invalid("没有可上传的账户或应用设置".into()));
+        }
 
         let payload =
             VaultPayload::with_groups(final_accounts.clone(), merged_groups, now_ms, device_id)
@@ -498,7 +499,6 @@ impl SyncVaultService {
 
         let wanted_set: Option<HashSet<String>> = selected_emails
             .as_ref()
-            .filter(|list| !list.is_empty())
             .map(|list| list.iter().map(|e| e.trim().to_lowercase()).collect());
 
         let existing = self.accounts.list().await?;
@@ -586,6 +586,25 @@ fn normalize_group(raw: Option<&str>) -> Option<String> {
     raw.map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| s.chars().take(32).collect())
+}
+
+/// 合并云端已有与本次新上传的 `app_settings` JSON：
+/// 未勾选的分区保留云端原值，只覆盖本次新上传的字段。
+fn merge_app_settings(
+    remote: Option<serde_json::Value>,
+    incoming: Option<serde_json::Value>,
+) -> Option<serde_json::Value> {
+    match (remote, incoming) {
+        (r, None) => r,
+        (None, i) => i,
+        (Some(serde_json::Value::Object(mut base)), Some(serde_json::Value::Object(patch))) => {
+            for (k, v) in patch {
+                base.insert(k, v);
+            }
+            Some(serde_json::Value::Object(base))
+        }
+        (_, i) => i,
+    }
 }
 
 /// 本地 `Account` → 载荷条目（带上明文授权码与可选分组名）。

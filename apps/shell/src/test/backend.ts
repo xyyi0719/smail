@@ -495,6 +495,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
       return { folders: backend.folders.length, added: 0, removed: 0, inboxAdded: 0 };
     },
     get_notification_permission_status: () => "granted",
+    request_notification_permission: () => "granted",
     send_test_notification: () => ({
       permission: "granted",
       sent: true,

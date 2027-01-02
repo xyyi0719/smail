@@ -42,6 +42,7 @@ import {
 import { getFlagTexts } from "../i18n";
 import { Flag, Star } from "./icons";
 import {
+  formatSendDelayOption,
   getSendDelaySeconds,
   SEND_DELAY_OPTIONS,
   setSendDelaySeconds,
@@ -926,7 +927,7 @@ export default function GeneralPanel({
             >
               {SEND_DELAY_OPTIONS.map((sec) => (
                 <option key={sec} value={String(sec)}>
-                  {sec === 0 ? "关闭" : `${sec} 秒`}
+                  {formatSendDelayOption(sec)}
                 </option>
               ))}
             </select>

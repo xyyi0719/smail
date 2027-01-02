@@ -3160,6 +3160,12 @@ pub fn get_notification_permission_status<R: Runtime>(app: AppHandle<R>) -> Stri
     crate::notify::query_permission_status(&app)
 }
 
+/// 主动申请系统通知权限（用于开启通知总开关时立即触发系统授权弹窗）。
+#[tauri::command]
+pub fn request_notification_permission<R: Runtime>(app: AppHandle<R>) -> String {
+    crate::notify::request_permission_status(&app)
+}
+
 /// 主动申请通知权限（如尚未授权）并发送一条测试系统通知横幅。
 #[tauri::command]
 pub fn send_test_notification<R: Runtime>(
