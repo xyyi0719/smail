@@ -83,10 +83,11 @@ describe("VaultSyncPanel 云端备份状态", () => {
       }),
     );
 
-    expect(screen.getByTestId("vault-status-meta")).toHaveTextContent("已上传 2 个账户（2.0 KB）");
-    expect(screen.getByTestId("vault-status-meta")).toHaveTextContent(
-      "user@example.com · smail/smail-vault.bin",
+    expect(screen.getByTestId("vault-status-server")).toHaveTextContent(
+      "https://dav.jianguoyun.com/dav/",
     );
+    expect(screen.getByTestId("vault-status-account")).toHaveTextContent("user@example.com");
+    expect(screen.getByTestId("vault-status-last")).toHaveTextContent("已上传 2 个账户 · 含应用设置");
     expect(screen.getByTestId("vault-quick-upload")).toHaveTextContent("上传现有设置");
     expect(screen.queryByTestId("vault-config-form")).toBeNull();
 
@@ -132,7 +133,7 @@ describe("VaultSyncPanel 云端备份状态", () => {
     await user.click(quickBtn);
     await user.click(await screen.findByTestId("vault-upload-selected-btn"));
     await waitFor(() => {
-      expect(screen.getByTestId("vault-status-meta")).toHaveTextContent("已上传 3 个账户（3.0 KB）");
+      expect(screen.getByTestId("vault-status-last")).toHaveTextContent("已上传 3 个账户 · 含应用设置");
     });
     expect(invokeMock).toHaveBeenCalledWith(
       "vault_quick_upload",

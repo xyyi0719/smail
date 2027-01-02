@@ -484,31 +484,30 @@ export default function FolderNav({
           aria-hidden="true"
         />
         <span className="folder-link-label">{displayLabel}</span>
-        {showSpinner ? (
+        {showSpinner && (
           <RefreshCw
             size={13}
             strokeWidth={2}
             className="spin folder-link-sync-spin"
             aria-label="同步中"
           />
-        ) : (
-          hasCount && (
-            <>
+        )}
+        {hasCount && (
+          <>
+            <span
+              className={`folder-link-count folder-link-count-${tone}`}
+              data-badge-tone={tone}
+              aria-label={`${count} 封`}
+            >
+              {formatBadgeCount(count)}
+            </span>
+            {collapsed && (
               <span
-                className={`folder-link-count folder-link-count-${tone}`}
-                data-badge-tone={tone}
-                aria-label={`${count} 封`}
-              >
-                {formatBadgeCount(count)}
-              </span>
-              {collapsed && (
-                <span
-                  className={`folder-link-dot folder-link-dot-${tone}`}
-                  aria-hidden="true"
-                />
-              )}
-            </>
-          )
+                className={`folder-link-dot folder-link-dot-${tone}`}
+                aria-hidden="true"
+              />
+            )}
+          </>
         )}
       </button>
     );
@@ -523,7 +522,7 @@ export default function FolderNav({
         {!collapsed && (
           <div className="sidebar-head-copy">
             <h1 className="sidebar-title">{title}</h1>
-            <p className="sidebar-sub">{subtitle}</p>
+            {subtitle && <p className="sidebar-sub">{subtitle}</p>}
           </div>
         )}
         {onToggleCollapse && (
@@ -588,31 +587,30 @@ export default function FolderNav({
               aria-hidden="true"
             />
             <span className="folder-link-label">所有收件箱</span>
-            {unifiedInboxSyncing ? (
+            {unifiedInboxSyncing && (
               <RefreshCw
                 size={13}
                 strokeWidth={2}
                 className="spin folder-link-sync-spin"
                 aria-label="同步中"
               />
-            ) : (
-              unifiedInboxCount > 0 && (
-                <>
+            )}
+            {unifiedInboxCount > 0 && (
+              <>
+                <span
+                  className="folder-link-count folder-link-count-inbox"
+                  data-badge-tone="inbox"
+                  aria-label={`${unifiedInboxCount} 封`}
+                >
+                  {formatBadgeCount(unifiedInboxCount)}
+                </span>
+                {collapsed && (
                   <span
-                    className="folder-link-count folder-link-count-inbox"
-                    data-badge-tone="inbox"
-                    aria-label={`${unifiedInboxCount} 封`}
-                  >
-                    {formatBadgeCount(unifiedInboxCount)}
-                  </span>
-                  {collapsed && (
-                    <span
-                      className="folder-link-dot folder-link-dot-inbox"
-                      aria-hidden="true"
-                    />
-                  )}
-                </>
-              )
+                    className="folder-link-dot folder-link-dot-inbox"
+                    aria-hidden="true"
+                  />
+                )}
+              </>
             )}
           </button>
         )}

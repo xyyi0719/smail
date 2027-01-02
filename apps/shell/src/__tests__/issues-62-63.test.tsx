@@ -77,13 +77,13 @@ describe("Issue #62：点击收件箱增量刷新与移除收信大按钮", () =
     // 先看到数字 1
     expect(within(inboxBtn).getByLabelText("1 封")).toBeTruthy();
 
-    // 第一次点击收件箱：发起同步，行尾显示旋转图标替代数字
+    // 第一次点击收件箱：发起同步，显示旋转图标且保留计数数字不消失
     await user.click(inboxBtn);
     await waitFor(() => {
       expect(backend.callsTo("sync_account")).toHaveLength(1);
     });
     expect(within(inboxBtn).getByLabelText("同步中")).toBeTruthy();
-    expect(within(inboxBtn).queryByLabelText("1 封")).toBeNull();
+    expect(within(inboxBtn).getByLabelText("1 封")).toBeTruthy();
 
     // 同步中再次点击收件箱：应被合并，不重复发起 sync_account
     await user.click(inboxBtn);

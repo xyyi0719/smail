@@ -1,19 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   CloudDownload,
   CloudUpload,
-  Download,
-  FolderInput,
   Lock,
   Plus,
   RefreshCw,
   ShieldCheck,
   X,
 } from "./icons";
-import type { Account, Folder, ProviderKind } from "../types";
+import type { Account, ProviderKind } from "../types";
 import { PROVIDER_LABELS } from "../types";
 import { dismissToast, showToast } from "../toast";
 import {
@@ -71,6 +68,7 @@ export interface VaultSyncStatus {
   username: string;
   remoteDir: string;
   accountCount: number;
+  syncedAppSettings?: boolean;
   ciphertextBytes?: number;
 }
 
@@ -97,6 +95,8 @@ export function loadVaultSyncStatus(): VaultSyncStatus | null {
       username: parsed.username,
       remoteDir: parsed.remoteDir,
       accountCount: parsed.accountCount,
+      syncedAppSettings:
+        typeof parsed.syncedAppSettings === "boolean" ? parsed.syncedAppSettings : undefined,
       ciphertextBytes:
         typeof parsed.ciphertextBytes === "number" ? parsed.ciphertextBytes : undefined,
     };
@@ -126,11 +126,6 @@ function formatSyncTime(epochMs: number): string {
   if (Number.isNaN(d.getTime())) return "—";
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function formatRemotePath(remoteDir: string): string {
-  const dir = remoteDir.replace(/^\/+|\/+$/g, "");
-  return dir ? `${dir}/smail-vault.bin` : "smail-vault.bin";
 }
 
 interface UploadResult {
@@ -196,28 +191,6 @@ interface VaultConnectionStatus {
   remoteDir: string | null;
 }
 
-interface ImportPreviewDto {
-  fileCount: number;
-  messageCount: number;
-  corruptedFiles: string[];
-  sampleSubjects: string[];
-}
-
-interface ImportMailResultDto {
-  imported: number;
-  skippedDuplicates: number;
-  failedCount: number;
-  errors: string[];
-  targetFolderId: string;
-  targetFolderName: string;
-}
-
-interface ExportMailResultDto {
-  exported: number;
-  incompleteCount: number;
-  outputPath: string;
-}
-
 interface Props {
   accounts?: Account[];
   onImported?: () => void;
@@ -265,9 +238,6 @@ export default function VaultSyncPanel({
   const [selectedSyncCategories, setSelectedSyncCategories] = useState<SyncSettingCategory[]>(
     () => [...ALL_SYNC_SETTING_CATEGORIES],
   );
-  const isMobileOs =
-    typeof navigator !== "undefined" &&
-    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
   const setMessage = (next: { kind: "ok" | "warn" | "err"; text: string } | null) => {
     if (next) {
       showToast({
@@ -278,143 +248,6 @@ export default function VaultSyncPanel({
       });
     } else {
       dismissToast("vault-message");
-    }
-  };
-
-  // #36 历史邮件 EML / MBOX 导入导出状态
-  const [migAccountId, setMigAccountId] = useState<string>(() => accounts[0]?.id ?? "");
-  const [migFolders, setMigFolders] = useState<Folder[]>([]);
-  const [exportFolderId, setExportFolderId] = useState<string>("");
-  const [selectedImportPaths, setSelectedImportPaths] = useState<string[]>([]);
-  const [importPreview, setImportPreview] = useState<ImportPreviewDto | null>(null);
-  const [migBusy, setMigBusy] = useState<"preview" | "import" | "export" | null>(null);
-  const setMigMessage = (next: { kind: "ok" | "warn" | "err"; text: string } | null) => {
-    if (next) {
-      showToast({
-        kind: next.kind === "err" ? "error" : next.kind,
-        text: next.text,
-        id: "migration-feedback",
-        testId: "migration-feedback",
-      });
-    } else {
-      dismissToast("migration-feedback");
-    }
-  };
-
-  useEffect(() => {
-    if (!migAccountId && accounts[0]) {
-      setMigAccountId(accounts[0].id);
-    }
-  }, [accounts, migAccountId]);
-
-  useEffect(() => {
-    if (!migAccountId) {
-      setMigFolders([]);
-      setExportFolderId("");
-      return;
-    }
-    let disposed = false;
-    void invoke<Folder[]>("list_folders", { accountId: migAccountId })
-      .then((list) => {
-        if (disposed || !Array.isArray(list)) return;
-        setMigFolders(list);
-        setExportFolderId((curr) =>
-          list.some((f) => f.id === curr) ? curr : (list[0]?.id ?? ""),
-        );
-      })
-      .catch(() => {
-        if (!disposed) setMigFolders([]);
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [migAccountId]);
-
-  const handlePickImportFiles = async () => {
-    setMigMessage(null);
-    try {
-      const picked = await openFileDialog({
-        title: "选择要导入的 EML 或 MBOX 邮件文件",
-        multiple: true,
-        filters: [{ name: "邮件文件 (EML / MBOX)", extensions: ["eml", "mbox"] }],
-      });
-      if (!picked) return;
-      const paths = Array.isArray(picked) ? picked : [picked];
-      if (paths.length === 0) return;
-      setSelectedImportPaths(paths);
-      setMigBusy("preview");
-      const preview = await invoke<ImportPreviewDto>("preview_mail_import", { paths });
-      setImportPreview(preview);
-    } catch (e) {
-      setMigMessage({ kind: "err", text: `预览文件失败：${String(e)}` });
-    } finally {
-      setMigBusy(null);
-    }
-  };
-
-  const handleConfirmMailImport = async () => {
-    if (!migAccountId || selectedImportPaths.length === 0) return;
-    setMigBusy("import");
-    setMigMessage(null);
-    try {
-      const res = await invoke<ImportMailResultDto>("import_mail_files", {
-        accountId: migAccountId,
-        folderName: "本地归档",
-        paths: selectedImportPaths,
-      });
-      const parts = [`已导入 ${res.imported} 封邮件至「${res.targetFolderName}」`];
-      if (res.skippedDuplicates > 0) {
-        parts.push(`跳过 ${res.skippedDuplicates} 封重复邮件`);
-      }
-      if (res.failedCount > 0) {
-        parts.push(`${res.failedCount} 封损坏或无法解析（${res.errors.slice(0, 2).join("；")}）`);
-      }
-      setMigMessage({
-        kind: res.failedCount > 0 ? "warn" : "ok",
-        text: parts.join("；") + "。导入仅保存在本机，不会自动上传至任何邮箱服务器。",
-      });
-      setSelectedImportPaths([]);
-      setImportPreview(null);
-      onImported?.();
-    } catch (e) {
-      setMigMessage({ kind: "err", text: `导入失败：${String(e)}` });
-    } finally {
-      setMigBusy(null);
-    }
-  };
-
-  const handleExportMbox = async () => {
-    if (!migAccountId || !exportFolderId) return;
-    setMigBusy("export");
-    setMigMessage(null);
-    try {
-      const folder = migFolders.find((f) => f.id === exportFolderId);
-      const safeName = (folder?.name || folder?.rawName || "mail-export")
-        .replace(/[\\/:*?"<>|]/g, "_")
-        .slice(0, 48);
-      const targetPath = await saveFileDialog({
-        title: "导出文件夹邮件为 MBOX",
-        defaultPath: `${safeName}.mbox`,
-        filters: [{ name: "MBOX 归档", extensions: ["mbox"] }],
-      });
-      if (!targetPath) return;
-      const res = await invoke<ExportMailResultDto>("export_folder_mbox", {
-        accountId: migAccountId,
-        folderId: exportFolderId,
-        targetPath,
-      });
-      const suffix =
-        res.incompleteCount > 0
-          ? `；其中 ${res.incompleteCount} 封尚未在本机下载完整正文（仅导出邮件头与摘要，请先打开或同步完整正文后再备份）`
-          : "";
-      setMigMessage({
-        kind: res.incompleteCount > 0 ? "warn" : "ok",
-        text: `已导出 ${res.exported} 封邮件至 ${res.outputPath}${suffix}。`,
-      });
-    } catch (e) {
-      setMigMessage({ kind: "err", text: `导出失败：${String(e)}` });
-    } finally {
-      setMigBusy(null);
     }
   };
 
@@ -732,6 +565,7 @@ export default function VaultSyncPanel({
         username: r.username,
         remoteDir: r.remoteDir,
         accountCount: r.accountCount,
+        syncedAppSettings: selectedSyncCategories.length > 0,
         ciphertextBytes: r.ciphertextBytes,
       });
       const catText = describeSelectedCategories(selectedSyncCategories);
@@ -780,6 +614,7 @@ export default function VaultSyncPanel({
         username: r.username,
         remoteDir: r.remoteDir,
         accountCount: r.accountCount,
+        syncedAppSettings: selectedSyncCategories.length > 0,
         ciphertextBytes: r.ciphertextBytes,
       });
       const catText = describeSelectedCategories(selectedSyncCategories);
@@ -828,6 +663,7 @@ export default function VaultSyncPanel({
         username: r.username,
         remoteDir: r.remoteDir,
         accountCount: r.imported + r.skippedExisting.length,
+        syncedAppSettings: settingsSynced,
       });
       const parts: string[] = [];
       if (!explicitEmails || explicitEmails.length > 0) {
@@ -882,6 +718,7 @@ export default function VaultSyncPanel({
         username: current.username,
         remoteDir: current.remoteDir,
         accountCount: r.accountCount,
+        syncedAppSettings: true,
         ciphertextBytes: r.ciphertextBytes,
       });
       setConn({
@@ -921,6 +758,7 @@ export default function VaultSyncPanel({
         username: current.username,
         remoteDir: current.remoteDir,
         accountCount: r.imported + r.skippedExisting.length,
+        syncedAppSettings: settingsSynced,
       });
       setConn({
         connected: true,
@@ -1008,29 +846,35 @@ export default function VaultSyncPanel({
 
         {(status || conn?.connected) && (
           <div className="vault-status-meta" data-testid="vault-status-meta">
+            <div className="settings-kv-row">
+              <span className="settings-kv-key">服务端地址</span>
+              <span className="settings-kv-val settings-kv-mono" data-testid="vault-status-server">
+                {conn?.baseUrl ?? status?.baseUrl ?? "—"}
+              </span>
+            </div>
+            <div className="settings-kv-row">
+              <span className="settings-kv-key">同步账号</span>
+              <span className="settings-kv-val settings-kv-mono" data-testid="vault-status-account">
+                {conn?.username ?? status?.username ?? "—"}
+              </span>
+            </div>
             {status && (
               <div className="settings-kv-row">
                 <span className="settings-kv-key">最近同步</span>
-                <span className="settings-kv-val tabular">
+                <span className="settings-kv-val tabular" data-testid="vault-status-last">
                   {status.kind === "upload"
-                    ? `已上传 ${status.accountCount} 个账户${
-                        status.ciphertextBytes != null
-                          ? `（${(status.ciphertextBytes / 1024).toFixed(1)} KB）`
-                          : ""
-                      }`
-                    : `已同步 ${status.accountCount} 个账户`}
+                    ? `已上传 ${status.accountCount} 个账户`
+                    : `已拉取 ${status.accountCount} 个账户`}
+                  {status.syncedAppSettings !== undefined
+                    ? status.syncedAppSettings
+                      ? " · 含应用设置"
+                      : " · 未含应用设置"
+                    : ""}
                   {" · "}
                   {formatSyncTime(status.at)}
                 </span>
               </div>
             )}
-            <div className="settings-kv-row">
-              <span className="settings-kv-key">云端位置</span>
-              <span className="settings-kv-val settings-kv-mono">
-                {status?.username ?? conn?.username ?? "—"} ·{" "}
-                {formatRemotePath(status?.remoteDir ?? conn?.remoteDir ?? "smail")}
-              </span>
-            </div>
             {conn?.connected ? (
               <div className="vault-status-actions">
                 <div className="vault-quick-btn-row">
@@ -1787,133 +1631,6 @@ export default function VaultSyncPanel({
         </div>
       </form>
       )}
-
-      {/* #36 历史邮件 EML / MBOX 导入与导出（桌面端专属；移动端聚焦云端同步） */}
-      {!isMobileOs && (
-      <div className="settings-block" data-testid="mail-migration-section">
-        <h4 className="settings-group-label">历史邮件迁移（EML / MBOX）</h4>
-        <section className="settings-group">
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">目标账号</div>
-            </div>
-            <select
-              className="settings-select"
-              aria-label="迁移目标账号"
-              data-testid="migration-account-select"
-              value={migAccountId}
-              disabled={accounts.length === 0}
-              onChange={(e) => setMigAccountId(e.target.value)}
-            >
-              {accounts.length === 0 ? (
-                <option value="">请先添加至少一个账号</option>
-              ) : (
-                accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.email}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">导入邮件（.eml / .mbox）</div>
-            </div>
-            <button
-              type="button"
-              className="vault-secondary-btn"
-              data-testid="migration-pick-import-btn"
-              disabled={!migAccountId || migBusy !== null}
-              onClick={() => void handlePickImportFiles()}
-            >
-              <FolderInput size={14} strokeWidth={1.9} aria-hidden="true" />
-              {migBusy === "preview" ? "扫描中…" : "选择文件…"}
-            </button>
-          </div>
-
-          {importPreview && (
-            <div className="settings-action-row settings-action-row-stack" data-testid="migration-preview-box">
-              <div className="settings-row-copy">
-                <div className="settings-row-title">
-                  预览：已选 {importPreview.fileCount} 个文件，检测到 {importPreview.messageCount} 封可导入邮件
-                </div>
-                {importPreview.sampleSubjects.length > 0 && (
-                  <div className="settings-row-desc">
-                    样例主题：{importPreview.sampleSubjects.join(" / ")}
-                  </div>
-                )}
-                {importPreview.corruptedFiles.length > 0 && (
-                  <div className="settings-row-desc">
-                    异常文件：{importPreview.corruptedFiles.join("；")}
-                  </div>
-                )}
-                <div className="ai-inline-row">
-                  <button
-                    type="button"
-                    className="vault-primary-btn"
-                    data-testid="migration-confirm-import-btn"
-                    disabled={migBusy !== null || importPreview.messageCount === 0}
-                    onClick={() => void handleConfirmMailImport()}
-                  >
-                    {migBusy === "import" ? "导入中…" : "确认导入到本地归档"}
-                  </button>
-                  <button
-                    type="button"
-                    className="vault-secondary-btn"
-                    disabled={migBusy !== null}
-                    onClick={() => {
-                      setImportPreview(null);
-                      setSelectedImportPaths([]);
-                    }}
-                  >
-                    取消
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="settings-action-row settings-action-row-stack">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">导出邮件（.mbox）</div>
-              <div className="ai-inline-row">
-                <select
-                  className="settings-select"
-                  aria-label="选择导出文件夹"
-                  data-testid="migration-export-folder-select"
-                  value={exportFolderId}
-                  disabled={migFolders.length === 0}
-                  onChange={(e) => setExportFolderId(e.target.value)}
-                >
-                  {migFolders.length === 0 ? (
-                    <option value="">暂无可导出文件夹</option>
-                  ) : (
-                    migFolders.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name || f.rawName}
-                      </option>
-                    ))
-                  )}
-                </select>
-                <button
-                  type="button"
-                  className="vault-secondary-btn"
-                  data-testid="migration-export-btn"
-                  disabled={!migAccountId || !exportFolderId || migBusy !== null}
-                  onClick={() => void handleExportMbox()}
-                >
-                  <Download size={14} strokeWidth={1.9} aria-hidden="true" />
-                  {migBusy === "export" ? "导出中…" : "导出 MBOX…"}
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
-      )}
-
     </div>
   );
 }

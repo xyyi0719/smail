@@ -331,6 +331,19 @@ export function createBackend(options: BackendOptions = {}): Backend {
       }
       return out;
     },
+    get_attachment_download_dir: () => ({
+      dir: "/tmp/Downloads/Smail",
+      defaultDir: "/tmp/Downloads/Smail",
+      isCustom: false,
+    }),
+    set_attachment_download_dir: (args) => {
+      const next = typeof args.dir === "string" && args.dir.trim() ? args.dir.trim() : "/tmp/Downloads/Smail";
+      return {
+        dir: next,
+        defaultDir: "/tmp/Downloads/Smail",
+        isCustom: next !== "/tmp/Downloads/Smail",
+      };
+    },
     storage_usage: () => ({
       databaseBytes: 1024 * 512,
       attachmentsBytes: 1024 * 1024 * 2,

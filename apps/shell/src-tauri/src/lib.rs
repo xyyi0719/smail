@@ -145,6 +145,8 @@ pub fn run() {
             cmd::open_message,
             cmd::list_attachments,
             cmd::download_attachment,
+            cmd::get_attachment_download_dir,
+            cmd::set_attachment_download_dir,
             cmd::open_attachment,
             cmd::save_attachment_as,
             cmd::save_credential,

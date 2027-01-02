@@ -26,6 +26,7 @@ import {
   Trash2,
 } from "./icons";
 import AttachmentPanel from "./AttachmentPanel";
+import EmailHtmlFrame from "./EmailHtmlFrame";
 import MoveFolderMenu from "./MoveFolderMenu";
 import { Skeleton } from "./ui/skeleton";
 import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
@@ -212,12 +213,14 @@ function MessageView({
     }
   };
 
-  const handleBodyClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const anchor = (event.target as HTMLElement).closest("a");
-    const href = anchor?.getAttribute("href");
-    if (!href) return;
-    event.preventDefault();
-    if (!/^(https?:|mailto:)/i.test(href)) return;
+  const isDarkTheme =
+    appearance.theme === "dark" ||
+    (appearance.theme === "system" &&
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
+
+  const handleOpenExternalUrl = (href: string) => {
     void openUrl(href).catch(() => undefined);
   };
 
@@ -450,6 +453,7 @@ function MessageView({
           type="button"
           className="tool-btn reader-back"
           aria-label="返回列表"
+          data-tip="返回列表"
           title="返回列表"
           onClick={onBack}
         >
@@ -460,6 +464,7 @@ function MessageView({
           <button
             type="button"
             className="tool-btn"
+            data-tip={canDirectArchive ? "归档（e）" : "归档"}
             title={canDirectArchive ? "归档（e）" : "归档（选择目标文件夹）"}
             aria-label="归档"
             onClick={() => handleArchiveClick(false)}
@@ -473,6 +478,7 @@ function MessageView({
               <button
                 type="button"
                 className="tool-btn"
+                data-tip="不是垃圾邮件"
                 title="不是垃圾邮件（移回收件箱）"
                 aria-label="移回收件箱"
                 onClick={() => void onNotJunk(message)}
@@ -484,6 +490,7 @@ function MessageView({
               <button
                 type="button"
                 className="tool-btn"
+                data-tip="移到垃圾箱"
                 title="移到垃圾箱"
                 aria-label="移到垃圾箱"
                 onClick={() => void onMarkJunk(message)}
@@ -497,6 +504,7 @@ function MessageView({
             <button
               type="button"
               className="tool-btn"
+              data-tip="移动到文件夹"
               title="移动到文件夹"
               aria-label="移动到"
               aria-expanded={moveOpen}
@@ -518,6 +526,7 @@ function MessageView({
         <button
           type="button"
           className="tool-btn"
+          data-tip={unread ? "标记为已读（u）" : "标记为未读（u）"}
           title={unread ? "标记为已读（u）" : "标记为未读（u）"}
           aria-label={unread ? "标记为已读" : "标记为未读"}
           onClick={() => void onToggleSeen(message)}
@@ -535,6 +544,7 @@ function MessageView({
                   : "tool-btn tool-btn-star-on"
                 : "tool-btn"
             }
+            data-tip={starred ? `${flagTexts.removeLabel}（s）` : `${flagTexts.addLabel}（s）`}
             title={starred ? `${flagTexts.removeLabel}（s）` : `${flagTexts.addLabel}（s）`}
             aria-label={starred ? flagTexts.removeLabel : flagTexts.addLabel}
             aria-pressed={starred}
@@ -550,6 +560,7 @@ function MessageView({
             <button
               type="button"
               className="tool-btn"
+              data-tip="回复（r）"
               title="回复（r）"
               aria-label="回复此邮件"
               onClick={() => onReply("reply", body)}
@@ -559,6 +570,7 @@ function MessageView({
             <button
               type="button"
               className="tool-btn"
+              data-tip="回复全部（a）"
               title="回复全部（a）"
               aria-label="全部回复此邮件"
               onClick={() => onReply("reply_all", body)}
@@ -568,6 +580,7 @@ function MessageView({
             <button
               type="button"
               className="tool-btn"
+              data-tip="转发（f）"
               title="转发（f）"
               aria-label="转发此邮件"
               onClick={() => onReply("forward", body)}
@@ -581,6 +594,7 @@ function MessageView({
           <button
             type="button"
             className="tool-btn"
+            data-tip="加入待办"
             title="加入待办"
             aria-label="加入待办"
             onClick={() => onAddTodo(message)}
@@ -592,6 +606,7 @@ function MessageView({
         <button
           type="button"
           className="tool-btn"
+          data-tip="导出 .eml"
           title="导出 .eml 原文"
           aria-label="导出邮件"
           onClick={() => void handleExportEml()}
@@ -603,6 +618,7 @@ function MessageView({
           <button
             type="button"
             className="tool-btn tool-btn-danger reader-toolbar-end"
+            data-tip="删除（#）"
             title="删除（#）"
             aria-label="删除"
             onClick={() => void onDelete(message)}
@@ -746,10 +762,11 @@ function MessageView({
           )}
 
           {!loading && html && (
-            <div
-              className="message-body message-body-html"
-              onClick={handleBodyClick}
-              dangerouslySetInnerHTML={{ __html: html }}
+            <EmailHtmlFrame
+              html={html}
+              allowRemoteImages={autoLoadRemoteImages || remoteImagesAllowed}
+              darkMode={isDarkTheme}
+              onOpenUrl={handleOpenExternalUrl}
             />
           )}
 

@@ -546,11 +546,144 @@ pub async fn list_attachments(
     Ok(attachments.iter().map(AttachmentDto::from_domain).collect())
 }
 
+/// 附件下载目录配置（桌面端默认系统「下载/Smail」，支持用户在设置页自定义）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentDownloadDirDto {
+    pub dir: String,
+    pub default_dir: String,
+    pub is_custom: bool,
+}
+
+const ATTACHMENT_DOWNLOAD_DIR_FILE: &str = "attachment_download_dir.txt";
+
+fn default_attachment_download_dir(
+    app: &tauri::AppHandle,
+    data_dir: &std::path::Path,
+) -> std::path::PathBuf {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        use tauri::Manager as _;
+        if let Ok(downloads) = app.path().download_dir() {
+            return downloads.join("Smail");
+        }
+    }
+    let _ = app;
+    data_dir.join("attachments")
+}
+
+fn resolve_attachment_download_dir(
+    app: &tauri::AppHandle,
+    data_dir: &std::path::Path,
+) -> (std::path::PathBuf, std::path::PathBuf, bool) {
+    let default_dir = default_attachment_download_dir(app, data_dir);
+    let cfg_path = data_dir.join(ATTACHMENT_DOWNLOAD_DIR_FILE);
+    if let Ok(raw) = std::fs::read_to_string(&cfg_path) {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            let custom = std::path::PathBuf::from(trimmed);
+            if custom.is_absolute() && ensure_outside_data_dir(data_dir, &custom).is_ok() {
+                return (custom, default_dir, true);
+            }
+        }
+    }
+    (default_dir.clone(), default_dir, false)
+}
+
+/// 将已通过 SHA-256 校验的缓存附件以可读文件名复制到用户下载目录（存在同名不同内容时自动加序号）。
+fn export_attachment_to_download_dir(
+    cached_path: &std::path::Path,
+    download_dir: &std::path::Path,
+    suggested_name: &str,
+) -> Result<std::path::PathBuf, String> {
+    std::fs::create_dir_all(download_dir)
+        .map_err(|e| format!("无法创建附件下载目录（{}）：{e}", download_dir.display()))?;
+
+    let clean_name = std::path::Path::new(suggested_name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .unwrap_or("attachment.bin");
+
+    let src_len = std::fs::metadata(cached_path).map(|m| m.len()).unwrap_or(0);
+    let stem = std::path::Path::new(clean_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(clean_name);
+    let ext = std::path::Path::new(clean_name)
+        .extension()
+        .and_then(|s| s.to_str());
+
+    let mut target = download_dir.join(clean_name);
+    for idx in 1u32..=999 {
+        if !target.exists() {
+            break;
+        }
+        // 已存在同大小同字节文件时直接复用，避免反复点「打开」产生一堆副本。
+        if std::fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() == src_len)
+            && std::fs::read(&target).ok() == std::fs::read(cached_path).ok()
+        {
+            return Ok(target);
+        }
+        let numbered = match ext {
+            Some(e) if !e.is_empty() => format!("{stem} ({idx}).{e}"),
+            _ => format!("{stem} ({idx})"),
+        };
+        target = download_dir.join(numbered);
+    }
+
+    std::fs::copy(cached_path, &target)
+        .map_err(|e| format!("保存附件到下载目录失败（{}）：{e}", target.display()))?;
+    Ok(target)
+}
+
+/// 读取当前附件默认下载目录。
+#[tauri::command]
+pub fn get_attachment_download_dir(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AttachmentDownloadDirDto {
+    let (dir, default_dir, is_custom) = resolve_attachment_download_dir(&app, &state.data_dir);
+    AttachmentDownloadDirDto {
+        dir: dir.to_string_lossy().to_string(),
+        default_dir: default_dir.to_string_lossy().to_string(),
+        is_custom,
+    }
+}
+
+/// 修改或重置附件默认下载目录（传入 `None` 或空串恢复默认）。
+#[tauri::command]
+pub fn set_attachment_download_dir(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    dir: Option<String>,
+) -> Result<AttachmentDownloadDirDto, String> {
+    let cfg_path = state.data_dir.join(ATTACHMENT_DOWNLOAD_DIR_FILE);
+    let trimmed = dir.as_deref().map(str::trim).unwrap_or("");
+    if trimmed.is_empty() {
+        let _ = std::fs::remove_file(&cfg_path);
+        return Ok(get_attachment_download_dir(app, state));
+    }
+    let path = std::path::PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err("请选择绝对路径目录".to_string());
+    }
+    ensure_outside_data_dir(&state.data_dir, &path)?;
+    if path.exists() && !path.is_dir() {
+        return Err("所选路径不是文件夹".to_string());
+    }
+    std::fs::create_dir_all(&path).map_err(|e| format!("无法创建目标目录：{e}"))?;
+    std::fs::write(&cfg_path, path.to_string_lossy().as_bytes())
+        .map_err(|e| format!("保存下载目录配置失败：{e}"))?;
+    Ok(get_attachment_download_dir(app, state))
+}
+
 /// 下载一个附件到本地文件。
 ///
 /// 已经把文件下到本地时**直接返回**（`cached = true`），不重连服务器。
 #[tauri::command]
 pub async fn download_attachment(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     account_id: String,
     folder_id: String,
@@ -573,13 +706,25 @@ pub async fn download_attachment(
         .find(|folder| folder.id == folder_id)
         .ok_or_else(|| "文件夹不存在".to_string())?;
 
+    let (download_dir, _, _) = resolve_attachment_download_dir(&app, &state.data_dir);
+    let mirror_to_user_dir = download_dir != state.attachments.root();
+
     // 已有文件 → 不需要连网，也不需要凭据。
     let attachment = state
         .attachments
         .get_meta(&message.id, &attachment_id)
         .await
         .map_err(|e| user_error(&e))?;
-    if let Some(done) = state.attachments.existing(&attachment) {
+    if let Some(mut done) = state.attachments.existing(&attachment) {
+        if mirror_to_user_dir
+            && let Ok(exported) = export_attachment_to_download_dir(
+                std::path::Path::new(&done.path),
+                &download_dir,
+                &done.name,
+            )
+        {
+            done.path = exported.to_string_lossy().to_string();
+        }
         return Ok(done);
     }
 
@@ -599,7 +744,7 @@ pub async fn download_attachment(
         .map_err(|e| user_error(&e))?;
 
     let remote_name = folder.raw_name.clone();
-    let download =
+    let mut download =
         state
             .attachments
             .download_with(
@@ -615,6 +760,16 @@ pub async fn download_attachment(
             )
             .await
             .map_err(|e| user_error(&e))?;
+
+    if mirror_to_user_dir
+        && let Ok(exported) = export_attachment_to_download_dir(
+            std::path::Path::new(&download.path),
+            &download_dir,
+            &download.name,
+        )
+    {
+        download.path = exported.to_string_lossy().to_string();
+    }
 
     Ok(download)
 }

@@ -180,9 +180,6 @@ export default function AttachmentCenterModal({
               )}
               <div className="settings-head-copy">
                 <Dialog.Title className="settings-title">全部附件</Dialog.Title>
-                <p className="settings-subtitle">
-                  跨邮箱搜索已同步邮件中的普通附件（已过滤正文内联签名图）
-                </p>
               </div>
               {!isMac && (
                 <Dialog.Close
@@ -257,13 +254,35 @@ export default function AttachmentCenterModal({
                         <FileIcon size={16} strokeWidth={1.9} />
                       </span>
                       <div className="att-center-info">
-                        <div className="att-center-name">{item.filename}</div>
+                        <div className="att-center-name" title={item.filename}>
+                          {item.filename}
+                        </div>
                         <div className="att-center-meta">
-                          <span>{formatAttachmentSize(item.size)}</span>
-                          <span>· {item.sender}</span>
-                          <span>· {item.subject}</span>
-                          <span>· {item.accountEmail}</span>
-                          {item.dateMs && <span>· {formatRowTime(item.dateMs)}</span>}
+                          <span className="att-meta-item">{formatAttachmentSize(item.size)}</span>
+                          <span className="att-meta-sep" aria-hidden="true">·</span>
+                          <span className="att-meta-item att-meta-sender" title={item.sender}>
+                            {item.sender}
+                          </span>
+                          {item.subject && (
+                            <>
+                              <span className="att-meta-sep" aria-hidden="true">·</span>
+                              <span
+                                className="att-meta-item att-meta-subject"
+                                title={item.subject}
+                              >
+                                {item.subject}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        <div className="att-center-meta att-center-meta-sub">
+                          <span className="att-meta-item">{item.accountEmail}</span>
+                          {item.dateMs && (
+                            <>
+                              <span className="att-meta-sep" aria-hidden="true">·</span>
+                              <span className="att-meta-item">{formatRowTime(item.dateMs)}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       <div className="att-center-actions">

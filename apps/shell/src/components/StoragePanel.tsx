@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { HardDrive, Paperclip, RefreshCw, Sparkle, Trash2 } from "./icons";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+import { FolderInput, HardDrive, Paperclip, RefreshCw, Sparkle, Trash2 } from "./icons";
 import { formatBytes } from "../attachmentLimits";
 import { clearClientAvatarCache } from "../avatar";
 import { dismissToast, showToast } from "../toast";
@@ -45,6 +46,12 @@ interface ClearCacheResultDto {
   freedBytes: number;
 }
 
+interface AttachmentDownloadDirDto {
+  dir: string;
+  defaultDir: string;
+  isCustom: boolean;
+}
+
 const TASK_LABELS: Record<string, string> = {
   summarize: "邮件摘要",
   draft_reply: "代拟回复",
@@ -69,6 +76,8 @@ export default function StoragePanel({
   const [aiUsage, setAiUsage] = useState<AiUsageStatsDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState<"avatars" | "attachments" | "ai" | null>(null);
+  const [downloadDirInfo, setDownloadDirInfo] = useState<AttachmentDownloadDirDto | null>(null);
+  const [changingDir, setChangingDir] = useState(false);
   const isMobileOs =
     typeof navigator !== "undefined" &&
     /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
@@ -89,14 +98,20 @@ export default function StoragePanel({
   const load = async () => {
     setLoading(true);
     try {
-      const [u, q, ai] = await Promise.all([
+      const [u, q, ai, dlDir] = await Promise.all([
         invoke<StorageUsageDto>("storage_usage"),
         invoke<AccountQuotaDto[]>("get_account_quotas").catch(() => []),
         invoke<AiUsageStatsDto>("get_ai_usage_stats").catch(() => null),
+        !isMobileOs
+          ? invoke<AttachmentDownloadDirDto>("get_attachment_download_dir").catch(() => null)
+          : Promise.resolve(null),
       ]);
       setUsage(u);
       setQuotas(Array.isArray(q) ? q : []);
       setAiUsage(ai);
+      if (dlDir && typeof dlDir.dir === "string") {
+        setDownloadDirInfo(dlDir);
+      }
     } catch (e) {
       setNote(`读取空间与用量统计失败：${String(e)}`, "error");
     } finally {
@@ -143,6 +158,43 @@ export default function StoragePanel({
       setNote(String(e), "error");
     } finally {
       setClearing(null);
+    }
+  };
+
+  const handleChooseDownloadDir = async () => {
+    setChangingDir(true);
+    try {
+      const picked = await openFileDialog({
+        directory: true,
+        multiple: false,
+        title: "选择附件默认下载目录",
+        defaultPath: downloadDirInfo?.dir || undefined,
+      });
+      if (!picked || Array.isArray(picked)) return;
+      const updated = await invoke<AttachmentDownloadDirDto>("set_attachment_download_dir", {
+        dir: picked,
+      });
+      setDownloadDirInfo(updated);
+      setNote(`已将附件默认下载目录更改为：${updated.dir}`);
+    } catch (e) {
+      setNote(String(e), "error");
+    } finally {
+      setChangingDir(false);
+    }
+  };
+
+  const handleResetDownloadDir = async () => {
+    setChangingDir(true);
+    try {
+      const updated = await invoke<AttachmentDownloadDirDto>("set_attachment_download_dir", {
+        dir: null,
+      });
+      setDownloadDirInfo(updated);
+      setNote(`已恢复默认附件下载目录：${updated.dir}`);
+    } catch (e) {
+      setNote(String(e), "error");
+    } finally {
+      setChangingDir(false);
     }
   };
 
@@ -204,6 +256,43 @@ export default function StoragePanel({
               {usage ? formatBytes(usage.databaseBytes) : "—"}
             </span>
           </div>
+          {!isMobileOs && (
+            <div className="settings-action-row" data-testid="attachment-download-dir-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">附件默认下载位置</div>
+                <div
+                  className="settings-kv-mono"
+                  style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2, wordBreak: "break-all" }}
+                  data-testid="attachment-download-dir-value"
+                >
+                  {downloadDirInfo?.dir ?? "系统下载目录 / Smail"}
+                </div>
+              </div>
+              <div className="storage-inline-val">
+                <button
+                  type="button"
+                  className="vault-secondary-btn storage-clear-btn"
+                  data-testid="change-download-dir-btn"
+                  disabled={changingDir}
+                  onClick={() => void handleChooseDownloadDir()}
+                >
+                  <FolderInput size={13} strokeWidth={1.9} aria-hidden="true" />
+                  更改目录
+                </button>
+                {downloadDirInfo?.isCustom && (
+                  <button
+                    type="button"
+                    className="vault-secondary-btn storage-clear-btn"
+                    data-testid="reset-download-dir-btn"
+                    disabled={changingDir}
+                    onClick={() => void handleResetDownloadDir()}
+                  >
+                    恢复默认
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <div className="settings-kv-row">
             <span className="settings-kv-key">
               已下载附件缓存（{usage?.attachmentFileCount ?? 0} 个 · 清理预计释放{" "}

@@ -59,8 +59,11 @@ describe("Issue #84：「全部附件」与「待办事项」弹窗单列全宽�
     const toolbarBlock = extractRuleBlock(clean, ".att-center-toolbar {");
     expect(toolbarBlock).toContain("flex: none;");
 
-    const metaSpanBlock = extractRuleBlock(clean, ".att-center-meta span {");
-    expect(metaSpanBlock).toContain("overflow-wrap: break-word;");
+    const metaBlock = extractRuleBlock(clean, ".att-center-meta {");
+    expect(metaBlock).toContain("flex-wrap: nowrap;");
+
+    const metaSubjectBlock = extractRuleBlock(clean, ".att-meta-subject {");
+    expect(metaSubjectBlock).toContain("text-overflow: ellipsis;");
 
     const actionBtnBlock = extractRuleBlock(
       clean,

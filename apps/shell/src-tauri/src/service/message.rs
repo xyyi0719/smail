@@ -228,49 +228,25 @@ pub fn sanitize_with_inline_images_opts(
     images: &[smail_core::inline_image::InlineImage],
     allow_remote_images: bool,
 ) -> smail_core::html::SanitizedDisplayHtml {
-    use smail_core::html::{SanitizedDisplayHtml, sanitize_html_for_display};
+    use smail_core::html::sanitize_html_for_display;
     use smail_core::inline_image::{SAFE_IMAGE_CLOSE, SAFE_IMAGE_OPEN, rewrite_inline_images};
 
     if images.is_empty() {
         return sanitize_html_for_display(html, allow_remote_images);
     }
 
+    // 整篇替换 `cid:` 为安全 `data:image/*` 后一次性送入展示消毒器：
+    // 1. 绝不按哨兵切分 HTML，避免把包裹 `cid:` 图片的 `<table>/<tr>/<td>` 拦腰截断；
+    // 2. 仍由展示消毒器统一校验 `data:image/*`（封杀 SVG/超长载荷）与全局样式安全边界。
     let rewritten = rewrite_inline_images(html, images);
-    let mut out = String::with_capacity(rewritten.html.len());
-    let mut blocked = 0usize;
-    let mut rest = rewritten.html.as_str();
-
-    while let Some(start) = rest.find(SAFE_IMAGE_OPEN) {
-        let seg = sanitize_html_for_display(&rest[..start], allow_remote_images);
-        out.push_str(&seg.html);
-        blocked += seg.blocked_remote_images;
-        let after_open = &rest[start + SAFE_IMAGE_OPEN.len()..];
-        let Some(end) = after_open.find(SAFE_IMAGE_CLOSE) else {
-            rest = after_open;
-            break;
-        };
-        let snippet = &after_open[..end];
-        // 纵深防御：只放行严格由内部生成的单标签 data:image/ <img>，任何异常片段回退消毒。
-        if snippet.starts_with("<img src=\"data:image/")
-            && snippet.ends_with('>')
-            && !snippet[1..].contains('<')
-        {
-            out.push_str(snippet);
-        } else {
-            let fallback = sanitize_html_for_display(snippet, allow_remote_images);
-            out.push_str(&fallback.html);
-            blocked += fallback.blocked_remote_images;
-        }
-        rest = &after_open[end + SAFE_IMAGE_CLOSE.len()..];
+    if rewritten.replaced == 0 {
+        return sanitize_html_for_display(&rewritten.html, allow_remote_images);
     }
-    let tail = sanitize_html_for_display(rest, allow_remote_images);
-    out.push_str(&tail.html);
-    blocked += tail.blocked_remote_images;
-
-    SanitizedDisplayHtml {
-        html: out,
-        blocked_remote_images: blocked,
-    }
+    let unwrapped = rewritten
+        .html
+        .replace(SAFE_IMAGE_OPEN, "")
+        .replace(SAFE_IMAGE_CLOSE, "");
+    sanitize_html_for_display(&unwrapped, allow_remote_images)
 }
 
 /// 跨邮箱附件中心条目（#26：不返回附件字节，只给元数据与原信定位信息）。

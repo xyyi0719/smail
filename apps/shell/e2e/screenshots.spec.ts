@@ -13,7 +13,7 @@ const DEMO_ACCOUNTS = [
     id: "acc-163",
     email: "alex.lin@163.com",
     provider: "netease_163",
-    displayName: "工作邮箱",
+    displayName: "alex.lin",
     color: null,
     authKind: "password",
     server: {
@@ -38,7 +38,7 @@ const DEMO_ACCOUNTS = [
     id: "acc-qq",
     email: "alex.dev@qq.com",
     provider: "tencent",
-    displayName: "个人邮箱",
+    displayName: "alex.dev",
     color: null,
     authKind: "password",
     server: {

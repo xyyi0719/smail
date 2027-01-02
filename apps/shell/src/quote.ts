@@ -13,13 +13,21 @@ function stripHtmlToPlainText(html: string): string {
   try {
     const parser = new DOMParser();
     const doc = parser.parseFromString(html, "text/html");
+    // 剔除 <style>/<script> 及显式隐藏的预读摘要，避免 CSS 源码或隐形文本混入回复引用。
+    doc
+      .querySelectorAll("style, script, [hidden], [style*='display:none'], [style*='display: none']")
+      .forEach((el) => el.remove());
     doc.querySelectorAll("br").forEach((br) => br.replaceWith("\n"));
     doc.querySelectorAll("p, div, li, tr").forEach((el) => {
       el.append("\n");
     });
     return (doc.body.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
   } catch {
-    return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    return html
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 }
 

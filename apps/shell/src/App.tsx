@@ -547,6 +547,7 @@ function App() {
 
   const [accountId, setAccountId] = useState<string | null>(null);
   const [folders, setFolders] = useState<Folder[]>([]);
+  const [foldersAccountId, setFoldersAccountId] = useState<string | null>(null);
   const [foldersByAccount, setFoldersByAccount] = useState<Record<string, Folder[]>>({});
   const [folderCountsByAccount, setFolderCountsByAccount] = useState<
     Record<string, Record<string, number>>
@@ -762,8 +763,6 @@ function App() {
     return activeAccount.displayName || activeAccount.email;
   }, [activeAccount]);
 
-  const accountSubtitle = `${accounts?.length ?? 0} 账号 · ${unreadCount} 未读`;
-
   const starredItemId = useMemo(() => {
     const realStarred = folders.find((f) => defaultFolderRank(f) === 1);
     return realStarred ? realStarred.id : VIRTUAL_STARRED_ID;
@@ -969,13 +968,18 @@ function App() {
     ) {
       return;
     }
-    if (folders.length > 0 && (folderId === null || !folders.some((f) => f.id === folderId))) {
+    // 只有当 folders 确实属于当前 accountId 时才兜底选收件箱，避免跨账号跳转原信时用旧账号的 folders 冲掉目标 folderId。
+    if (
+      foldersAccountId === accountId &&
+      folders.length > 0 &&
+      (folderId === null || !folders.some((f) => f.id === folderId))
+    ) {
       const inbox = folders.find(
         (f) => f.name.includes("收件") || f.name.toLowerCase() === "inbox",
       );
       setFolderId(inbox?.id ?? folders[0]!.id);
     }
-  }, [folders, folderId, accountId, pendingOpen]);
+  }, [folders, foldersAccountId, folderId, accountId, pendingOpen]);
 
   useEffect(() => {
     void refresh();
@@ -1329,6 +1333,7 @@ function App() {
       setStarredView(false);
       setUnifiedInboxView(false);
       setFolders([]);
+      setFoldersAccountId(null);
       setFolderId(null);
       setMessages([]);
       clearOpenMessage();
@@ -1349,8 +1354,8 @@ function App() {
       .then((nextFolders) => {
         if (cancelled || accountEpochRef.current !== epoch) return;
         setFolders(nextFolders);
+        setFoldersAccountId(accountId);
         setFoldersByAccount((prev) => ({ ...prev, [accountId]: nextFolders }));
-        if (pendingOpenRef.current !== null) return;
         const scope = activeScopeRef.current;
         const inSpecialView = scope.starredView || scope.unifiedInboxView;
         const effectiveFolderId =
@@ -1359,10 +1364,13 @@ function App() {
             : (nextFolders.find(
                 (f) => f.name.includes("收件") || f.name.toLowerCase() === "inbox",
               )?.id ?? nextFolders[0]?.id ?? null);
+        // 统一刷新系统文件夹与全部自定义文件夹计数，避免点击文件夹后数字才突然出现/消失。
         for (const folder of nextFolders) {
           const rank = defaultFolderRank(folder);
-          if (rank === null || rank === 1) continue;
-          if (!inSpecialView && folder.id === effectiveFolderId) continue;
+          if (rank === 1) continue;
+          if (!inSpecialView && folder.id === effectiveFolderId && pendingOpenRef.current === null) {
+            continue;
+          }
           void refreshFolderCount(accountId, folder.id, epoch);
         }
       })
@@ -1548,8 +1556,19 @@ function App() {
   }, [message?.uid]);
 
   const handleOpenHit = useCallback((hit: SearchHit) => {
+    activeScopeRef.current = {
+      accountId: hit.accountId,
+      folderId: hit.folderId,
+      starredView: false,
+      unifiedInboxView: false,
+    };
+    pendingOpenRef.current = hit;
+    setSettingsOpen(false);
+    setAttachmentsOpen(false);
+    setTodosOpen(false);
     setStarredView(false);
     setUnifiedInboxView(false);
+    setFilter("all");
     setPendingOpen(hit);
     setAccountId(hit.accountId);
     setFolderId(hit.folderId);
@@ -3762,7 +3781,7 @@ function App() {
             {!narrow && (
               <FolderNav
                 title={accountTitle}
-                subtitle={accountSubtitle}
+                subtitle=""
                 folders={folders}
                 selectedId={folderId}
                 starredActive={starredView}

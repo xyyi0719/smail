@@ -11,7 +11,7 @@
  * 渲染的 HTML 是**后端消毒过的**那份（`htmlSafe`），
  * 消毒本身在后端（`smail-core::html`），用例在那边。
  */
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { createBackend } from "../test/backend";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
 import { ACCOUNT_EMAIL, renderApp, settle } from "../test/harness";
@@ -57,8 +57,20 @@ async function openMail(backend: ReturnType<typeof createBackend>) {
   return user;
 }
 
+/** jsdom 默认不自动把 iframe.srcDoc 解析到 contentDocument，测试辅助同步注入并触发 load。 */
+function mountFrameDocument(): { frame: HTMLIFrameElement; doc: Document } {
+  const frame = screen.getByTestId("message-html-frame") as HTMLIFrameElement;
+  const srcDoc = frame.getAttribute("srcdoc") ?? "";
+  const doc = frame.contentDocument!;
+  doc.open();
+  doc.write(srcDoc);
+  doc.close();
+  fireEvent.load(frame);
+  return { frame, doc };
+}
+
 describe("邮件正文渲染", () => {
-  it("后端给了 HTML 就按 HTML 显示，不当成源码打印", async () => {
+  it("后端给了 HTML 就在隔离沙箱 iframe 内按 HTML 显示（禁止脚本、带严格 CSP）", async () => {
     const backend = backendWithBody({
       messageId: "<m1@example.com>",
       textPlain: null,
@@ -67,12 +79,17 @@ describe("邮件正文渲染", () => {
     });
     await openMail(backend);
 
+    const { frame, doc } = mountFrameDocument();
+    // 沙箱必须禁止脚本执行，叠加内部 CSP 双重隔离。
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(frame.getAttribute("srcdoc")).toContain("script-src 'none'");
+
     // 标签是真的元素，不是被转义的文本。
-    const strong = screen.getByText("重点");
-    expect(strong.tagName).toBe("STRONG");
-    expect(strong.closest("p")).not.toBeNull();
-    // 不该把源码当文字显示出来。
-    expect(screen.queryByText(/<strong>/)).toBeNull();
+    const strong = doc.querySelector("strong");
+    expect(strong).not.toBeNull();
+    expect(strong?.textContent).toBe("重点");
+    expect(strong?.closest("p")).not.toBeNull();
+    expect(doc.body.textContent).not.toContain("<strong>");
   });
 
   it("只有纯文本时按纯文本显示", async () => {
@@ -94,23 +111,17 @@ describe("邮件正文渲染", () => {
       htmlSafe: '<p>看看 <a href="https://example.com/x">这个链接</a></p>',
       charset: "utf-8",
     });
-    const user = await openMail(backend);
+    await openMail(backend);
+    const { doc } = mountFrameDocument();
 
-    // 记录点击被处理完之后默认行为有没有被阻止。
-    let prevented: boolean | null = null;
-    const onDocumentClick = (event: MouseEvent) => {
-      prevented = event.defaultPrevented;
-    };
-    document.addEventListener("click", onDocumentClick);
-
-    await user.click(screen.getByRole("link", { name: "这个链接" }));
+    const link = doc.querySelector("a")!;
+    const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(clickEvent);
     await settle();
 
-    document.removeEventListener("click", onDocumentClick);
-
     expect(openUrlMock).toHaveBeenCalledWith("https://example.com/x");
-    // 默认行为必须被阻止——不然应用窗口会被那个网页顶掉。
-    expect(prevented).toBe(true);
+    // 默认行为必须被阻止——不然 iframe/应用窗口会被那个网页顶掉。
+    expect(clickEvent.defaultPrevented).toBe(true);
   });
 
   it("危险协议的链接不会被交给浏览器", async () => {
@@ -122,11 +133,15 @@ describe("邮件正文渲染", () => {
       htmlSafe: '<a href="javascript:alert(1)">点我</a>',
       charset: "utf-8",
     });
-    const user = await openMail(backend);
+    await openMail(backend);
+    const { doc } = mountFrameDocument();
 
-    await user.click(screen.getByRole("link", { name: "点我" }));
+    const link = doc.querySelector("a")!;
+    const clickEvent = new MouseEvent("click", { bubbles: true, cancelable: true });
+    link.dispatchEvent(clickEvent);
     await settle();
 
+    expect(clickEvent.defaultPrevented).toBe(true);
     expect(openUrlMock).not.toHaveBeenCalled();
   });
 

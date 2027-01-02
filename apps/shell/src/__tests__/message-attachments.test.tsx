@@ -251,12 +251,15 @@ describe("内联图片（cid）", () => {
       }),
     );
 
-    const image = document.querySelector("img");
+    const frame = screen.getByTestId("message-html-frame") as HTMLIFrameElement;
+    const srcDoc = frame.getAttribute("srcdoc") ?? "";
+    const parsed = new DOMParser().parseFromString(srcDoc, "text/html");
+    const image = parsed.querySelector("img");
     expect(image).not.toBeNull();
     expect(image?.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
     expect(image?.getAttribute("alt")).toBe("公司 logo");
     // 不能有残留的 cid: 引用。
-    expect(document.body.innerHTML).not.toMatch(/cid:/);
+    expect(srcDoc).not.toMatch(/cid:/);
     expect(openUrl).not.toHaveBeenCalled();
   });
 

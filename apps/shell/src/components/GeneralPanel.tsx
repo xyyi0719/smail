@@ -310,6 +310,139 @@ export default function GeneralPanel({
   return (
     <div className="settings-stack" data-testid="general-settings-panel">
       <div className="settings-block">
+        <h4 className="settings-group-label">启动与窗口</h4>
+        <section className="settings-group">
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">启动页</div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="启动页"
+              data-testid="startup-page-select"
+              value={desktopPrefs.startupPage}
+              onChange={(e) =>
+                updateDesktopPref("startupPage", e.target.value as StartupPage)
+              }
+            >
+              <option value="last">上次位置</option>
+              <option value="unified">所有收件箱</option>
+              <option value="account_inbox">指定账号收件箱</option>
+              <option value="todo">今日待办</option>
+              {!isMobileOs && aiAvailable && (
+                <option value="briefing">今日简报（AI）</option>
+              )}
+            </select>
+          </div>
+
+          {desktopPrefs.startupPage === "account_inbox" && accounts.length > 0 && (
+            <div className="settings-action-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">默认打开账号</div>
+              </div>
+              <select
+                className="settings-select"
+                aria-label="默认打开账号"
+                data-testid="startup-account-select"
+                value={desktopPrefs.startupAccountId ?? accounts[0]?.id ?? ""}
+                onChange={(e) =>
+                  updateDesktopPref("startupAccountId", e.target.value || null)
+                }
+              >
+                {accounts.map((acc) => (
+                  <option key={acc.id} value={acc.id}>
+                    {acc.email}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {!isMobileOs && (
+            <>
+              <div className="settings-action-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">关闭主窗口后行为</div>
+                </div>
+                <select
+                  className="settings-select"
+                  aria-label="关闭主窗口后行为"
+                  data-testid="close-behavior-select"
+                  value={desktopPrefs.closeBehavior}
+                  onChange={(e) =>
+                    updateDesktopPref("closeBehavior", e.target.value as CloseBehavior)
+                  }
+                >
+                  <option value="tray">最小化到托盘（保持收信）</option>
+                  <option value="quit">直接退出应用</option>
+                </select>
+              </div>
+
+              <div className="settings-switch-row">
+                <div className="settings-row-copy">
+                  <div className="settings-row-title">开机自动启动</div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autostart}
+                  aria-label="开机自动启动"
+                  data-testid="autostart-switch"
+                  className={autostart ? "settings-switch settings-switch-on" : "settings-switch"}
+                  onClick={() => void handleToggleAutostart()}
+                >
+                  <span className="settings-switch-thumb" aria-hidden="true" />
+                </button>
+              </div>
+            </>
+          )}
+
+          <div className="settings-action-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">时间格式</div>
+            </div>
+            <select
+              className="settings-select"
+              aria-label="时间格式"
+              data-testid="time-format-select"
+              value={desktopPrefs.timeFormat}
+              onChange={(e) =>
+                updateDesktopPref("timeFormat", e.target.value as TimeFormat)
+              }
+            >
+              <option value="24h">24 小时制（14:30）</option>
+              <option value="12h">12 小时制（下午 2:30）</option>
+            </select>
+          </div>
+
+          {!isMobileOs && (
+            <div className="settings-switch-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">菜单栏 / 灵动岛实时收发状态</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={desktopPrefs.liveActivityEnabled}
+                aria-label="菜单栏与灵动岛实时收发状态"
+                data-testid="live-activity-switch"
+                className={
+                  desktopPrefs.liveActivityEnabled
+                    ? "settings-switch settings-switch-on"
+                    : "settings-switch"
+                }
+                onClick={() =>
+                  updateDesktopPref("liveActivityEnabled", !desktopPrefs.liveActivityEnabled)
+                }
+              >
+                <span className="settings-switch-thumb" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="settings-block">
         <h4 className="settings-group-label">外观与阅读</h4>
         <section className="settings-group">
           <div className="settings-action-row">
@@ -559,139 +692,6 @@ export default function GeneralPanel({
                   autoCloseOnSwitch ? "settings-switch settings-switch-on" : "settings-switch"
                 }
                 onClick={handleToggleAutoCloseOnSwitch}
-              >
-                <span className="settings-switch-thumb" aria-hidden="true" />
-              </button>
-            </div>
-          )}
-        </section>
-      </div>
-
-      <div className="settings-block">
-        <h4 className="settings-group-label">启动与窗口</h4>
-        <section className="settings-group">
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">启动页</div>
-            </div>
-            <select
-              className="settings-select"
-              aria-label="启动页"
-              data-testid="startup-page-select"
-              value={desktopPrefs.startupPage}
-              onChange={(e) =>
-                updateDesktopPref("startupPage", e.target.value as StartupPage)
-              }
-            >
-              <option value="last">上次位置</option>
-              <option value="unified">所有收件箱</option>
-              <option value="account_inbox">指定账号收件箱</option>
-              <option value="todo">今日待办</option>
-              {!isMobileOs && aiAvailable && (
-                <option value="briefing">今日简报（AI）</option>
-              )}
-            </select>
-          </div>
-
-          {desktopPrefs.startupPage === "account_inbox" && accounts.length > 0 && (
-            <div className="settings-action-row">
-              <div className="settings-row-copy">
-                <div className="settings-row-title">默认打开账号</div>
-              </div>
-              <select
-                className="settings-select"
-                aria-label="默认打开账号"
-                data-testid="startup-account-select"
-                value={desktopPrefs.startupAccountId ?? accounts[0]?.id ?? ""}
-                onChange={(e) =>
-                  updateDesktopPref("startupAccountId", e.target.value || null)
-                }
-              >
-                {accounts.map((acc) => (
-                  <option key={acc.id} value={acc.id}>
-                    {acc.email}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {!isMobileOs && (
-            <>
-              <div className="settings-action-row">
-                <div className="settings-row-copy">
-                  <div className="settings-row-title">关闭主窗口后行为</div>
-                </div>
-                <select
-                  className="settings-select"
-                  aria-label="关闭主窗口后行为"
-                  data-testid="close-behavior-select"
-                  value={desktopPrefs.closeBehavior}
-                  onChange={(e) =>
-                    updateDesktopPref("closeBehavior", e.target.value as CloseBehavior)
-                  }
-                >
-                  <option value="tray">最小化到托盘（保持收信）</option>
-                  <option value="quit">直接退出应用</option>
-                </select>
-              </div>
-
-              <div className="settings-switch-row">
-                <div className="settings-row-copy">
-                  <div className="settings-row-title">开机自动启动</div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autostart}
-                  aria-label="开机自动启动"
-                  data-testid="autostart-switch"
-                  className={autostart ? "settings-switch settings-switch-on" : "settings-switch"}
-                  onClick={() => void handleToggleAutostart()}
-                >
-                  <span className="settings-switch-thumb" aria-hidden="true" />
-                </button>
-              </div>
-            </>
-          )}
-
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">时间格式</div>
-            </div>
-            <select
-              className="settings-select"
-              aria-label="时间格式"
-              data-testid="time-format-select"
-              value={desktopPrefs.timeFormat}
-              onChange={(e) =>
-                updateDesktopPref("timeFormat", e.target.value as TimeFormat)
-              }
-            >
-              <option value="24h">24 小时制（14:30）</option>
-              <option value="12h">12 小时制（下午 2:30）</option>
-            </select>
-          </div>
-
-          {!isMobileOs && (
-            <div className="settings-switch-row">
-              <div className="settings-row-copy">
-                <div className="settings-row-title">菜单栏 / 灵动岛实时收发状态</div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={desktopPrefs.liveActivityEnabled}
-                aria-label="菜单栏与灵动岛实时收发状态"
-                data-testid="live-activity-switch"
-                className={
-                  desktopPrefs.liveActivityEnabled
-                    ? "settings-switch settings-switch-on"
-                    : "settings-switch"
-                }
-                onClick={() =>
-                  updateDesktopPref("liveActivityEnabled", !desktopPrefs.liveActivityEnabled)
-                }
               >
                 <span className="settings-switch-thumb" aria-hidden="true" />
               </button>
