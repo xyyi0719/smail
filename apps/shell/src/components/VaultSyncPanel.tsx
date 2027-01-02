@@ -1059,7 +1059,7 @@ export default function VaultSyncPanel({
               >
                 <div className="vault-modal-head">
                   <Dialog.Title className="vault-modal-title">
-                    {isPull ? "从云端拉取设置" : "上传现有设置"}
+                    {isPull ? "从云端拉取" : "上传到云端"}
                   </Dialog.Title>
                 <div className="vault-modal-head-ops">
                   {isPull && (
@@ -1101,7 +1101,7 @@ export default function VaultSyncPanel({
                       </p>
                     ) : !remotePreview?.exists || remoteAccounts.length === 0 ? (
                       <p className="vault-empty-hint">
-                        云端尚无备份账号，请先点击「上传现有设置」上传一份。
+                        云端尚无备份账号，请先点击「上传到云端」上传一份。
                       </p>
                     ) : (
                       <>
@@ -1582,7 +1582,7 @@ export default function VaultSyncPanel({
             <div className="vault-security-note">
               <Lock size={13} strokeWidth={2} aria-hidden="true" />
               <span>
-                主密码不上传服务端；登录成功后凭据仅托管于本机系统钥匙串（供一键「上传现有设置」），遗忘主密码后密文无法解开；本机已有同邮箱账户不会被覆盖。
+                主密码不上传服务端；登录成功后凭据仅托管于本机系统钥匙串（供一键「上传到云端」），遗忘主密码后密文无法解开；本机已有同邮箱账户不会被覆盖。
               </span>
             </div>
           </section>

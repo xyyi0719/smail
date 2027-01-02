@@ -2104,7 +2104,49 @@ function App() {
           value,
         });
         if (!options?.silent) {
-          showNotice(describeFlagIntent(result));
+          const prevValue = !value;
+          const undoAction: ToastAction = {
+            label: "撤销",
+            onClick: () => {
+              void (async () => {
+                try {
+                  if (flag === "seen" && !prevValue) {
+                    manualUnreadKeyRef.current = `${target.accountId}:${target.folderId}:${target.uid}`;
+                  } else if (flag === "seen" && prevValue) {
+                    manualUnreadKeyRef.current = null;
+                  }
+                  await invoke<FlagIntentResult>("set_message_flag", {
+                    accountId: target.accountId,
+                    folderId: target.folderId,
+                    uid: target.uid,
+                    flag,
+                    value: prevValue,
+                  });
+                  const scope = activeScopeRef.current;
+                  if (
+                    scope.accountId &&
+                    (scope.folderId || scope.starredView || scope.unifiedInboxView)
+                  ) {
+                    const restored = await reloadMessages(scope.accountId, scope.folderId ?? "");
+                    if (restored) {
+                      setMessage((prev) =>
+                        prev && prev.id === target.id
+                          ? (restored.find((m) => m.id === target.id) ?? prev)
+                          : prev,
+                      );
+                    }
+                  }
+                  void refreshFolderCount(target.accountId, target.folderId);
+                  if (scope.accountId) void refreshStarredCount(scope.accountId);
+                  if ((accountsRef.current?.length ?? 0) >= 2) void refreshUnifiedInboxCount();
+                  showNotice({ kind: "ok", text: "已撤销" });
+                } catch (err) {
+                  setError(String(err));
+                }
+              })();
+            },
+          };
+          showNotice(describeFlagIntent(result), undoAction);
         }
       } catch (e) {
         if (!options?.silent) {
@@ -2232,18 +2274,123 @@ function App() {
     [message, narrow, layout, ordered],
   );
 
+  const undoMovedMessages = useCallback(
+    async (
+      records: Array<{
+        accountId: string;
+        sourceFolderId: string;
+        destinationFolderId: string;
+        messages: Message[];
+      }>,
+      successText: string,
+    ) => {
+      try {
+        let movedBack = 0;
+        for (const rec of records) {
+          if (rec.messages.length === 0) continue;
+          const resolveDestUids = async (): Promise<number[]> => {
+            const destItems = await invoke<Message[]>("list_messages", {
+              accountId: rec.accountId,
+              folderId: rec.destinationFolderId,
+            }).catch(() => [] as Message[]);
+            const matched: number[] = [];
+            const usedIds = new Set<string>();
+            for (const orig of rec.messages) {
+              const found =
+                destItems.find((m) => !usedIds.has(m.id) && m.id === orig.id) ??
+                (orig.messageId
+                  ? destItems.find((m) => !usedIds.has(m.id) && m.messageId === orig.messageId)
+                  : undefined) ??
+                destItems.find(
+                  (m) =>
+                    !usedIds.has(m.id) &&
+                    m.subject === orig.subject &&
+                    m.dateSent === orig.dateSent,
+                );
+              if (found) {
+                usedIds.add(found.id);
+                matched.push(found.uid);
+              }
+            }
+            return matched;
+          };
+
+          let uidsToRestore = await resolveDestUids();
+          if (uidsToRestore.length === 0) {
+            await invoke("sync_account", { accountId: rec.accountId }).catch(() => undefined);
+            uidsToRestore = await resolveDestUids();
+          }
+          if (uidsToRestore.length === 0) {
+            uidsToRestore = rec.messages.map((m) => m.uid);
+          }
+          const res = await invoke<TransferIntentResult>("move_messages", {
+            accountId: rec.accountId,
+            folderId: rec.destinationFolderId,
+            uids: uidsToRestore,
+            destinationFolderId: rec.sourceFolderId,
+          });
+          if (res.applied > 0 || res.queued) {
+            movedBack += uidsToRestore.length;
+          }
+        }
+        const scope = activeScopeRef.current;
+        if (scope.accountId && (scope.folderId || scope.starredView || scope.unifiedInboxView)) {
+          await reloadMessages(scope.accountId, scope.folderId ?? "");
+        }
+        for (const rec of records) {
+          void refreshFolderCount(rec.accountId, rec.sourceFolderId);
+          void refreshFolderCount(rec.accountId, rec.destinationFolderId);
+        }
+        if (scope.accountId) {
+          void refreshStarredCount(scope.accountId);
+        }
+        if ((accountsRef.current?.length ?? 0) >= 2) {
+          void refreshUnifiedInboxCount();
+        }
+        showNotice({ kind: "ok", text: movedBack > 0 ? successText : "已尝试撤销操作" });
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [
+      reloadMessages,
+      refreshFolderCount,
+      refreshStarredCount,
+      refreshUnifiedInboxCount,
+      showNotice,
+    ],
+  );
+
   const handleMoveMessages = useCallback(
     async (targets: Message[], destination: Folder) => {
       if (targets.length === 0) return;
-      const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
+      const groups = new Map<
+        string,
+        { accountId: string; folderId: string; uids: number[]; items: Message[] }
+      >();
       for (const item of targets) {
         const key = `${item.accountId}\0${item.folderId}`;
         const existing = groups.get(key);
-        if (existing) existing.uids.push(item.uid);
-        else groups.set(key, { accountId: item.accountId, folderId: item.folderId, uids: [item.uid] });
+        if (existing) {
+          existing.uids.push(item.uid);
+          existing.items.push(item);
+        } else {
+          groups.set(key, {
+            accountId: item.accountId,
+            folderId: item.folderId,
+            uids: [item.uid],
+            items: [item],
+          });
+        }
       }
       try {
         let lastResult: TransferIntentResult | null = null;
+        const undoRecords: Array<{
+          accountId: string;
+          sourceFolderId: string;
+          destinationFolderId: string;
+          messages: Message[];
+        }> = [];
         for (const group of groups.values()) {
           lastResult = await invoke<TransferIntentResult>("move_messages", {
             accountId: group.accountId,
@@ -2251,9 +2398,29 @@ function App() {
             uids: group.uids,
             destinationFolderId: destination.id,
           });
+          if (lastResult.applied > 0 || lastResult.queued) {
+            undoRecords.push({
+              accountId: group.accountId,
+              sourceFolderId: group.folderId,
+              destinationFolderId: destination.id,
+              messages: group.items,
+            });
+          }
         }
         if (lastResult) {
-          showNotice(describeTransferIntent(lastResult, `移动到「${destination.name}」`));
+          const undoAction: ToastAction | undefined =
+            undoRecords.length > 0
+              ? {
+                  label: "撤销",
+                  onClick: () => {
+                    void undoMovedMessages(undoRecords, "已撤销，邮件已移回原文件夹");
+                  },
+                }
+              : undefined;
+          showNotice(
+            describeTransferIntent(lastResult, `移动到「${destination.name}」`),
+            undoAction,
+          );
         }
         const removedIds = targets.map((item) => item.id);
         const affectsCurrentList =
@@ -2310,24 +2477,70 @@ function App() {
   const handleDeleteMessages = useCallback(
     async (targets: Message[]) => {
       if (targets.length === 0) return;
-      const groups = new Map<string, { accountId: string; folderId: string; uids: number[] }>();
+      const groups = new Map<
+        string,
+        { accountId: string; folderId: string; uids: number[]; items: Message[] }
+      >();
       for (const item of targets) {
         const key = `${item.accountId}\0${item.folderId}`;
         const existing = groups.get(key);
-        if (existing) existing.uids.push(item.uid);
-        else groups.set(key, { accountId: item.accountId, folderId: item.folderId, uids: [item.uid] });
+        if (existing) {
+          existing.uids.push(item.uid);
+          existing.items.push(item);
+        } else {
+          groups.set(key, {
+            accountId: item.accountId,
+            folderId: item.folderId,
+            uids: [item.uid],
+            items: [item],
+          });
+        }
       }
       try {
         let lastResult: TransferIntentResult | null = null;
+        const undoRecords: Array<{
+          accountId: string;
+          sourceFolderId: string;
+          destinationFolderId: string;
+          messages: Message[];
+        }> = [];
         for (const group of groups.values()) {
           lastResult = await invoke<TransferIntentResult>("delete_messages", {
             accountId: group.accountId,
             folderId: group.folderId,
             uids: group.uids,
           });
+          if (lastResult.applied > 0 || lastResult.queued) {
+            const accFolders =
+              group.accountId === accountId
+                ? folders
+                : (foldersByAccount[group.accountId] ?? []);
+            const roles =
+              folderRolesByAccount[group.accountId] ?? loadFolderRoleOverrides(group.accountId);
+            const trashFolder = accFolders.find((f) =>
+              isTrashFolder(f, group.accountId, roles),
+            );
+            if (trashFolder && trashFolder.id !== group.folderId) {
+              undoRecords.push({
+                accountId: group.accountId,
+                sourceFolderId: group.folderId,
+                destinationFolderId: trashFolder.id,
+                messages: group.items,
+              });
+            }
+          }
         }
         if (lastResult) {
-          showNotice(describeTransferIntent(lastResult, "删除"));
+          const undoAction: ToastAction | undefined =
+            undoRecords.length > 0
+              ? {
+                  label: "撤销",
+                  onClick: () => {
+                    void undoMovedMessages(undoRecords, "已撤销删除，邮件已恢复到原文件夹");
+                  },
+                }
+              : undefined;
+          showNotice(describeTransferIntent(lastResult, "删除"), undoAction);
         }
         const removedIds = targets.map((item) => item.id);
         const affectsCurrentList =
@@ -2457,6 +2670,12 @@ function App() {
           uncertain: 0,
           message: null,
         };
+        const undoRecords: Array<{
+          accountId: string;
+          sourceFolderId: string;
+          destinationFolderId: string;
+          messages: Message[];
+        }> = [];
         for (const group of groups.values()) {
           const res = await invoke<TransferIntentResult>("move_messages", {
             accountId: group.accountId,
@@ -2470,7 +2689,29 @@ function App() {
           combined.failed += res.failed;
           combined.uncertain += res.uncertain;
           if (!combined.message && res.message) combined.message = res.message;
+          if (res.applied > 0 || res.queued) {
+            undoRecords.push({
+              accountId: group.accountId,
+              sourceFolderId: group.folderId,
+              destinationFolderId: group.destinationFolderId,
+              messages: movable.filter(
+                (m) =>
+                  m.accountId === group.accountId &&
+                  m.folderId === group.folderId &&
+                  group.uids.includes(m.uid),
+              ),
+            });
+          }
         }
+        const undoAction: ToastAction | undefined =
+          undoRecords.length > 0
+            ? {
+                label: "撤销",
+                onClick: () => {
+                  void undoMovedMessages(undoRecords, "已撤销，邮件已移回原文件夹");
+                },
+              }
+            : undefined;
         if (
           combined.uncertain === 0 &&
           combined.failed === 0 &&
@@ -2481,15 +2722,18 @@ function App() {
             missingJunkCount > 0
               ? `（另有 ${missingJunkCount} 封因未设置垃圾箱跳过）`
               : "";
-          showNotice({
-            kind: missingJunkCount > 0 ? "info" : "ok",
-            text:
-              movable.length === 1
-                ? `已移到垃圾箱${suffix}`
-                : `已将 ${movable.length} 封邮件移到垃圾箱${suffix}`,
-          });
+          showNotice(
+            {
+              kind: missingJunkCount > 0 ? "info" : "ok",
+              text:
+                movable.length === 1
+                  ? `已移到垃圾箱${suffix}`
+                  : `已将 ${movable.length} 封邮件移到垃圾箱${suffix}`,
+            },
+            undoAction,
+          );
         } else {
-          showNotice(describeTransferIntent(combined, "移到垃圾箱"));
+          showNotice(describeTransferIntent(combined, "移到垃圾箱"), undoAction);
         }
         const removedIds = movable.map((item) => item.id);
         const affectsCurrentList =
@@ -2628,38 +2872,20 @@ function App() {
             ? {
                 label: "撤销",
                 onClick: () => {
-                  void (async () => {
-                    try {
-                      for (const group of undoGroups) {
-                        await invoke<TransferIntentResult>("move_messages", {
-                          accountId: group.accountId,
-                          folderId: group.destinationFolderId,
-                          uids: group.uids,
-                          destinationFolderId: group.folderId,
-                        });
-                      }
-                      const scope = activeScopeRef.current;
-                      if (
-                        scope.accountId &&
-                        (scope.folderId || scope.starredView || scope.unifiedInboxView)
-                      ) {
-                        await reloadMessages(scope.accountId, scope.folderId ?? "");
-                      }
-                      for (const group of undoGroups) {
-                        void refreshFolderCount(group.accountId, group.folderId);
-                        void refreshFolderCount(group.accountId, group.destinationFolderId);
-                      }
-                      if (scope.accountId) {
-                        void refreshStarredCount(scope.accountId);
-                      }
-                      if ((accountsRef.current?.length ?? 0) >= 2) {
-                        void refreshUnifiedInboxCount();
-                      }
-                      showNotice({ kind: "ok", text: "已撤销，邮件已移回垃圾箱" });
-                    } catch (e) {
-                      setError(String(e));
-                    }
-                  })();
+                  void undoMovedMessages(
+                    undoGroups.map((group) => ({
+                      accountId: group.accountId,
+                      sourceFolderId: group.folderId,
+                      destinationFolderId: group.destinationFolderId,
+                      messages: movable.filter(
+                        (m) =>
+                          m.accountId === group.accountId &&
+                          m.folderId === group.folderId &&
+                          group.uids.includes(m.uid),
+                      ),
+                    })),
+                    "已撤销，邮件已移回垃圾箱",
+                  );
                 },
               }
             : undefined;
@@ -2856,10 +3082,41 @@ function App() {
       }
       const label =
         flag === "seen" ? (value ? "标为已读" : "标为未读") : value ? "加星标" : "取消星标";
+      const undoBatchAction: ToastAction | undefined =
+        targets.length - failed > 0
+          ? {
+              label: "撤销",
+              onClick: () => {
+                void (async () => {
+                  for (const target of targets) {
+                    try {
+                      await invoke<FlagIntentResult>("set_message_flag", {
+                        accountId: target.accountId,
+                        folderId: target.folderId,
+                        uid: target.uid,
+                        flag,
+                        value: !value,
+                      });
+                    } catch {
+                      // 忽略单封恢复失败
+                    }
+                  }
+                  const restored = await reloadMessages(accountId, folderId).catch(() => null);
+                  if (restored && message) {
+                    setMessage(restored.find((m) => m.id === message.id) ?? message);
+                  }
+                  if (flag === "flagged") await refreshStarredCount(accountId);
+                  if ((accountsRef.current?.length ?? 0) >= 2) void refreshUnifiedInboxCount();
+                  showNotice({ kind: "ok", text: `已撤销：恢复 ${targets.length} 封邮件状态` });
+                })();
+              },
+            }
+          : undefined;
       showNotice(
         failed > 0
           ? { kind: "warn", text: `${label}：${targets.length - failed} 封成功，${failed} 封失败` }
           : { kind: "ok", text: `已将 ${targets.length} 封邮件${label}` },
+        undoBatchAction,
       );
       setSelectedIds(new Set());
     },
@@ -3840,6 +4097,7 @@ function App() {
               starredActive={starredView}
               unifiedInboxActive={unifiedInboxView}
               unifiedInboxCount={unifiedInboxCount}
+              accountTotalCount={accountTotalCount}
               counts={folderCounts}
               folderRoles={activeFolderRoles}
               todoCount={pendingTodoCount}

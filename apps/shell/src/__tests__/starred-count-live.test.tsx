@@ -209,7 +209,7 @@ describe("星标邮件实时计数更新（Issue #44）", () => {
     const sheet = screen.getByTestId("mailbox-sheet");
     expect(within(sheet).getByRole("button", { name: /收件箱/ })).toBeInTheDocument();
     const starredBtn = within(sheet).getByRole("button", { name: /星标邮件/ });
-    expect(starredBtn.querySelector(".mob-sheet-item-count")?.textContent).toBe("1");
+    expect(starredBtn.querySelector(".mob-sheet-item-count")?.textContent).toBe("1 未读");
 
     // 点击「星标邮件」切入星标视图并关闭弹层
     await user.click(starredBtn);
@@ -331,7 +331,7 @@ describe("星标邮件实时计数更新（Issue #44）", () => {
     await user.click(screen.getByRole("button", { name: "切换邮箱与文件夹" }));
     await settle();
     const sheet = screen.getByTestId("mailbox-sheet");
-    expect(within(sheet).getByRole("button", { name: /收件箱/ }).querySelector(".mob-sheet-item-count")?.textContent).toBe("2");
-    expect(within(sheet).getByRole("button", { name: /星标邮件/ }).querySelector(".mob-sheet-item-count")?.textContent).toBe("1");
+    expect(within(sheet).getByRole("button", { name: /收件箱/ }).querySelector(".mob-sheet-item-count")?.textContent).toBe("2 未读");
+    expect(within(sheet).getByRole("button", { name: /星标邮件/ }).querySelector(".mob-sheet-item-count")?.textContent).toBe("1 未读");
   });
 });

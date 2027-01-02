@@ -33,10 +33,12 @@ export interface ToastAction {
  * - `dedupeWindowMs`：连点按钮时相同级别与文案的防刷屏合并窗口（毫秒）。
  */
 export const TOAST_CONFIG = {
-  /** 气泡锚点位置：桌面端固定右上角（移动端在 `toast.css` 中收敛到顶栏下方）。 */
-  position: "top-right" as const,
+  /** 气泡锚点位置：桌面端顶部正中（移动端在 `toast.css` 中收敛到顶栏下方）。 */
+  position: "top-center" as const,
   /** `ok` / `info` 类型气泡默认停留时长（毫秒）。 */
   defaultDurationMs: 3500,
+  /** 带「撤销」等操作按钮时的最短停留时长（毫秒），避免用户来不及点击。 */
+  actionDurationMs: 5500,
   /** `error` / `warn` / `unknown` 类型气泡默认停留时长（毫秒）。 */
   errorDurationMs: 5000,
   /** 淡出过渡时长（毫秒）；结束后才真正从 DOM 队列移除。 */
@@ -106,9 +108,11 @@ function resolveDurationMs(input: ToastInput): number {
   if (typeof input.durationMs === "number") {
     return input.durationMs;
   }
-  return input.kind === "error" || input.kind === "warn" || input.kind === "unknown"
-    ? TOAST_CONFIG.errorDurationMs
-    : TOAST_CONFIG.defaultDurationMs;
+  const base =
+    input.kind === "error" || input.kind === "warn" || input.kind === "unknown"
+      ? TOAST_CONFIG.errorDurationMs
+      : TOAST_CONFIG.defaultDurationMs;
+  return input.action ? Math.max(base, TOAST_CONFIG.actionDurationMs) : base;
 }
 
 function emitChange(): void {

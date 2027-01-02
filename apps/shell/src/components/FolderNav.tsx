@@ -256,6 +256,10 @@ export default function FolderNav({
     () => buildMyFolderTree(layout.other, counts),
     [layout.other, counts],
   );
+  const myFoldersUnreadTotal = useMemo(
+    () => layout.other.reduce((sum, item) => sum + Math.max(0, counts?.[item.id] ?? 0), 0),
+    [layout.other, counts],
+  );
   const flatMyFolders = useMemo(
     () => flattenMyFolderTree(myFolderTree.roots),
     [myFolderTree.roots],
@@ -703,7 +707,12 @@ export default function FolderNav({
               }
               aria-expanded={otherOpen}
               aria-label="我的文件夹"
-              title={`我的文件夹（${myFolderTree.folderCount}）`}
+              data-has-count={myFoldersUnreadTotal > 0 ? "true" : undefined}
+              title={
+                myFoldersUnreadTotal > 0
+                  ? `我的文件夹（${myFoldersUnreadTotal} 未读）`
+                  : `我的文件夹（${myFolderTree.folderCount}）`
+              }
               onClick={toggleOtherOpen}
             >
               {otherOpen ? (
@@ -712,6 +721,16 @@ export default function FolderNav({
                 <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
               )}
               <span className="folder-link-label">我的文件夹</span>
+              {myFoldersUnreadTotal > 0 && (
+                <span
+                  className="folder-link-count folder-link-count-neutral"
+                  data-badge-tone="neutral"
+                  data-testid="my-folders-unread-count"
+                  aria-label={`${myFoldersUnreadTotal} 未读`}
+                >
+                  {`${formatBadgeCount(myFoldersUnreadTotal)} 未读`}
+                </span>
+              )}
             </button>
 
             {otherOpen && (

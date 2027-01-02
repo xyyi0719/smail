@@ -591,7 +591,7 @@ function MessageView({
                 onClick={() => void onMarkJunk(message)}
               >
                 <ShieldAlert size={16} strokeWidth={1.9} />
-                <span className="reader-tool-label">垃圾</span>
+                <span className="reader-tool-label">垃圾箱</span>
               </button>
             )}
 

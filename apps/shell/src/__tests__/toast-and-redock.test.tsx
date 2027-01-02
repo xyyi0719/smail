@@ -67,8 +67,8 @@ describe("全局右上角气泡（Toast）与独立窗口放回右栏修复", ()
     vi.useRealTimers();
   });
 
-  it("TOAST_CONFIG 集中导出所有配置字段且 toast.css 遵循右上角与 WebView 83 规范", () => {
-    expect(TOAST_CONFIG.position).toBe("top-right");
+  it("TOAST_CONFIG 集中导出所有配置字段且 toast.css 遵循顶部居中与 WebView 83 规范", () => {
+    expect(TOAST_CONFIG.position).toBe("top-center");
     expect(TOAST_CONFIG.defaultDurationMs).toBeGreaterThan(0);
     expect(TOAST_CONFIG.errorDurationMs).toBeGreaterThanOrEqual(TOAST_CONFIG.defaultDurationMs);
     expect(TOAST_CONFIG.fadeOutMs).toBeGreaterThan(0);
@@ -78,7 +78,7 @@ describe("全局右上角气泡（Toast）与独立窗口放回右栏修复", ()
     const toastCss = readFileSync("src/styles/toast.css", "utf8");
     const stripped = toastCss.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(stripped).toContain("top: 16px;");
-    expect(stripped).toContain("right: 16px;");
+    expect(stripped).toContain("left: 50%;");
     expect(stripped).toContain("z-index: 200;");
     expect(stripped).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(stripped).not.toMatch(/\brgb\s*\(/i);
@@ -102,7 +102,7 @@ describe("全局右上角气泡（Toast）与独立窗口放回右栏修复", ()
 
     const node = screen.getByTestId("sample-toast");
     expect(node).toHaveAttribute("data-leaving", "false");
-    expect(screen.getByTestId("toast-viewport")).toHaveAttribute("data-position", "top-right");
+    expect(screen.getByTestId("toast-viewport")).toHaveAttribute("data-position", "top-center");
 
     // 悬停暂停：推进超过 defaultDurationMs 仍保持展示
     fireEvent.mouseEnter(node);

@@ -515,6 +515,25 @@ export default function GeneralPanel({
             </div>
           )}
 
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">自动加载邮件远程图片</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoLoadRemoteImages}
+              aria-label="自动加载邮件远程图片"
+              data-testid="auto-load-remote-images-switch"
+              className={
+                autoLoadRemoteImages ? "settings-switch settings-switch-on" : "settings-switch"
+              }
+              onClick={handleToggleAutoLoadRemoteImages}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+
           {!isMobileOs && (
             <div className="settings-switch-row">
               <div className="settings-row-copy">
@@ -755,25 +774,6 @@ export default function GeneralPanel({
               onClick={handleResetAppearance}
             >
               恢复默认
-            </button>
-          </div>
-
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">自动加载邮件远程图片</div>
-            </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoLoadRemoteImages}
-              aria-label="自动加载邮件远程图片"
-              data-testid="auto-load-remote-images-switch"
-              className={
-                autoLoadRemoteImages ? "settings-switch settings-switch-on" : "settings-switch"
-              }
-              onClick={handleToggleAutoLoadRemoteImages}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
             </button>
           </div>
 

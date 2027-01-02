@@ -308,8 +308,8 @@ describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件�
     const starredBadge = within(sheet)
       .getByRole("button", { name: /星标邮件/ })
       .querySelector(".mob-sheet-item-count");
-    expect(inboxBadge?.textContent).toBe("2");
-    expect(starredBadge?.textContent).toBe("1");
+    expect(inboxBadge?.textContent).toBe("2 未读");
+    expect(starredBadge?.textContent).toBe("1 未读");
   });
 
   it("#66：同账号下打开邮件后切到空文件夹，右侧立即回到空态且操作按钮全部消失，切回可正常选信", async () => {

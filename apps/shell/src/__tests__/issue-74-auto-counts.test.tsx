@@ -293,7 +293,7 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
     const mobUnifiedBtn = within(sheet).getByTestId("mob-unified-inbox-btn");
     expect(mobUnifiedBtn).toHaveAttribute("data-badge-tone", "inbox");
     expect(mobUnifiedBtn).toHaveAttribute("data-has-count", "true");
-    expect(mobUnifiedBtn.querySelector(".mob-sheet-item-count")?.textContent).toBe("5");
+    expect(mobUnifiedBtn.querySelector(".mob-sheet-item-count")?.textContent).toBe("5 未读");
   });
 
   it("折叠态 FolderNav 的「所有收件箱」在有计数时渲染语义小圆点", () => {

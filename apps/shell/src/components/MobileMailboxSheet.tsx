@@ -19,6 +19,7 @@ interface Props {
   starredActive?: boolean;
   unifiedInboxActive?: boolean;
   unifiedInboxCount?: number;
+  accountTotalCount?: number;
   counts?: Record<string, number>;
   folderRoles?: FolderRoleOverrides;
   todoCount?: number;
@@ -46,6 +47,7 @@ export default function MobileMailboxSheet({
   starredActive = false,
   unifiedInboxActive = false,
   unifiedInboxCount = 0,
+  accountTotalCount,
   counts,
   folderRoles,
   todoCount = 0,
@@ -59,6 +61,10 @@ export default function MobileMailboxSheet({
 }: Props) {
   const layout = buildFolderLayout(folders, null, accountId, folderRoles);
   const myFolderTree = buildMyFolderTree(layout.other, counts);
+  const myFoldersUnreadTotal = layout.other.reduce(
+    (sum, item) => sum + Math.max(0, counts?.[item.id] ?? 0),
+    0,
+  );
   const flatMyFolders = flattenMyFolderTree(myFolderTree.roots);
 
   const renderNavItem = (
@@ -109,8 +115,9 @@ export default function MobileMailboxSheet({
             <span
               className={`mob-sheet-item-count folder-link-count folder-link-count-${tone}`}
               data-badge-tone={tone}
+              aria-label={`${count} 未读`}
             >
-              {formatBadgeCount(count)}
+              {`${formatBadgeCount(count)} 未读`}
             </span>
           )}
           {active && (
@@ -165,9 +172,9 @@ export default function MobileMailboxSheet({
                   <span
                     className="mob-sheet-item-count folder-link-count folder-link-count-inbox"
                     data-badge-tone="inbox"
-                    aria-label={`${unifiedInboxCount} 封`}
+                    aria-label={`${unifiedInboxCount} 未读`}
                   >
-                    {formatBadgeCount(unifiedInboxCount)}
+                    {`${formatBadgeCount(unifiedInboxCount)} 未读`}
                   </span>
                 )}
                 {unifiedInboxActive && (
@@ -198,9 +205,16 @@ export default function MobileMailboxSheet({
                   />
                   <span className="mob-sheet-item-text">{account.email}</span>
                 </span>
-                {account.id === accountId && (
-                  <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
-                )}
+                <span className="mob-sheet-item-meta">
+                  {account.id === accountId && accountTotalCount !== undefined && (
+                    <span className="mob-sheet-account-total tabular">
+                      {accountTotalCount} 封
+                    </span>
+                  )}
+                  {account.id === accountId && (
+                    <Check size={16} className="mob-sheet-item-check" aria-hidden="true" />
+                  )}
+                </span>
               </button>
             ))}
           </section>
@@ -213,7 +227,18 @@ export default function MobileMailboxSheet({
 
         {flatMyFolders.length > 0 && (
           <section className="mob-sheet-section" data-testid="mob-my-folders-section">
-            <p className="mob-sheet-label">我的文件夹</p>
+            <div className="mob-sheet-label-row">
+              <p className="mob-sheet-label">我的文件夹</p>
+              {myFoldersUnreadTotal > 0 && (
+                <span
+                  className="mob-sheet-item-count folder-link-count folder-link-count-neutral"
+                  data-badge-tone="neutral"
+                  aria-label={`${myFoldersUnreadTotal} 未读`}
+                >
+                  {`${formatBadgeCount(myFoldersUnreadTotal)} 未读`}
+                </span>
+              )}
+            </div>
             {flatMyFolders.map((node: MyFolderTreeNode) => {
               if (node.item) {
                 return renderNavItem(node.item, {
