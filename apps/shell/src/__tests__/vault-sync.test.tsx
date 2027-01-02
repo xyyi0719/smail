@@ -313,8 +313,13 @@ describe("VaultSyncPanel 云端备份状态", () => {
     });
   });
 
-  it("跨端应用设置支持随云端拉取同步生效（含外观、远程图片开关与列表列宽）", async () => {
+  it("跨端应用设置与通讯录支持随云端拉取同步生效，且不覆盖本机远程图片与通知设置", async () => {
     const user = userEvent.setup();
+    window.localStorage.setItem("smail.autoLoadRemoteImages", "true");
+    window.localStorage.setItem(
+      "smail.notification_settings",
+      JSON.stringify({ enabled: true, dndEnabled: false }),
+    );
     invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === "vault_connection_status") {
         return {
@@ -359,6 +364,18 @@ describe("VaultSyncPanel 云端备份状态", () => {
               autoLoadRemoteImages: false,
               listPaneWidth: 420,
             },
+            notifications: {
+              enabled: false,
+              dndEnabled: true,
+            },
+            contacts: [
+              {
+                id: "ct-cloud-1",
+                name: "张三",
+                email: "zhangsan@example.com",
+                group: "工作",
+              },
+            ],
           },
         };
       }
@@ -370,10 +387,15 @@ describe("VaultSyncPanel 云端备份状态", () => {
     await user.click(await screen.findByTestId("vault-pull-selected-btn"));
 
     await waitFor(() => {
-      expect(window.localStorage.getItem("smail.autoLoadRemoteImages")).toBe("false");
       expect(window.localStorage.getItem("smail.listPaneWidth")).toBe("420");
       expect(document.documentElement.dataset.theme).toBe("dark");
       expect(document.documentElement.dataset.glass).toBe("true");
+      expect(window.localStorage.getItem("smail.contacts")).toContain("zhangsan@example.com");
+      // 远程图片与通知按设备独立保存，绝不被云端覆盖
+      expect(window.localStorage.getItem("smail.autoLoadRemoteImages")).toBe("true");
+      expect(window.localStorage.getItem("smail.notification_settings")).toContain(
+        '"enabled":true',
+      );
     });
   });
 });

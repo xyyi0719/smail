@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -247,6 +248,8 @@ export default function VaultSyncPanel({
     loadLocalVaultGroups(),
   );
   const [newGroupInput, setNewGroupInput] = useState("");
+  const groupInputRef = useRef<HTMLInputElement | null>(null);
+  const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const [syncDialogMode, setSyncDialogMode] = useState<"upload" | "pull" | null>(null);
   const [remotePreview, setRemotePreview] = useState<RemotePreview | null>(null);
   const [remoteLoading, setRemoteLoading] = useState(false);
@@ -553,20 +556,6 @@ export default function VaultSyncPanel({
     }
   }, [conn?.connected]);
 
-  // 弹窗打开时按 Esc 仅关闭当前同步选择弹窗，不误关外层设置弹窗
-  useEffect(() => {
-    if (!syncDialogMode) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        setSyncDialogMode(null);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [syncDialogMode]);
-
   const openUploadDialog = () => {
     // 每次打开上传弹窗默认全选所有本机账号，并静默同步远端分组名方便直接选用
     setSelectedLocalEmails(accounts.map((a) => a.email.toLowerCase()));
@@ -594,17 +583,33 @@ export default function VaultSyncPanel({
   };
 
   const handleAddGroup = () => {
-    const name = newGroupInput.trim().slice(0, 24);
-    if (!name) return;
-    if (groupState.groups.includes(name)) {
+    const raw = (groupInputRef.current?.value ?? newGroupInput).trim().slice(0, 24);
+    if (!raw) {
+      groupInputRef.current?.focus();
+      setMessage({ kind: "warn", text: "请先输入分组名称。" });
+      return;
+    }
+    const existing = Array.from(
+      new Set([
+        ...groupState.groups,
+        ...(remotePreview?.groups ?? []),
+        ...Object.values(groupState.accountGroups).filter(Boolean),
+      ]),
+    );
+    if (existing.includes(raw)) {
       setNewGroupInput("");
+      setMessage({ kind: "warn", text: `分组「${raw}」已存在。` });
       return;
     }
     updateGroupState((prev) => ({
       ...prev,
-      groups: [...prev.groups, name],
+      groups: [...prev.groups, raw],
     }));
     setNewGroupInput("");
+    if (modalBodyRef.current) {
+      modalBodyRef.current.scrollTop = 0;
+    }
+    setMessage({ kind: "ok", text: `已新建分组「${raw}」。` });
   };
 
   const handleRemoveGroup = (name: string) => {
@@ -692,7 +697,7 @@ export default function VaultSyncPanel({
       });
       setMessage({
         kind: "ok",
-        text: `已上传 ${r.accountCount} 个账户${includeAppSettings ? "与应用设置" : ""}（密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
+        text: `已上传 ${r.accountCount} 个账户${includeAppSettings ? "、应用设置与联系人" : ""}（密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
       });
       setSyncDialogMode(null);
       void fetchRemotePreview({ silent: true });
@@ -734,7 +739,7 @@ export default function VaultSyncPanel({
       });
       setMessage({
         kind: "ok",
-        text: `已上传 ${r.uploadedCount} 个选中账户${includeAppSettings ? "与应用设置" : ""}（合并后云端共 ${r.accountCount} 个账户，密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
+        text: `已上传 ${r.uploadedCount} 个选中账户${includeAppSettings ? "、应用设置与联系人" : ""}（合并后云端共 ${r.accountCount} 个账户，密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
       });
       setSyncDialogMode(null);
       void fetchRemotePreview({ silent: true });
@@ -776,7 +781,7 @@ export default function VaultSyncPanel({
           : "云端所选账户均已在本机存在（无需重复导入）",
       ];
       if (settingsSynced) {
-        parts.push("已同步应用设置");
+        parts.push("已同步应用设置与联系人");
       }
       if (r.skippedExisting.length > 0) {
         parts.push(`跳过 ${r.skippedExisting.length} 个本机已存在账户`);
@@ -866,7 +871,7 @@ export default function VaultSyncPanel({
       });
       const parts = [`已导入 ${r.imported} 个账户`];
       if (settingsSynced) {
-        parts.push("已同步应用设置");
+        parts.push("已同步应用设置与联系人");
       }
       if (r.skippedExisting.length > 0) {
         parts.push(`跳过 ${r.skippedExisting.length} 个本机已存在的账户（${r.skippedExisting.join("、")}）`);
@@ -1104,26 +1109,28 @@ export default function VaultSyncPanel({
         const isPull = syncDialogMode === "pull";
 
         return (
-          <div
-            className="vault-modal-backdrop"
-            data-testid="vault-sync-modal-backdrop"
-            onClick={(e) => {
-              if (e.target === e.currentTarget && busy === null) {
+          <Dialog.Root
+            open
+            onOpenChange={(nextOpen) => {
+              if (!nextOpen && busy === null) {
                 setSyncDialogMode(null);
               }
             }}
           >
-            <div
-              className="vault-modal"
-              role="dialog"
-              aria-modal="true"
-              aria-label={isPull ? "从云端拉取设置" : "上传现有设置"}
-              data-testid={isPull ? "vault-pull-modal" : "vault-upload-modal"}
-            >
-              <div className="vault-modal-head">
-                <h4 className="vault-modal-title">
-                  {isPull ? "从云端拉取设置" : "上传现有设置"}
-                </h4>
+            <Dialog.Portal>
+              <Dialog.Overlay
+                className="vault-modal-backdrop"
+                data-testid="vault-sync-modal-backdrop"
+              />
+              <Dialog.Content
+                className="vault-modal"
+                aria-describedby={undefined}
+                data-testid={isPull ? "vault-pull-modal" : "vault-upload-modal"}
+              >
+                <div className="vault-modal-head">
+                  <Dialog.Title className="vault-modal-title">
+                    {isPull ? "从云端拉取设置" : "上传现有设置"}
+                  </Dialog.Title>
                 <div className="vault-modal-head-ops">
                   {isPull && (
                     <button
@@ -1295,7 +1302,7 @@ export default function VaultSyncPanel({
                         onChange={(e) => setIncludeAppSettings(e.target.checked)}
                       />
                       <span>
-                        同时同步云端应用设置（外观、远程图片、通知、发信偏好）
+                        同时同步应用设置与通讯录联系人（外观、发信偏好、通讯录）
                       </span>
                     </label>
                     <span className="vault-status-hint">
@@ -1331,10 +1338,11 @@ export default function VaultSyncPanel({
                 </>
               ) : (
                 <>
-                  <div className="vault-modal-body" data-testid="vault-local-pane">
+                  <div className="vault-modal-body" ref={modalBodyRef} data-testid="vault-local-pane">
                     <div className="vault-group-bar">
                       <div className="vault-group-create-row">
                         <input
+                          ref={groupInputRef}
                           type="text"
                           className="settings-input vault-group-input"
                           aria-label="新建备份分组"
@@ -1343,7 +1351,7 @@ export default function VaultSyncPanel({
                           value={newGroupInput}
                           onChange={(e) => setNewGroupInput(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === "Enter") {
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                               e.preventDefault();
                               handleAddGroup();
                             }
@@ -1353,7 +1361,6 @@ export default function VaultSyncPanel({
                           type="button"
                           className="vault-secondary-btn vault-add-group-btn"
                           data-testid="vault-add-group-btn"
-                          disabled={!newGroupInput.trim()}
                           onClick={handleAddGroup}
                         >
                           <Plus size={14} aria-hidden="true" />
@@ -1506,7 +1513,7 @@ export default function VaultSyncPanel({
                         onChange={(e) => setIncludeAppSettings(e.target.checked)}
                       />
                       <span>
-                        同时备份本机应用设置（外观、远程图片、通知、发信偏好）
+                        同时备份应用设置与通讯录联系人（外观、发信偏好、通讯录）
                       </span>
                     </label>
                     <span className="vault-status-hint">
@@ -1542,8 +1549,9 @@ export default function VaultSyncPanel({
                   </div>
                 </>
               )}
-            </div>
-          </div>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
         );
       })()}
 

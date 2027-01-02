@@ -39,6 +39,7 @@ export interface ContactItem {
 
 const TODOS_KEY = "smail.todos";
 const CONTACTS_KEY = "smail.contacts";
+export const CONTACTS_CHANGED_EVENT = "smail:contacts-changed";
 
 export function loadTodos(): MailTodo[] {
   try {
@@ -191,6 +192,14 @@ export function saveContacts(contacts: ContactItem[]): void {
   } catch {
     // ignore
   }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(CONTACTS_CHANGED_EVENT));
+  }
+}
+
+export function subscribeContacts(listener: () => void): () => void {
+  window.addEventListener(CONTACTS_CHANGED_EVENT, listener);
+  return () => window.removeEventListener(CONTACTS_CHANGED_EVENT, listener);
 }
 
 export function upsertContact(input: {

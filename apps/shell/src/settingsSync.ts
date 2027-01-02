@@ -1,6 +1,7 @@
 /**
- * 跨端应用设置快照收集与恢复（用于 WebDAV / 坚果云端到端加密同步）：
- * - 仅包含外观、阅读、通知、发信等非敏感偏好；
+ * 跨端应用设置与通讯录快照收集与恢复（用于 WebDAV / 坚果云端到端加密同步）：
+ * - 包含外观、阅读切号与列宽、发信/收信通用偏好与通讯录联系人；
+ * - 刻意排除「远程图片加载」与「通知/勿扰」（按设备独立配置，不互相覆盖）；
  * - 绝不包含邮箱授权码、API Key、本机应用锁口令或设备路径。
  */
 
@@ -17,40 +18,25 @@ import {
   setSendDelaySeconds,
   type SendDelaySeconds,
 } from "./composeGuards";
-import {
-  loadNotificationSettings,
-  saveNotificationSettings,
-} from "./efficiency";
 import { loadDesktopPrefs, saveDesktopPrefs } from "./preferences";
 import {
   isAutoCloseOnAccountSwitchEnabled,
-  isAutoLoadRemoteImagesEnabled,
   loadListPaneWidth,
   saveListPaneWidth,
   setAutoCloseOnAccountSwitchEnabled,
-  setAutoLoadRemoteImagesEnabled,
 } from "./readingPrefs";
 import {
   getDefaultSyncIntervalSecs,
   setDefaultSyncIntervalSecs,
 } from "./syncInterval";
+import { loadContacts, saveContacts, type ContactItem } from "./todoAndContacts";
 
 export interface SyncableAppSettings {
   version: 1;
   appearance: AppearancePrefs;
   readingPrefs: {
     autoCloseOnAccountSwitch: boolean;
-    autoLoadRemoteImages: boolean;
     listPaneWidth: number | null;
-  };
-  notifications: {
-    enabled: boolean;
-    dndEnabled: boolean;
-    dndStartHour: number;
-    dndEndHour: number;
-    dndAllowVip: boolean;
-    hidePreviewOnLock: boolean;
-    vipSenders: string[];
   };
   desktopPrefs: {
     startupPage: "last" | "unified" | "account_inbox" | "todo" | "briefing";
@@ -60,28 +46,18 @@ export interface SyncableAppSettings {
   sendDelaySeconds: SendDelaySeconds;
   defaultSyncIntervalSecs: number;
   domainAvatarEnabled: boolean;
+  contacts?: ContactItem[];
 }
 
-/** 收集当前设备的跨端通用应用设置快照。 */
+/** 收集当前设备的跨端通用应用设置与通讯录快照（不含远程图片与通知配置）。 */
 export function collectSyncableAppSettings(): SyncableAppSettings {
-  const notif = loadNotificationSettings();
   const desktop = loadDesktopPrefs();
   return {
     version: 1,
     appearance: loadAppearance(),
     readingPrefs: {
       autoCloseOnAccountSwitch: isAutoCloseOnAccountSwitchEnabled(),
-      autoLoadRemoteImages: isAutoLoadRemoteImagesEnabled(),
       listPaneWidth: loadListPaneWidth(),
-    },
-    notifications: {
-      enabled: notif.enabled !== false,
-      dndEnabled: notif.dndEnabled,
-      dndStartHour: notif.dndStartHour,
-      dndEndHour: notif.dndEndHour,
-      dndAllowVip: notif.dndAllowVip,
-      hidePreviewOnLock: notif.hidePreviewOnLock,
-      vipSenders: [...notif.vipSenders],
     },
     desktopPrefs: {
       startupPage: desktop.startupPage,
@@ -91,10 +67,11 @@ export function collectSyncableAppSettings(): SyncableAppSettings {
     sendDelaySeconds: getSendDelaySeconds(),
     defaultSyncIntervalSecs: getDefaultSyncIntervalSecs(),
     domainAvatarEnabled: isDomainAvatarEnabled(),
+    contacts: loadContacts(),
   };
 }
 
-/** 将云端拉取的应用设置快照校验并实时应用到本机。返回是否实际应用了任意设置。 */
+/** 将云端拉取的应用设置与联系人快照校验并实时应用到本机。返回是否实际应用了任意项。 */
 export function applySyncedAppSettings(raw: unknown): boolean {
   if (!raw || typeof raw !== "object") return false;
   const data = raw as Partial<SyncableAppSettings>;
@@ -159,39 +136,10 @@ export function applySyncedAppSettings(raw: unknown): boolean {
       setAutoCloseOnAccountSwitchEnabled(rp.autoCloseOnAccountSwitch);
       applied = true;
     }
-    if (typeof rp.autoLoadRemoteImages === "boolean") {
-      setAutoLoadRemoteImagesEnabled(rp.autoLoadRemoteImages);
-      applied = true;
-    }
     if (typeof rp.listPaneWidth === "number" || rp.listPaneWidth === null) {
       saveListPaneWidth(rp.listPaneWidth);
       applied = true;
     }
-  }
-
-  if (data.notifications && typeof data.notifications === "object") {
-    const n = data.notifications;
-    const curr = loadNotificationSettings();
-    saveNotificationSettings({
-      ...curr,
-      enabled: typeof n.enabled === "boolean" ? n.enabled : curr.enabled,
-      dndEnabled: typeof n.dndEnabled === "boolean" ? n.dndEnabled : curr.dndEnabled,
-      dndStartHour:
-        typeof n.dndStartHour === "number" && n.dndStartHour >= 0 && n.dndStartHour <= 23
-          ? Math.floor(n.dndStartHour)
-          : curr.dndStartHour,
-      dndEndHour:
-        typeof n.dndEndHour === "number" && n.dndEndHour >= 0 && n.dndEndHour <= 23
-          ? Math.floor(n.dndEndHour)
-          : curr.dndEndHour,
-      dndAllowVip: typeof n.dndAllowVip === "boolean" ? n.dndAllowVip : curr.dndAllowVip,
-      hidePreviewOnLock:
-        typeof n.hidePreviewOnLock === "boolean" ? n.hidePreviewOnLock : curr.hidePreviewOnLock,
-      vipSenders: Array.isArray(n.vipSenders)
-        ? n.vipSenders.filter((x): x is string => typeof x === "string" && x.includes("@"))
-        : curr.vipSenders,
-    });
-    applied = true;
   }
 
   if (data.desktopPrefs && typeof data.desktopPrefs === "object") {
@@ -231,6 +179,46 @@ export function applySyncedAppSettings(raw: unknown): boolean {
 
   if (typeof data.domainAvatarEnabled === "boolean") {
     setDomainAvatarEnabled(data.domainAvatarEnabled);
+    applied = true;
+  }
+
+  // 合并通讯录联系人（按邮箱去重，保留本机已有联系人不丢失，同时补齐云端新增联系人）
+  if (Array.isArray(data.contacts)) {
+    const local = loadContacts();
+    const byEmail = new Map<string, ContactItem>();
+    for (const item of local) {
+      const key = item.email.trim().toLowerCase();
+      if (key) byEmail.set(key, item);
+    }
+    for (const rawItem of data.contacts) {
+      if (!rawItem || typeof rawItem !== "object") continue;
+      const email = typeof rawItem.email === "string" ? rawItem.email.trim().toLowerCase() : "";
+      if (!email || !email.includes("@")) continue;
+      if (byEmail.has(email)) continue;
+      const name =
+        typeof rawItem.name === "string" && rawItem.name.trim()
+          ? rawItem.name.trim()
+          : email.split("@")[0] || email;
+      const group =
+        typeof rawItem.group === "string" && rawItem.group.trim()
+          ? rawItem.group.trim()
+          : "默认";
+      const note =
+        typeof rawItem.note === "string" && rawItem.note.trim()
+          ? rawItem.note.trim()
+          : undefined;
+      byEmail.set(email, {
+        id:
+          typeof rawItem.id === "string" && rawItem.id.trim()
+            ? rawItem.id.trim()
+            : `ct-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        email,
+        group,
+        note,
+      });
+    }
+    saveContacts(Array.from(byEmail.values()));
     applied = true;
   }
 

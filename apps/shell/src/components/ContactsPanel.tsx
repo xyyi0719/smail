@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Search, Trash2, Users } from "./icons";
 import {
   deleteContact,
   loadContacts,
+  subscribeContacts,
   upsertContact,
   type ContactItem,
 } from "../todoAndContacts";
@@ -14,6 +15,7 @@ import { showToast } from "../toast";
  */
 export default function ContactsPanel() {
   const [contacts, setContacts] = useState<ContactItem[]>(() => loadContacts());
+  useEffect(() => subscribeContacts(() => setContacts(loadContacts())), []);
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
