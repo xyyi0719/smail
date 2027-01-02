@@ -157,10 +157,43 @@ export default function NotificationsPanel({
     ? PERMISSION_LABELS[permissionStatus]
     : "检测中…";
 
+  const masterEnabled = cfg.enabled !== false;
+
   return (
     <div className="settings-stack" data-testid="notifications-panel">
       <div className="settings-block">
-        <h4 className="settings-group-label">提醒通道与权限测试</h4>
+        <h4 className="settings-group-label">通知总开关</h4>
+        <section className="settings-group">
+          <div className="settings-switch-row" data-testid="notifications-master-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">接收新邮件通知</div>
+              <div className="settings-row-desc">
+                {masterEnabled
+                  ? "开启后按下方账号策略与勿扰时段弹出新信提醒。"
+                  : "已关闭：停止全部应用内到信气泡与系统通知横幅，收信同步不受影响。"}
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={masterEnabled}
+              aria-label="接收新邮件通知"
+              data-testid="notifications-master-switch"
+              className={
+                masterEnabled ? "settings-switch settings-switch-on" : "settings-switch"
+              }
+              onClick={() => update({ ...cfg, enabled: !masterEnabled })}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {masterEnabled && (
+        <>
+          <div className="settings-block">
+            <h4 className="settings-group-label">提醒通道与权限测试</h4>
         <section className="settings-group">
           <div className="settings-action-row settings-action-row-stack">
             <div className="settings-row-copy">
@@ -486,6 +519,8 @@ export default function NotificationsPanel({
           </div>
         </section>
       </div>
+        </>
+      )}
     </div>
   );
 }

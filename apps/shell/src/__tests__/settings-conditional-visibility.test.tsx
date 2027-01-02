@@ -61,7 +61,7 @@ describe("设置页条件显隐（关闭/不使用时隐藏冗余下级配置）
     expect(screen.queryByTestId("proxy-server-section")).toBeNull();
   });
 
-  it("通知管理：关闭勿扰时段时隐藏勿扰时间范围与 VIP 例外，开启后再显示", async () => {
+  it("通知管理：总开关关闭时隐藏全部下级配置；开启后关闭勿扰时段时隐藏勿扰时间范围与 VIP 例外", async () => {
     setInvokeImpl(async (cmd: string) => {
       if (cmd === "get_notification_permission_status") return "granted";
       return null;
@@ -69,6 +69,7 @@ describe("设置页条件显隐（关闭/不使用时隐藏冗余下级配置）
 
     render(<NotificationsPanel />);
     await waitFor(() => {
+      expect(screen.getByTestId("notifications-master-switch")).toBeInTheDocument();
       expect(screen.getByTestId("dnd-toggle-switch")).toBeInTheDocument();
     });
 
@@ -78,6 +79,11 @@ describe("设置页条件显隐（关闭/不使用时隐藏冗余下级配置）
     fireEvent.click(screen.getByTestId("dnd-toggle-switch"));
     expect(screen.getByTestId("dnd-time-range-row")).toBeInTheDocument();
     expect(screen.getByTestId("dnd-vip-exception-row")).toBeInTheDocument();
+
+    // 关闭通知总开关后隐藏下方全部通知子配置
+    fireEvent.click(screen.getByTestId("notifications-master-switch"));
+    expect(screen.queryByTestId("dnd-toggle-switch")).toBeNull();
+    expect(screen.queryByTestId("notify-sim-result")).toBeNull();
   });
 
   it("通用设置：未启用应用锁时隐藏时长与口令配置；关闭域名头像时隐藏清理缓存行", async () => {

@@ -404,6 +404,8 @@ export interface AccountNotifyPref {
 }
 
 export interface NotificationSettings {
+  /** 新邮件通知总开关（默认开启；关闭后静默全部应用内气泡与系统通知） */
+  enabled?: boolean;
   perAccount: Record<string, AccountNotifyPref>;
   vipSenders: string[];
   mutedSources: string[];
@@ -419,6 +421,7 @@ export interface NotificationSettings {
 const NOTIFY_KEY = "smail.notification_settings";
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: true,
   perAccount: {},
   vipSenders: [],
   mutedSources: [],
@@ -473,6 +476,9 @@ export function evaluateNotificationDecision(
     hour: number;
   },
 ): { notify: boolean; reason: string } {
+  if (settings.enabled === false) {
+    return { notify: false, reason: "已关闭新邮件通知总开关" };
+  }
   const email = input.senderEmail.trim().toLowerCase();
   const isVip = settings.vipSenders.some((v) => v.trim().toLowerCase() === email);
   const accPref = settings.perAccount[input.accountId] ?? {
@@ -522,6 +528,9 @@ export function shouldShowInAppNewMailNotice(
     hour?: number;
   },
 ): boolean {
+  if (settings.enabled === false) {
+    return false;
+  }
   if (!input.focused && input.systemNotified) {
     return false;
   }
