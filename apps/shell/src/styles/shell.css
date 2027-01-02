@@ -3239,7 +3239,8 @@
 html[data-glass="true"],
 html[data-glass="true"] body,
 :root[data-glass="true"] .app-shell,
-:root[data-glass="true"] .workspace {
+:root[data-glass="true"] .workspace,
+:root[data-glass="true"] .welcome-screen {
   background: transparent;
 }
 
@@ -3249,11 +3250,20 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   background: var(--glass-ambient-bg);
 }
 
-:root[data-glass="true"] .sidebar {
+:root[data-glass="true"] .welcome-card {
+  background: var(--glass-card-bg);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-card-shadow), var(--glass-shadow);
+}
+
+:root[data-glass="true"] .sidebar,
+:root[data-glass="true"] .right-ai-rail {
   background: var(--glass-sidebar-bg);
   backdrop-filter: blur(32px) saturate(190%);
   -webkit-backdrop-filter: blur(32px) saturate(190%);
-  border-right: 1px solid var(--glass-border);
+  border-color: var(--glass-border);
   box-shadow: inset 0 1px 0 var(--glass-specular), inset -1px 0 0 rgb(255 255 255 / 18%);
 }
 
@@ -3269,14 +3279,27 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   background: var(--surface-paper);
 }
 
+:root[data-glass="true"] .settings-overlay {
+  background: rgb(15 23 42 / 40%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+/* 弹窗模态采用高通透度带微光的磨砂玻璃板，在无 GPU 模糊的 Linux 软件渲染下也不会透出底层尖锐文字 */
 :root[data-glass="true"] .compose-panel,
 :root[data-glass="true"] .settings-modal,
 :root[data-glass="true"] .add-modal,
-:root[data-glass="true"] .shortcuts-dialog,
-:root[data-glass="true"] .context-menu,
+:root[data-glass="true"] .shortcuts-dialog {
+  background: var(--glass-modal-bg);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow);
+}
+
 :root[data-glass="true"] .mob-sheet,
-:root[data-glass="true"] .mob-select-popover,
 :root[data-glass="true"] .tabbar,
+:root[data-glass="true"] .mob-actionbar,
 :root[data-glass="true"] .mob-detail-actions {
   background: var(--glass-float-bg);
   backdrop-filter: blur(30px) saturate(190%);
@@ -3285,12 +3308,63 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow);
 }
 
+/* 下拉选项菜单与右键浮层采用高不透明磨砂玻璃，避免压住底层表单文字产生透底重影 */
+:root[data-glass="true"] .mob-select-popover,
+:root[data-glass="true"] .context-menu,
+:root[data-glass="true"] .mob-more-menu {
+  background: var(--glass-popover-bg);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border-color: var(--glass-border);
+  box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow);
+}
+
+/* 设置窗口内部层统一透出玻璃底板，消除顶栏与导航硬边白块接缝 */
+:root[data-glass="true"] .settings-modal > .settings-head,
+:root[data-glass="true"] .settings-modal[data-platform] > .settings-head {
+  background: transparent;
+  border-bottom-color: var(--glass-border);
+}
+:root[data-glass="true"] .settings-modal > .settings-main,
+:root[data-glass="true"] .settings-modal[data-platform] > .settings-main {
+  background: transparent;
+}
+:root[data-glass="true"] .settings-modal > .settings-nav,
+:root[data-glass="true"] .settings-modal[data-platform] > .settings-nav {
+  background: var(--glass-nav-bg);
+  border-right-color: var(--glass-border);
+}
+:root[data-glass="true"] .settings-group,
+:root[data-glass="true"] .settings-nav-search,
+:root[data-glass="true"] .mob-mailbox,
+:root[data-glass="true"] .mob-round-btn,
+:root[data-glass="true"] .mob-searchbar {
+  background: var(--glass-card-bg);
+  border-color: var(--glass-border);
+  box-shadow: var(--glass-card-shadow);
+}
+
+@media (max-width: 760px) {
+  :root[data-glass="true"] .settings-modal {
+    background: var(--glass-ambient-bg);
+    box-shadow: none;
+  }
+  :root[data-glass="true"] .settings-modal[data-platform] > .settings-nav {
+    background: transparent;
+    border-bottom-color: var(--glass-border);
+  }
+  :root[data-glass="true"] .settings-modal[data-mob-level="menu"] > .settings-nav {
+    border-bottom-color: transparent;
+  }
+}
+
 @media (prefers-reduced-transparency: reduce) {
   html[data-glass="true"][data-glass-ambient="true"],
   html[data-glass="true"][data-glass-ambient="true"] body {
     background: var(--surface-canvas);
   }
-  :root[data-glass="true"] .sidebar {
+  :root[data-glass="true"] .sidebar,
+  :root[data-glass="true"] .right-ai-rail {
     background: var(--surface-frame);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -3305,11 +3379,25 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   :root[data-glass="true"] .add-modal,
   :root[data-glass="true"] .shortcuts-dialog,
   :root[data-glass="true"] .context-menu,
+  :root[data-glass="true"] .mob-more-menu,
   :root[data-glass="true"] .mob-sheet,
   :root[data-glass="true"] .mob-select-popover,
   :root[data-glass="true"] .tabbar,
+  :root[data-glass="true"] .mob-actionbar,
   :root[data-glass="true"] .mob-detail-actions {
     background: var(--surface-elevated);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  :root[data-glass="true"] .settings-group,
+  :root[data-glass="true"] .settings-nav-search,
+  :root[data-glass="true"] .welcome-card,
+  :root[data-glass="true"] .mob-mailbox,
+  :root[data-glass="true"] .mob-round-btn,
+  :root[data-glass="true"] .mob-searchbar {
+    background: var(--surface-paper);
+    border-color: var(--line);
+    box-shadow: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -3317,12 +3405,15 @@ html[data-glass="true"][data-glass-ambient="true"] body {
 
 @media (forced-colors: active) {
   :root[data-glass="true"] .sidebar,
+  :root[data-glass="true"] .right-ai-rail,
   :root[data-glass="true"] .list,
   :root[data-glass="true"] .compose-panel,
   :root[data-glass="true"] .settings-modal,
   :root[data-glass="true"] .add-modal,
   :root[data-glass="true"] .shortcuts-dialog,
   :root[data-glass="true"] .context-menu,
+  :root[data-glass="true"] .mob-more-menu,
+  :root[data-glass="true"] .mob-select-popover,
   :root[data-glass="true"] .mob-sheet {
     background: Canvas;
     backdrop-filter: none;
