@@ -1155,25 +1155,30 @@
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 95;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgb(15 23 42 / 38%);
+  z-index: 94;
+  background: rgb(15 23 42 / 42%);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
 .vault-modal {
+  position: fixed;
+  z-index: 95;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: auto;
   display: flex;
   flex-direction: column;
-  width: min(540px, 100%);
+  width: min(540px, calc(100vw - 32px));
+  height: fit-content;
   max-height: min(620px, calc(100vh - 48px));
   border: 1px solid var(--line-strong);
   border-radius: 16px;
   background: var(--surface-canvas);
   box-shadow: var(--shadow-float);
   overflow: hidden;
+  outline: none;
 }
 .vault-modal-head {
   flex: none;
@@ -1264,6 +1269,14 @@
   flex: 1 1 auto;
   min-width: 0;
   height: 34px;
+  transition: none;
+  box-shadow: none;
+}
+.vault-group-create-row .vault-group-input:focus,
+.vault-group-create-row .vault-group-input:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: none;
 }
 .vault-group-create-row .vault-add-group-btn {
   flex: none;
@@ -1496,14 +1509,16 @@
   font-size: 13px;
   line-height: 1.35;
   outline: none;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: none;
 }
 .settings-input:hover {
   border-color: var(--text-tertiary);
 }
+.settings-input:focus,
 .settings-input:focus-visible {
+  outline: none;
   border-color: var(--brand);
-  box-shadow: 0 0 0 2px var(--brand-soft);
+  box-shadow: none;
 }
 .settings-input-compact {
   flex: 0 0 72px;
@@ -2499,7 +2514,9 @@
   .settings-modal[data-platform] .settings-title {
     display: none;
   }
-  .settings-close-hide-mob-menu {
+  .settings-close-hide-mob-menu,
+  .settings-modal[data-platform] > .settings-head > .settings-close,
+  .settings-modal[data-platform="macos"] .settings-mac-controls {
     display: none;
   }
   .settings-mob-pager {
@@ -2543,7 +2560,7 @@
     min-height: 0;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 4px 16px 102px;
+    padding: 4px 16px calc(102px + var(--navbottom-h, 0px));
   }
   .settings-mob-menu-section + .settings-mob-menu-section {
     margin-top: 16px;
@@ -2873,7 +2890,7 @@
     padding: 10px 16px 0;
   }
   .settings-body {
-    padding: 16px 16px calc(28px + env(safe-area-inset-bottom, 0px));
+    padding: 16px 16px calc(28px + var(--navbottom-h, 0px));
   }
   .settings-close {
     width: 40px;

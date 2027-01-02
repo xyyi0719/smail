@@ -1,42 +1,70 @@
 package com.smail.app
 
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import kotlin.math.roundToInt
 
 class MainActivity : TauriActivity() {
   private var appWebView: WebView? = null
+  private var lastSafeTopDp: Int = 0
+  private var lastSafeBottomDp: Int = 0
 
-  override fun onWebViewCreate(webView: WebView) {
-    super.onWebViewCreate(webView)
-    appWebView = webView
-    // 告知前端状态栏 / 导航栏 / 键盘安全区已由原生 WindowInsets 接管，避免双倍留白
-    webView.post {
-      webView.evaluateJavascript(
-        "document.documentElement.dataset.nativeInsets='true';",
+  private fun syncInsetsToWebView(webView: WebView?) {
+    val wv = webView ?: return
+    val top = lastSafeTopDp
+    val bottom = lastSafeBottomDp
+    wv.post {
+      wv.evaluateJavascript(
+        "(function(){var r=document.documentElement;r.dataset.nativeInsets='true';r.style.setProperty('--safe-top','${top}px');r.style.setProperty('--safe-bottom','${bottom}px');})();",
         null,
       )
     }
   }
 
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    appWebView = webView
+    syncInsetsToWebView(webView)
+    webView.postDelayed({ syncInsetsToWebView(webView) }, 400L)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
-    enableEdgeToEdge()
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+    )
     super.onCreate(savedInstanceState)
 
-    // 精确适配 Android 15/16 全面屏状态栏、挖孔区、底部手势条与软键盘高度
+    // 关闭 Android 10+ 系统强制在手势条下方叠加的白/半透明对比度底条，实现真正沉浸式边缘延伸
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+      window.isStatusBarContrastEnforced = false
+    }
+
+    // 全面屏沉浸式：WebView 背景直达顶部状态栏与底部手势条，仅对软键盘加底内边距，
+    // 状态栏与手势条安全区通过 CSS 变量交由前端精确避让，消除底部小白条。
     val rootView: View? = findViewById(android.R.id.content)
     if (rootView != null) {
       ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, windowInsets ->
-        val insets = windowInsets.getInsets(
+        val sysInsets = windowInsets.getInsets(
           WindowInsetsCompat.Type.systemBars()
-            or WindowInsetsCompat.Type.displayCutout()
-            or WindowInsetsCompat.Type.ime(),
+            or WindowInsetsCompat.Type.displayCutout(),
         )
-        view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+        val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+        val density = resources.displayMetrics.density.coerceAtLeast(1f)
+        lastSafeTopDp = (sysInsets.top / density).roundToInt()
+        lastSafeBottomDp = (sysInsets.bottom / density).roundToInt()
+        val imeBottom = if (imeInsets.bottom > 0) imeInsets.bottom else 0
+        view.setPadding(sysInsets.left, 0, sysInsets.right, imeBottom)
+        syncInsetsToWebView(appWebView)
         WindowInsetsCompat.CONSUMED
       }
       ViewCompat.requestApplyInsets(rootView)

@@ -3552,7 +3552,11 @@ function App() {
           <button
             type="button"
             className="btn-ghost"
-            style={{ position: "fixed", right: 16, bottom: 16 }}
+            style={{
+              position: "fixed",
+              right: 16,
+              bottom: "calc(16px + var(--navbottom-h, 0px))",
+            }}
             data-testid="settings-toggle"
             aria-label="账户与设置"
             onClick={() => openSettingsTab("accounts", undefined, false)}
