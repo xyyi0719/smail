@@ -21,7 +21,6 @@ use smail_core::model::{
     OperationState,
 };
 use smail_store::dao::account as account_dao;
-use smail_store::dao::attachment as attachment_dao;
 use smail_store::dao::folder as folder_dao;
 use smail_store::dao::message as message_dao;
 use smail_store::dao::operation as operation_dao;
@@ -250,7 +249,18 @@ pub fn sanitize_with_inline_images_opts(
             rest = after_open;
             break;
         };
-        out.push_str(&after_open[..end]);
+        let snippet = &after_open[..end];
+        // 纵深防御：只放行严格由内部生成的单标签 data:image/ <img>，任何异常片段回退消毒。
+        if snippet.starts_with("<img src=\"data:image/")
+            && snippet.ends_with('>')
+            && !snippet[1..].contains('<')
+        {
+            out.push_str(snippet);
+        } else {
+            let fallback = sanitize_html_for_display(snippet, allow_remote_images);
+            out.push_str(&fallback.html);
+            blocked += fallback.blocked_remote_images;
+        }
         rest = &after_open[end + SAFE_IMAGE_CLOSE.len()..];
     }
     let tail = sanitize_html_for_display(rest, allow_remote_images);
@@ -523,81 +533,108 @@ impl MessageService {
         })
     }
 
-    /// 跨邮箱列出所有普通附件（#26：自动过滤内联签名图，支持按账号与关键字筛选）。
+    /// 跨邮箱列出所有普通附件（#26：自动过滤内联签名图，支持按账号与关键字筛选，单 SQL JOIN 避免三重 N+1）。
     pub async fn list_all_attachments(
         &self,
         query: Option<&str>,
         account_filter: Option<&str>,
     ) -> AppResult<Vec<GlobalAttachmentDto>> {
+        use sqlx::Row;
+
         let q = query.unwrap_or("").trim().to_ascii_lowercase();
-        let accounts = account_dao::list_accounts(&self.pool).await?;
-        let mut out = Vec::new();
-        for account in &accounts {
-            if let Some(target_acc) = account_filter
-                && !target_acc.is_empty()
-                && account.id != target_acc
-            {
-                continue;
-            }
-            let folders = folder_dao::list_folders(&self.pool, &account.id).await?;
-            for folder in &folders {
-                let messages =
-                    message_dao::list_messages(&self.pool, &account.id, &folder.id).await?;
-                for msg in messages {
-                    if !msg.has_attachment {
-                        continue;
-                    }
-                    let atts = attachment_dao::list_attachments(&self.pool, &msg.id).await?;
-                    let sender = msg
-                        .from
-                        .first()
-                        .map(|a| a.name.clone().unwrap_or_else(|| a.email.clone()))
-                        .unwrap_or_else(|| "未知发件人".to_string());
-                    let subject = msg
-                        .subject
-                        .clone()
-                        .unwrap_or_else(|| "（无主题）".to_string());
-                    let date_ms = msg.date_sent.or(msg.internal_date);
-                    for att in atts {
-                        if att.inline {
-                            continue;
-                        }
-                        let filename = att
-                            .filename
-                            .clone()
-                            .filter(|s| !s.trim().is_empty())
-                            .unwrap_or_else(|| "未命名附件".to_string());
-                        if !q.is_empty() {
-                            let hit = filename.to_ascii_lowercase().contains(&q)
-                                || subject.to_ascii_lowercase().contains(&q)
-                                || sender.to_ascii_lowercase().contains(&q);
-                            if !hit {
-                                continue;
-                            }
-                        }
-                        out.push(GlobalAttachmentDto {
-                            attachment_id: att.id,
-                            message_id: msg.id.clone(),
-                            account_id: account.id.clone(),
-                            account_email: account.email.clone(),
-                            folder_id: folder.id.clone(),
-                            uid: msg.uid,
-                            filename,
-                            content_type: att
-                                .mime
-                                .unwrap_or_else(|| "application/octet-stream".to_string()),
-                            size: att.size.unwrap_or(0),
-                            downloaded: att.fetched,
-                            local_path: att.local_path,
-                            subject: subject.clone(),
-                            sender: sender.clone(),
-                            date_ms,
-                        });
-                    }
+        let acc_filter = account_filter.map(str::trim).filter(|s| !s.is_empty());
+
+        let rows = sqlx::query(
+            r#"
+            SELECT
+                a.id AS attachment_id,
+                a.message_id AS message_id,
+                m.account_id AS account_id,
+                acc.email AS account_email,
+                m.folder_id AS folder_id,
+                m.uid AS uid,
+                a.filename AS filename,
+                a.mime AS mime,
+                a.size AS size,
+                a.fetched AS fetched,
+                a.local_path AS local_path,
+                m.subject AS subject,
+                m.from_addr AS from_addr,
+                m.date_sent AS date_sent,
+                m.internal_date AS internal_date
+            FROM attachment a
+            JOIN message m ON m.id = a.message_id
+            JOIN account acc ON acc.id = m.account_id
+            WHERE a."inline" = 0
+              AND (? IS NULL OR m.account_id = ?)
+            ORDER BY COALESCE(m.date_sent, m.internal_date, 0) DESC
+            LIMIT 500
+            "#,
+        )
+        .bind(acc_filter)
+        .bind(acc_filter)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| smail_core::AppError::Storage(format!("list_all_attachments: {e}")))?;
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let filename: String = row
+                .try_get::<Option<String>, _>("filename")
+                .ok()
+                .flatten()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| "未命名附件".to_string());
+            let content_type: String = row
+                .try_get::<Option<String>, _>("mime")
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "application/octet-stream".to_string());
+            let subject: String = row
+                .try_get::<Option<String>, _>("subject")
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "（无主题）".to_string());
+            let from_raw: String = row.try_get("from_addr").unwrap_or_default();
+            let sender = serde_json::from_str::<Vec<smail_core::model::Address>>(&from_raw)
+                .ok()
+                .and_then(|list| list.into_iter().next())
+                .map(|a| a.name.unwrap_or(a.email))
+                .unwrap_or_else(|| "未知发件人".to_string());
+            let account_email: String = row.try_get("account_email").unwrap_or_default();
+
+            if !q.is_empty() {
+                let hit = filename.to_ascii_lowercase().contains(&q)
+                    || subject.to_ascii_lowercase().contains(&q)
+                    || sender.to_ascii_lowercase().contains(&q);
+                if !hit {
+                    continue;
                 }
             }
+
+            let date_sent: Option<i64> = row.try_get("date_sent").ok().flatten();
+            let internal_date: Option<i64> = row.try_get("internal_date").ok().flatten();
+            out.push(GlobalAttachmentDto {
+                attachment_id: row.try_get("attachment_id").unwrap_or_default(),
+                message_id: row.try_get("message_id").unwrap_or_default(),
+                account_id: row.try_get("account_id").unwrap_or_default(),
+                account_email,
+                folder_id: row.try_get("folder_id").unwrap_or_default(),
+                uid: row.try_get("uid").unwrap_or_default(),
+                filename,
+                content_type,
+                size: row
+                    .try_get::<Option<i64>, _>("size")
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0),
+                downloaded: row.try_get("fetched").unwrap_or(false),
+                local_path: row.try_get("local_path").ok().flatten(),
+                subject,
+                sender,
+                date_ms: date_sent.or(internal_date),
+            });
         }
-        out.sort_by_key(|a| std::cmp::Reverse(a.date_ms.unwrap_or(0)));
         Ok(out)
     }
 
@@ -673,8 +710,9 @@ impl MessageService {
         folder_id: &str,
         uid: i64,
     ) -> AppResult<Option<MessageBody>> {
-        let messages = message_dao::list_messages(&self.pool, account_id, folder_id).await?;
-        let Some(message) = messages.into_iter().find(|message| message.uid == uid) else {
+        let Some(message) =
+            message_dao::get_message_by_uid(&self.pool, account_id, folder_id, uid).await?
+        else {
             return Ok(None);
         };
         message_dao::get_message_body(&self.pool, &message.id).await
@@ -695,15 +733,14 @@ impl MessageService {
             .map(MessageBodyView::from_domain))
     }
 
-    /// 按远端身份取一封邮件。
+    /// 按远端身份取一封邮件（索引点查，避免整文件夹全表扫描）。
     pub async fn get_message(
         &self,
         account_id: &str,
         folder_id: &str,
         uid: i64,
     ) -> AppResult<Option<Message>> {
-        let messages = message_dao::list_messages(&self.pool, account_id, folder_id).await?;
-        Ok(messages.into_iter().find(|message| message.uid == uid))
+        message_dao::get_message_by_uid(&self.pool, account_id, folder_id, uid).await
     }
 
     /// 记录一次标记变更意图（落库排队，等回写）。
@@ -745,10 +782,8 @@ impl MessageService {
             )
         })?;
 
-        let message = message_dao::list_messages(&self.pool, account_id, folder_id)
+        let message = message_dao::get_message_by_uid(&self.pool, account_id, folder_id, uid)
             .await?
-            .into_iter()
-            .find(|message| message.uid == uid)
             .ok_or_else(|| {
                 smail_core::AppError::NotFound(format!(
                     "本地没有 UID {uid} 这封邮件，可能还没同步下来"
@@ -902,12 +937,11 @@ impl MessageService {
             )
         })?;
 
-        let known: Vec<i64> = message_dao::list_messages(&self.pool, account_id, folder_id)
-            .await?
-            .into_iter()
-            .filter(|message| message.uidvalidity == epoch)
-            .map(|message| message.uid)
-            .collect();
+        let known: std::collections::HashSet<i64> =
+            message_dao::list_message_uids(&self.pool, account_id, folder_id, epoch)
+                .await?
+                .into_iter()
+                .collect();
 
         let mut enqueued = Vec::with_capacity(uids.len());
         for &uid in uids {
@@ -1001,16 +1035,17 @@ fn overlay_pending_intents(
         return Ok(());
     }
 
+    let mut by_uid: std::collections::HashMap<i64, Vec<FlagIntent>> =
+        std::collections::HashMap::new();
+    for intent in intents {
+        by_uid.entry(intent.uid).or_default().push(intent);
+    }
+
     for message in messages.iter_mut() {
-        let own: Vec<FlagIntent> = intents
-            .iter()
-            .filter(|intent| intent.uid == message.uid)
-            .copied()
-            .collect();
-        if own.is_empty() {
+        let Some(own) = by_uid.get(&message.uid) else {
             continue;
-        }
-        message.flags = apply_intents(message.flags, &own);
+        };
+        message.flags = apply_intents(message.flags, own);
     }
 
     Ok(())

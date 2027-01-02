@@ -11,9 +11,22 @@ export const AVATAR_HUES = 12;
 const DOMAIN_AVATAR_KEY = "smail.avatar.domainLogo";
 const DOMAIN_AVATAR_EVENT = "smail:domain-avatar-setting";
 
+/** 客户端内存缓存上限（防止浏览数百域名后 Base64 数据 URI 无限占用内存）。 */
+const MAX_CLIENT_AVATAR_CACHE = 200;
+
 /** 客户端内存缓存：`domain -> data:image/... | null`（与后端磁盘缓存配合，避免列表虚拟滚动反复 IPC）。 */
 const clientCache = new Map<string, string | null>();
 const inflight = new Map<string, Promise<string | null>>();
+
+function setBoundedClientCache(domain: string, value: string | null): void {
+  if (clientCache.has(domain)) {
+    clientCache.delete(domain);
+  } else if (clientCache.size >= MAX_CLIENT_AVATAR_CACHE) {
+    const oldest = clientCache.keys().next().value;
+    if (oldest !== undefined) clientCache.delete(oldest);
+  }
+  clientCache.set(domain, value);
+}
 
 export function avatarHue(address: string): number {
   let hash = 0x811c9dc5;
@@ -106,7 +119,7 @@ export function requestDomainAvatar(domain: string): Promise<string | null> {
   const task = invoke<string | null>("get_domain_avatar", { domain })
     .then((res) => {
       const value = typeof res === "string" && res.startsWith("data:image/") ? res : null;
-      clientCache.set(domain, value);
+      setBoundedClientCache(domain, value);
       return value;
     })
     .catch(() => {

@@ -80,11 +80,10 @@ pub async fn fetch_body_with_options(
     uidvalidity: i64,
     options: SyncOptions,
 ) -> AppResult<bool> {
-    // 1. 先在本地找到这封邮件（要它的本地 ID）。
-    let messages = message_dao::list_messages(pool, account_id, folder_id).await?;
-    let Some(message) = messages
-        .into_iter()
-        .find(|message| message.uid == uid && message.uidvalidity == uidvalidity)
+    // 1. 先在本地按索引点查这封邮件（要它的本地 ID），避免整文件夹全表扫描。
+    let Some(message) = message_dao::get_message_by_uid(pool, account_id, folder_id, uid)
+        .await?
+        .filter(|message| message.uidvalidity == uidvalidity)
     else {
         return Ok(false);
     };
@@ -276,10 +275,9 @@ pub async fn read_body(
     uid: i64,
     uidvalidity: i64,
 ) -> AppResult<Option<MessageBody>> {
-    let messages = message_dao::list_messages(pool, account_id, folder_id).await?;
-    let Some(message) = messages
-        .into_iter()
-        .find(|message| message.uid == uid && message.uidvalidity == uidvalidity)
+    let Some(message) = message_dao::get_message_by_uid(pool, account_id, folder_id, uid)
+        .await?
+        .filter(|message| message.uidvalidity == uidvalidity)
     else {
         return Ok(None);
     };

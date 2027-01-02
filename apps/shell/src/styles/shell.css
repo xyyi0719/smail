@@ -3319,16 +3319,37 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   -webkit-backdrop-filter: blur(10px);
 }
 
-/* 弹窗模态采用高通透度带微光的磨砂玻璃板，在无 GPU 模糊的 Linux 软件渲染下也不会透出底层尖锐文字 */
+/* 弹窗模态采用高通透度带微光的磨砂玻璃板；遮罩层已负责背景模糊，模态本体省略重复 backdrop-filter 降 GPU/CPU 开销 */
 :root[data-glass="true"] .compose-panel,
 :root[data-glass="true"] .settings-modal,
 :root[data-glass="true"] .add-modal,
 :root[data-glass="true"] .shortcuts-dialog {
   background: var(--glass-modal-bg);
-  backdrop-filter: blur(32px) saturate(190%);
-  -webkit-backdrop-filter: blur(32px) saturate(190%);
   border-color: var(--glass-border);
   box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow);
+}
+/* 在 Linux / 移动端氛围玻璃模式下，滚动列表省略实时 backdrop-filter（避免滚屏每帧重算 22px 模糊掉帧耗电） */
+:root[data-glass="true"][data-glass-ambient="true"] .list {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-glass="true"][data-glass-ambient="true"] .sidebar,
+:root[data-glass="true"][data-glass-ambient="true"] .right-ai-rail {
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+}
+@media (max-width: 760px) {
+  :root[data-glass="true"] .list {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  :root[data-glass="true"] .mob-sheet,
+  :root[data-glass="true"] .tabbar,
+  :root[data-glass="true"] .mob-actionbar,
+  :root[data-glass="true"] .mob-detail-actions {
+    backdrop-filter: blur(12px) saturate(150%);
+    -webkit-backdrop-filter: blur(12px) saturate(150%);
+  }
 }
 /* 嵌套在设置模态内的二级确认窗省略自身 backdrop-filter（由遮罩层负责模糊），避免 WebKitGTK 256px 瓦片焦点半蓝重绘缺陷 */
 :root[data-glass="true"] .vault-modal {

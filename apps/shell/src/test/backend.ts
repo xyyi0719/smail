@@ -496,6 +496,7 @@ export function createBackend(options: BackendOptions = {}): Backend {
     },
     get_notification_permission_status: () => "granted",
     request_notification_permission: () => "granted",
+    set_app_background: () => undefined,
     send_test_notification: () => ({
       permission: "granted",
       sent: true,

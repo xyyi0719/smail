@@ -50,7 +50,7 @@ pub mod transfer_push;
 
 pub use actor::{
     AccountConnector, AccountEvent, Clock, ConnectFuture, EventSink, NoopSink, RetryPolicy,
-    Scheduler, WakeReason, system_clock,
+    Scheduler, WakeReason, is_background_mode, set_background_mode, system_clock,
 };
 pub use body::{fetch_attachment_part, fetch_body, read_body};
 pub use boot::boot_id;

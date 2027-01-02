@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /**
  * 一个**定高**的虚拟列表：只渲染视口里（外加上下缓冲）的那几行。
@@ -60,7 +60,10 @@ export default function VirtualList<T>({
   rowHeight = ROW_HEIGHT,
 }: VirtualListProps<T>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [scrollTop, setScrollTop] = useState(0);
+  const rafRef = useRef<number | null>(null);
+  // 只在可见起始行 `startRow` 真正变化时触发 React 重渲染（同一行内滚动 0 次重渲染），
+  // 并用 requestAnimationFrame 合并高刷屏下的连续滚动事件。
+  const [startRow, setStartRow] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
 
   const measure = useCallback(() => {
@@ -82,8 +85,37 @@ export default function VirtualList<T>({
     return () => window.removeEventListener("resize", measure);
   }, [measure]);
 
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const handleScroll = useCallback(
+    (event: React.UIEvent<HTMLDivElement>) => {
+      const top = event.currentTarget.scrollTop;
+      const syncStart = () => {
+        rafRef.current = null;
+        const nextStart = Math.max(0, Math.floor(top / rowHeight) - OVERSCAN);
+        setStartRow((prev) => (prev === nextStart ? prev : nextStart));
+      };
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        if (rafRef.current !== null) {
+          window.cancelAnimationFrame(rafRef.current);
+        }
+        rafRef.current = window.requestAnimationFrame(syncStart);
+      } else {
+        syncStart();
+      }
+    },
+    [rowHeight],
+  );
+
   const total = items.length;
-  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - OVERSCAN);
+  const maxStart = Math.max(0, total - 1);
+  const start = Math.min(startRow, maxStart);
   // **`viewportHeight` 为 0 时兜底渲染一个屏的量**。
   //
   // jsdom（单元测试环境）没有真实布局，`clientHeight` 恒为 0。没有这个兜底，
@@ -101,7 +133,7 @@ export default function VirtualList<T>({
       className={className}
       data-testid={testId}
       // `passive` 让浏览器不必等回调返回就能滚——这条在长列表上很关键。
-      onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+      onScroll={handleScroll}
       style={{ overflowY: "auto", position: "relative", overflowAnchor: "none" }}
     >
       <div style={{ height: total * rowHeight }}>

@@ -358,7 +358,12 @@ function App() {
     }
     const ms = desktopPrefs.appLockIdleMinutes * 60 * 1000;
     let timer = window.setTimeout(() => triggerAppLock(true), ms);
+    let lastResetAt = Date.now();
+    // 1 秒节流，避免 mousemove 每秒 60~250 次反复销毁/重建定时器
     const reset = () => {
+      const now = Date.now();
+      if (now - lastResetAt < 1000) return;
+      lastResetAt = now;
       window.clearTimeout(timer);
       timer = window.setTimeout(() => triggerAppLock(true), ms);
     };
@@ -1036,17 +1041,33 @@ function App() {
       setBriefingOpen(true);
     }
 
+    let midnightTimer = 0;
+    const scheduleNextMidnight = () => {
+      window.clearTimeout(midnightTimer);
+      const now = new Date();
+      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2);
+      const delay = Math.max(5_000, next.getTime() - now.getTime());
+      midnightTimer = window.setTimeout(() => {
+        checkRollover();
+        scheduleNextMidnight();
+      }, delay);
+    };
     const checkRollover = () => {
       if (!aiMasterEnabledRef.current || !autoBriefingPrefsRef.current.enabled) return;
       if (ensureDailyRollover()) {
         void runBriefingRefresh();
       }
     };
+    const onVisibility = () => {
+      if (!document.hidden) checkRollover();
+    };
+    scheduleNextMidnight();
     window.addEventListener("focus", checkRollover);
-    const timer = window.setInterval(checkRollover, 60_000);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      window.clearTimeout(midnightTimer);
       window.removeEventListener("focus", checkRollover);
-      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [aiMasterEnabled, autoBriefingPrefs.enabled, autoBriefingPrefs.firstOpenPopup, runBriefingRefresh]);
 
@@ -1077,7 +1098,20 @@ function App() {
   // 订阅同步状态 / 同步错误 / 操作队列变更事件。
   useEffect(() => {
     let disposed = false;
+    let pendingVisibleRefresh = false;
     const unlisteners: UnlistenFn[] = [];
+
+    const flushVisibleRefresh = () => {
+      void invoke("set_app_background", { background: document.hidden }).catch(() => undefined);
+      if (document.hidden || !pendingVisibleRefresh) return;
+      pendingVisibleRefresh = false;
+      void refresh();
+      const scope = activeScopeRef.current;
+      if (scope.accountId) {
+        void refreshStarredCount(scope.accountId);
+      }
+    };
+    document.addEventListener("visibilitychange", flushVisibleRefresh);
 
     const register = <T,>(eventName: string, handler: (event: { payload: T }) => void) => {
       void listen<T>(eventName, handler)
@@ -1101,6 +1135,11 @@ function App() {
             delete next[accId];
             return next;
           });
+          if (document.hidden) {
+            // 窗口在后台/熄屏时延迟 UI 列表与角标拉取，切回前台时合并刷新一次，显著降耗
+            pendingVisibleRefresh = true;
+            return;
+          }
           const scope = activeScopeRef.current;
           if (scope.accountId && accId === scope.accountId) {
             void refreshStarredCount(scope.accountId);
@@ -1116,10 +1155,11 @@ function App() {
         }
       }
       if (!state || state === SYNC_DONE_STATE) {
-        void refresh();
-        if ((accountsRef.current?.length ?? 0) >= 2) {
-          void refreshUnifiedInboxCount();
+        if (document.hidden) {
+          pendingVisibleRefresh = true;
+          return;
         }
+        void refresh();
         if (aiMasterEnabledRef.current && autoBriefingPrefsRef.current.enabled) {
           scheduleDebouncedBriefingRefresh(() => runBriefingRefresh(), 1200);
         }
@@ -1265,6 +1305,7 @@ function App() {
 
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", flushVisibleRefresh);
       for (const unlisten of unlisteners) unlisten();
     };
   }, [
@@ -3383,11 +3424,13 @@ function App() {
         onTodosChange={setTodos}
       />
 
-      <SubscriptionsModal
-        open={subscriptionsOpen}
-        onOpenChange={setSubscriptionsOpen}
-        messages={messages}
-      />
+      {subscriptionsOpen && (
+        <SubscriptionsModal
+          open={subscriptionsOpen}
+          onOpenChange={setSubscriptionsOpen}
+          messages={messages}
+        />
+      )}
 
       <OnboardingGuide
         open={onboardingOpen}
@@ -3401,27 +3444,29 @@ function App() {
         onOpenCompose={openCompose}
       />
 
-      <HomeBriefingModal
-        open={briefingOpen}
-        onOpenChange={setBriefingOpen}
-        accountId={accountId}
-        accountEmail={accountEmail}
-        accounts={accounts ?? []}
-        todos={todos}
-        messages={messages}
-        onOpenMessage={(msg) => setMessage(msg)}
-        onAddTodo={handleAddTodo}
-        onToggleTodoItem={handleToggleBriefingItemDone}
-        onJumpToMessage={handleJumpToMessage}
-        onOpenSubscriptions={() => setSubscriptionsOpen(true)}
-        onNotice={showNotice}
-        onMarkMessagesRead={async (msgs) => {
-          for (const m of msgs) {
-            await handleSetFlag(m, "seen", true, { silent: true });
-          }
-          showNotice({ kind: "ok", text: `已将 ${msgs.length} 封邮件标为已读。` });
-        }}
-      />
+      {briefingOpen && (
+        <HomeBriefingModal
+          open={briefingOpen}
+          onOpenChange={setBriefingOpen}
+          accountId={accountId}
+          accountEmail={accountEmail}
+          accounts={accounts ?? []}
+          todos={todos}
+          messages={messages}
+          onOpenMessage={(msg) => setMessage(msg)}
+          onAddTodo={handleAddTodo}
+          onToggleTodoItem={handleToggleBriefingItemDone}
+          onJumpToMessage={handleJumpToMessage}
+          onOpenSubscriptions={() => setSubscriptionsOpen(true)}
+          onNotice={showNotice}
+          onMarkMessagesRead={async (msgs) => {
+            for (const m of msgs) {
+              await handleSetFlag(m, "seen", true, { silent: true });
+            }
+            showNotice({ kind: "ok", text: `已将 ${msgs.length} 封邮件标为已读。` });
+          }}
+        />
+      )}
 
       <AiSidebar
         open={aiSidebarOpen}

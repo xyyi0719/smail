@@ -123,6 +123,14 @@ pub async fn sync_account_as_with(
     // 有疑义时按会话已死处理——代价只是更早重连一次，而漏判的代价是掉线数分钟。
     let mut session_failure: Option<AppError> = None;
 
+    // 循环外一次性读取本账户已有文件夹映射，避免 F 个文件夹产生 2F 次全表扫描。
+    let mut existing_by_name: std::collections::HashMap<String, Folder> =
+        folder_dao::list_folders(pool, &account.id)
+            .await?
+            .into_iter()
+            .map(|f| (f.remote_name.clone(), f))
+            .collect();
+
     for item in remote {
         // 2. 本地文件夹记录。
         //
@@ -130,10 +138,8 @@ pub async fn sync_account_as_with(
         // 换 id 会让已缓存的邮件失去归属）。
         //
         // 比对用**线路上的原样**（modified UTF-7）。
-        let existing = folder_dao::list_folders(pool, &account.id)
-            .await?
-            .into_iter()
-            .find(|folder| folder.remote_name == item.raw_name);
+        let existing = existing_by_name.get(&item.raw_name).cloned();
+        let is_new_folder = existing.is_none();
 
         let folder = Folder {
             id: existing
@@ -163,14 +169,19 @@ pub async fn sync_account_as_with(
         };
         folder_dao::upsert_folder(pool, &folder).await?;
 
-        // 并发同步同一新账户时，两路可能同时为新文件夹生成不同 UUID；
-        // `upsert_folder` 冲突时会保留先落盘那条的 `id`，因此必须回读库里真实存在的
-        // 文件夹记录再拉取邮件，避免拿旧 UUID 写 `message` 撞外键约束（SQLite 787）。
-        let folder = folder_dao::list_folders(pool, &account.id)
-            .await?
-            .into_iter()
-            .find(|row| row.remote_name == item.raw_name)
-            .unwrap_or(folder);
+        // 仅当新建文件夹时回读一次真实落盘 ID（防并发同步同一新账户生成不同 UUID 撞外键）。
+        let folder = if is_new_folder {
+            let refreshed = folder_dao::list_folders(pool, &account.id)
+                .await?
+                .into_iter()
+                .find(|row| row.remote_name == item.raw_name)
+                .unwrap_or(folder);
+            existing_by_name.insert(refreshed.remote_name.clone(), refreshed.clone());
+            refreshed
+        } else {
+            existing_by_name.insert(folder.remote_name.clone(), folder.clone());
+            folder
+        };
 
         // 3. 拉取这个文件夹。
         //

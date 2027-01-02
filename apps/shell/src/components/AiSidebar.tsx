@@ -1421,10 +1421,10 @@ export default function AiSidebar({
       clearElapsedTimer();
       startedAtRef.current = startedAt;
       timerRef.current = window.setInterval(() => {
-        if (startedAtRef.current !== null) {
+        if (startedAtRef.current !== null && !document.hidden) {
           setElapsedMs(Date.now() - startedAtRef.current);
         }
-      }, 100);
+      }, 500);
 
       try {
         // 若用户在配置尚未加载完成时立即发送，先等待一次权威配置再决定引擎，避免误调错误命令。

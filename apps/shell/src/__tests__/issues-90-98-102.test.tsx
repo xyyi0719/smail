@@ -341,7 +341,7 @@ describe("Issue #98：AI 助手对话层次、状态记录、权限提示与停�
       vi.advanceTimersByTime(1200);
     });
     expect(screen.getByTestId("ai-status-row")).toHaveTextContent("思考中");
-    expect(screen.getByTestId("ai-status-row")).toHaveTextContent("1.2s");
+    expect(screen.getByTestId("ai-status-row")).toHaveTextContent("1.0s");
 
     const stopBtn = screen.getByTestId("ai-chat-stop");
     expect(stopBtn).toHaveAttribute("aria-label", "停止生成");

@@ -51,6 +51,8 @@ pub async fn open_pool(url: &str, config: &PoolConfig) -> StoreResult<SqlitePool
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
+        .pragma("temp_store", "MEMORY")
+        .pragma("cache_size", "-8000")
         .busy_timeout(config.busy_timeout);
 
     SqlitePoolOptions::new()
@@ -79,6 +81,8 @@ pub async fn open_pool_path(
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
+        .pragma("temp_store", "MEMORY")
+        .pragma("cache_size", "-8000")
         .busy_timeout(config.busy_timeout);
 
     SqlitePoolOptions::new()

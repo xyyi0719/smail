@@ -84,6 +84,28 @@ const TWO_PART_SUFFIXES: &[&str] = &[
     "com.tw", "com.sg", "com.au",
 ];
 
+/// 后端内存头像缓存上限（超过时淘汰最旧条目，防止 Base64 图标无限占用内存）。
+const MAX_AVATAR_MEM_ENTRIES: usize = 500;
+
+fn avatar_fetch_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEM.get_or_init(|| tokio::sync::Semaphore::new(4))
+}
+
+fn shared_avatar_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        let config = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(3)))
+            .timeout_global(Some(Duration::from_secs(5)))
+            // 禁用自动重定向，防止恶意站点 302 到内网/云元数据 IP 或降级到 http://
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build();
+        ureq::Agent::new_with_config(config)
+    })
+}
+
 #[derive(Debug, Clone)]
 struct CacheEntry {
     data_uri: Option<String>,
@@ -142,7 +164,8 @@ impl AvatarStore {
             return Some(uri);
         }
 
-        // 3. 后台阻塞线程拉取公开站点图标
+        // 3. 后台阻塞线程拉取公开站点图标（带全局 4 并发限流，避免快速滚列表打满阻塞线程池）
+        let _permit = avatar_fetch_semaphore().acquire().await.ok();
         let domain_owned = domain.clone();
         let fetched = tokio::task::spawn_blocking(move || fetch_domain_icon(&domain_owned))
             .await
@@ -187,6 +210,15 @@ impl AvatarStore {
 
     fn write_mem(&self, domain: &str, data_uri: Option<String>) {
         if let Ok(mut map) = self.mem.lock() {
+            if map.len() >= MAX_AVATAR_MEM_ENTRIES
+                && !map.contains_key(domain)
+                && let Some(oldest_key) = map
+                    .iter()
+                    .min_by_key(|(_, v)| v.cached_at)
+                    .map(|(k, _)| k.clone())
+            {
+                map.remove(&oldest_key);
+            }
             map.insert(
                 domain.to_string(),
                 CacheEntry {
@@ -307,24 +339,71 @@ pub fn detect_image_mime(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
+/// 校验 IP 是否属于可公开路由的公网地址（防 SSRF 访问环回/内网/云元数据地址）。
+fn is_public_routable_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            !(v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_broadcast()
+                || v4.is_documentation()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                // 100.64.0.0/10 (CGNAT)
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64))
+        }
+        std::net::IpAddr::V6(v6) => {
+            !(v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local())
+        }
+    }
+}
+
+/// 解析目标域名并确保全部解析结果均为公网 IP，防止内网探测与 DNS 指向内网。
+fn domain_resolves_to_public_ips(host: &str) -> bool {
+    use std::net::ToSocketAddrs;
+    let Ok(addrs) = (host, 443u16).to_socket_addrs() else {
+        return false;
+    };
+    let mut count = 0usize;
+    for addr in addrs {
+        count += 1;
+        if !is_public_routable_ip(addr.ip()) {
+            return false;
+        }
+    }
+    count > 0
+}
+
 /// 依次尝试抓取品牌域名的公开图标，成功返回 `data:image/...;base64,...`。
 fn fetch_domain_icon(domain: &str) -> Option<String> {
-    let config = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(3)))
-        .timeout_global(Some(Duration::from_secs(5)))
-        .max_redirects(3)
-        .http_status_as_error(false)
-        .build();
-    let agent = ureq::Agent::new_with_config(config);
+    if !domain_resolves_to_public_ips(domain) {
+        return None;
+    }
+
+    let agent = shared_avatar_agent();
 
     let candidates = [
-        format!("https://{domain}/apple-touch-icon.png"),
-        format!("https://{domain}/favicon.ico"),
-        format!("https://www.{domain}/apple-touch-icon.png"),
-        format!("https://www.{domain}/favicon.ico"),
+        (domain, format!("https://{domain}/apple-touch-icon.png")),
+        (domain, format!("https://{domain}/favicon.ico")),
+        (
+            &format!("www.{domain}"),
+            format!("https://www.{domain}/apple-touch-icon.png"),
+        ),
+        (
+            &format!("www.{domain}"),
+            format!("https://www.{domain}/favicon.ico"),
+        ),
     ];
 
-    for url in candidates {
+    for (host, url) in candidates {
+        if host != domain && !domain_resolves_to_public_ips(host) {
+            continue;
+        }
         let Ok(resp) = agent.get(&url).header("User-Agent", "Smail/0.3").call() else {
             continue;
         };

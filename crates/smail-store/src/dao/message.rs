@@ -172,6 +172,36 @@ pub async fn upsert_messages(pool: &SqlitePool, messages: &[Message]) -> AppResu
     Ok(())
 }
 
+/// 按 `(account_id, folder_id, uid)` 直接点查单封邮件（走复合索引，避免整文件夹全表扫描）。
+pub async fn get_message_by_uid(
+    pool: &SqlitePool,
+    account_id: &str,
+    folder_id: &str,
+    uid: i64,
+) -> AppResult<Option<Message>> {
+    let row = sqlx::query_as::<_, MessageRow>(
+        r#"
+        SELECT
+            id, account_id, folder_id, uid, uidvalidity,
+            message_id, subject, snippet,
+            from_addr, to_addr, cc_addr, bcc_addr,
+            date_sent, internal_date, flags, size, has_attachment
+        FROM message
+        WHERE account_id = ? AND folder_id = ? AND uid = ?
+        ORDER BY uidvalidity DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(account_id)
+    .bind(folder_id)
+    .bind(uid)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| map_sqlx(e, "get_message_by_uid"))?;
+
+    row.as_ref().map(row_to_message).transpose()
+}
+
 /// 列出某个文件夹里已缓存的 UID。
 ///
 /// **只取 UID**，不取正文——差分只需要知道"有哪些"。
@@ -456,6 +486,14 @@ pub async fn backfill_derived_text(pool: &SqlitePool) -> AppResult<usize> {
     .await
     .map_err(|e| map_sqlx(e, "backfill_derived_text.select"))?;
 
+    if rows.is_empty() {
+        return Ok(0);
+    }
+
+    let mut tx = pool
+        .begin()
+        .await
+        .map_err(|e| map_sqlx(e, "backfill_derived_text.begin"))?;
     let mut patched = 0usize;
     for row in rows {
         let Some(html) = row.html_raw.as_deref() else {
@@ -474,11 +512,14 @@ pub async fn backfill_derived_text(pool: &SqlitePool) -> AppResult<usize> {
             text,
             row.message_id,
         )
-        .execute(pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| map_sqlx(e, "backfill_derived_text.update"))?;
         patched += 1;
     }
+    tx.commit()
+        .await
+        .map_err(|e| map_sqlx(e, "backfill_derived_text.commit"))?;
 
     Ok(patched)
 }

@@ -50,8 +50,23 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// 全局后台省电模式标志（窗口隐藏 / 手机切后台熄屏时置 `true`）：
+/// 后台态暂停常驻 IMAP IDLE 长连接并将轮询间隔下限拉长至 15 分钟，避免移动射频与笔记本 CPU 频繁唤醒。
+static BACKGROUND_MODE: AtomicBool = AtomicBool::new(false);
+
+/// 切换同步调度器的后台省电模式。
+pub fn set_background_mode(background: bool) {
+    BACKGROUND_MODE.store(background, Ordering::Relaxed);
+}
+
+/// 查询当前是否处于后台省电模式。
+pub fn is_background_mode() -> bool {
+    BACKGROUND_MODE.load(Ordering::Relaxed)
+}
 
 use futures_util::FutureExt;
 use smail_core::model::Account;
@@ -448,6 +463,8 @@ struct AccountActor {
     ///
     /// 一次失败（网络抖、超时）**不会**关掉 `IDLE`——那只是这一轮运气不好。
     idle_supported: Option<bool>,
+    /// 复用上一轮 `tick()` 或 `IDLE` 归还的已登录 IMAP 会话，砍掉每轮双倍 TCP+TLS+LOGIN 握手。
+    cached_session: Option<Session>,
 }
 
 impl AccountActor {
@@ -456,9 +473,6 @@ impl AccountActor {
     /// 这是 R13 的落点：`catch_unwind` 包住整个 future（含 `connect` 与
     /// `sync_account` 内部的全部 await 点），所以 panic 不会变成
     /// 应用级崩溃，也不会留下一个半死的任务。
-    ///
-    /// 注意 `Session` 是**用完就 drop**（不发 `LOGOUT`）——与本仓库其它调用方
-    /// 一致：连接直接关掉，服务器侧按断开处理。
     async fn tick(&mut self) -> Result<SyncSummary, TickFailure> {
         let account = self.account.clone();
         let pool = self.pool.clone();
@@ -468,22 +482,43 @@ impl AccountActor {
         // 还不确定支不支持 `IDLE` 时，顺手在收尾时看一眼能力集。
         // 只问一次：问到了就不再问。
         let probe_idle = self.idle_supported.is_none();
+        let reused_session = self.cached_session.take();
+        let was_reused = reused_session.is_some();
 
         let body = async move {
-            let mut session = connector.connect(&account).await?;
-            let summary = sync_account_as_with(
+            let mut session = match reused_session {
+                Some(s) => s,
+                None => connector.connect(&account).await?,
+            };
+            let first_attempt = sync_account_as_with(
                 &pool,
                 &mut session,
                 &account,
                 now_ms,
                 crate::boot::boot_id(),
-                SyncOptions {
-                    // 与上面 `command_timeout` 同源：都是 `self.policy` 的字段，
-                    // 这里用局部变量是为了不把 `self` 移进 future。
-                    command_timeout,
-                },
+                SyncOptions { command_timeout },
             )
-            .await?;
+            .await;
+
+            // 若复用旧连接遇到会话断线（如服务器在空闲期间静默关闭了套接字），无缝重连一次再同步。
+            let (mut session, summary) = match first_attempt {
+                Ok(summary) => (session, summary),
+                Err(err) if was_reused && crate::net::is_session_recoverable(&err) => {
+                    drop(session);
+                    let mut fresh = connector.connect(&account).await?;
+                    let summary = sync_account_as_with(
+                        &pool,
+                        &mut fresh,
+                        &account,
+                        now_ms,
+                        crate::boot::boot_id(),
+                        SyncOptions { command_timeout },
+                    )
+                    .await?;
+                    (fresh, summary)
+                }
+                Err(err) => return Err(err),
+            };
 
             // 注意：这里复用**同一条已登录的连接**问 `CAPABILITY`，不是另开一条。
             // 探测失败不影响本轮同步结果，`None` 表示「没问到，下次再问」。
@@ -648,20 +683,27 @@ impl AccountActor {
         // 出局的那个。
         let deadline = tokio::time::Instant::now() + wait;
 
+        // 后台省电模式：释放空闲长连接并将等待下限拉长至 15 分钟，避免手机熄屏或桌面藏入后台时持续耗电。
+        if is_background_mode() {
+            self.cached_session = None;
+            let bg_deadline = tokio::time::Instant::now() + wait.max(Duration::from_secs(900));
+            wait_until(bg_deadline).await;
+            return Change::Wake(on_timeout);
+        }
+
         // 只在一个本该等满 `wait` 的情况下才用 `IDLE`。
         // 不确定 / 已知不支持 → 纯等待，一行代价也没有。
         if self.idle_supported != Some(true) {
+            self.cached_session = None;
             wait_until(deadline).await;
             return Change::Wake(on_timeout);
         }
 
+        // 为 IDLE 打开独立干净会话；IDLE 结束后归还的 `outcome.session` 会缓存给紧接着的 `tick()` 复用，
+        // 每轮推送/轮询从 2 次完整 TCP+TLS+LOGIN 握手减半为 1 次。
         let session = match self.connector.connect(&self.account).await {
             Ok(session) => session,
             Err(error) => {
-                // **连不上**（不是「连上了又断」）：服务器现在可能真的不可用，
-                // 每轮多握手一次只会更糟。所以仍然等满本轮、按 `on_timeout` 走，
-                // 由 `tick` 那一轮去报 `Failed` 并走普通退避（B1 只改了
-                // 「连上了又断」这一种，见 [`Change::Disconnected`]）。
                 tracing::debug!(
                     account = %self.account.email,
                     %error,
@@ -686,8 +728,12 @@ impl AccountActor {
         let idle_result = idle_once(session, &config).await;
         match idle_result {
             Ok(outcome) => match outcome.event {
-                IdleEvent::MailboxChanged => Change::Wake(WakeReason::Push),
+                IdleEvent::MailboxChanged => {
+                    self.cached_session = Some(outcome.session);
+                    Change::Wake(WakeReason::Push)
+                }
                 IdleEvent::Timeout => {
+                    self.cached_session = Some(outcome.session);
                     // `IDLE` 到点只是「这段时间没人推」，**不是**本轮到点：
                     // 还要等满整个周期（R42）。握手已经花掉的时间从这里扣。
                     wait_until(deadline).await;
@@ -1074,6 +1120,7 @@ impl Scheduler {
             policy: self.policy.clone(),
             clock: Arc::clone(&self.clock),
             idle_supported: None,
+            cached_session: None,
         };
         let join = tokio::spawn(actor.run(rx));
 

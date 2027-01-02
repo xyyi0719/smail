@@ -218,6 +218,7 @@ pub fn run() {
             cmd::update_live_activity_status,
             cmd::get_notification_permission_status,
             cmd::request_notification_permission,
+            cmd::set_app_background,
             cmd::send_test_notification,
         ])
         .build(tauri::generate_context!())
