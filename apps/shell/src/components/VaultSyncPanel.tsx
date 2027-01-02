@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
@@ -464,17 +464,16 @@ export default function VaultSyncPanel({
     void invoke("vault_clear_connection").catch(() => undefined);
   };
 
-  // 本机账号列表变化时自动同步默认勾选（新增账号默认勾选，已删账号移除；内容未变时保持引用避免重渲染循环）
+  // 本机账号列表变化时保留用户手动勾选态；仅首次加载账号或新增账号时自动纳入，绝不覆盖用户主动清空
+  const seenLocalEmailsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const valid = accounts.map((a) => a.email.toLowerCase());
+    const validSet = new Set(valid);
+    const newlyAdded = valid.filter((e) => !seenLocalEmailsRef.current.has(e));
+    seenLocalEmailsRef.current = validSet;
     setSelectedLocalEmails((prev) => {
-      const next =
-        prev.length === 0
-          ? valid
-          : (() => {
-              const kept = prev.filter((e) => valid.includes(e));
-              return kept.length > 0 ? kept : valid;
-            })();
+      const kept = prev.filter((e) => validSet.has(e));
+      const next = newlyAdded.length > 0 ? Array.from(new Set([...kept, ...newlyAdded])) : kept;
       if (prev.length === next.length && prev.every((item, idx) => item === next[idx])) {
         return prev;
       }
@@ -871,7 +870,7 @@ export default function VaultSyncPanel({
               </span>
             </div>
             <p className="vault-hero-desc">
-              将本机账户配置与授权码在本地加密后上传至坚果云等 WebDAV 服务，换设备时输入同一主密码即可一键恢复。
+              端到端加密同步账户配置与授权码至 WebDAV。
             </p>
           </div>
           {(status || conn?.connected) && (
@@ -937,7 +936,7 @@ export default function VaultSyncPanel({
                 </div>
                 <span className="vault-status-hint">
                   {conn.persisted
-                    ? "已保存登录凭据至系统钥匙串，支持免密一键上传与从云端拉取"
+                    ? "凭据已托管系统钥匙串，支持免密上传与拉取"
                     : "仅本次会话有效（系统钥匙串不可用）"}
                 </span>
               </div>
@@ -965,7 +964,20 @@ export default function VaultSyncPanel({
         const groupByBucket = <T,>(
           items: T[],
           getGroup: (item: T) => string | null,
-        ): Array<{ name: string; label: string; items: T[] }> => {
+          opts: { includeEmptyGroups: boolean; flatLabelWhenNoGroups: string },
+        ): Array<{ name: string; label: string; isCustomGroup: boolean; items: T[] }> => {
+          if (allGroupNames.length === 0) {
+            return items.length > 0
+              ? [
+                  {
+                    name: "",
+                    label: opts.flatLabelWhenNoGroups,
+                    isCustomGroup: false,
+                    items,
+                  },
+                ]
+              : [];
+          }
           const buckets = new Map<string, T[]>();
           for (const g of allGroupNames) {
             buckets.set(g, []);
@@ -981,22 +993,53 @@ export default function VaultSyncPanel({
               ungrouped.push(item);
             }
           }
-          const result: Array<{ name: string; label: string; items: T[] }> = [];
+          const result: Array<{
+            name: string;
+            label: string;
+            isCustomGroup: boolean;
+            items: T[];
+          }> = [];
           for (const [name, list] of buckets.entries()) {
-            if (list.length > 0) result.push({ name, label: name, items: list });
+            if (list.length > 0 || opts.includeEmptyGroups) {
+              result.push({ name, label: name, isCustomGroup: true, items: list });
+            }
           }
           if (ungrouped.length > 0) {
-            result.push({ name: "", label: "未分组", items: ungrouped });
+            result.push({
+              name: "",
+              label: "未分组",
+              isCustomGroup: false,
+              items: ungrouped,
+            });
           }
           return result;
         };
 
         const remoteAccounts = remotePreview?.accounts ?? [];
-        const remoteNewCount = remoteAccounts.filter((a) => !a.existsLocally).length;
-        const remoteBuckets = groupByBucket(remoteAccounts, (a) => a.group);
+        const remoteNewEmails = remoteAccounts
+          .filter((a) => !a.existsLocally)
+          .map((a) => a.email.toLowerCase());
+        const remoteNewCount = remoteNewEmails.length;
+        const allRemoteEmails = remoteAccounts.map((a) => a.email.toLowerCase());
+        const allLocalEmails = accounts.map((a) => a.email.toLowerCase());
+        const allLocalSelected =
+          allLocalEmails.length > 0 &&
+          allLocalEmails.every((e) => selectedLocalEmails.includes(e));
+        const allRemoteSelected =
+          allRemoteEmails.length > 0 &&
+          allRemoteEmails.every((e) => selectedRemoteEmails.includes(e));
+
+        const remoteBuckets = groupByBucket(remoteAccounts, (a) => a.group, {
+          includeEmptyGroups: false,
+          flatLabelWhenNoGroups: "全部云端账号",
+        });
         const localBuckets = groupByBucket(
           accounts,
           (a) => groupState.accountGroups[a.email.toLowerCase()] ?? null,
+          {
+            includeEmptyGroups: true,
+            flatLabelWhenNoGroups: "全部本机账号",
+          },
         );
 
         return (
@@ -1073,12 +1116,44 @@ export default function VaultSyncPanel({
                     </p>
                   ) : (
                     <>
+                      <div className="vault-selection-bar">
+                        <span className="vault-selection-summary tabular">
+                          已选 {selectedRemoteEmails.length} / {remoteAccounts.length} 个
+                        </span>
+                        <div className="vault-selection-ops">
+                          {remoteNewCount > 0 && (
+                            <button
+                              type="button"
+                              className="vault-link-btn"
+                              onClick={() => setSelectedRemoteEmails(remoteNewEmails)}
+                            >
+                              只选新增（{remoteNewCount}）
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="vault-link-btn"
+                            onClick={() =>
+                              setSelectedRemoteEmails(
+                                allRemoteSelected ? [] : allRemoteEmails,
+                              )
+                            }
+                          >
+                            {allRemoteSelected ? "清空选择" : "全选"}
+                          </button>
+                        </div>
+                      </div>
+
                       <div className="vault-group-list">
                         {remoteBuckets.map((bucket) => {
                           const emails = bucket.items.map((a) => a.email.toLowerCase());
-                          const allChecked = emails.every((e) =>
+                          const checkedCount = emails.filter((e) =>
                             selectedRemoteEmails.includes(e),
-                          );
+                          ).length;
+                          const allChecked =
+                            emails.length > 0 && checkedCount === emails.length;
+                          const someChecked =
+                            checkedCount > 0 && checkedCount < emails.length;
                           return (
                             <div
                               key={bucket.label}
@@ -1089,7 +1164,11 @@ export default function VaultSyncPanel({
                                 <label className="vault-group-check">
                                   <input
                                     type="checkbox"
+                                    className="vault-checkbox"
                                     checked={allChecked}
+                                    ref={(el) => {
+                                      if (el) el.indeterminate = someChecked;
+                                    }}
                                     onChange={() =>
                                       toggleGroupSelection(
                                         emails,
@@ -1116,6 +1195,7 @@ export default function VaultSyncPanel({
                                       <label className="vault-account-check">
                                         <input
                                           type="checkbox"
+                                          className="vault-checkbox"
                                           checked={checked}
                                           onChange={() =>
                                             toggleEmailSelection(
@@ -1164,7 +1244,7 @@ export default function VaultSyncPanel({
                             : `拉取选中账号（${selectedRemoteEmails.length}）`}
                         </button>
                         <span className="vault-status-hint">
-                          本机已有的同邮箱不会被覆盖；另一台设备新增的账号会直接补齐并写入钥匙串。
+                          仅补齐本机缺失账号，不覆盖已有配置。
                         </span>
                       </div>
                     </>
@@ -1172,15 +1252,15 @@ export default function VaultSyncPanel({
                 </div>
               ) : (
                 <div className="vault-sync-pane" data-testid="vault-local-pane">
-                  {/* 可选分组管理：可建分组，也可以不建分组 */}
+                  {/* 可选分组管理：不建分组也能直接勾选上传；建分组后直接以分组卡片展示 */}
                   <div className="vault-group-bar">
-                    <div className="ai-inline-row">
+                    <div className="vault-group-create-row">
                       <input
                         type="text"
-                        className="settings-input"
+                        className="settings-input vault-group-input"
                         aria-label="新建备份分组"
                         data-testid="vault-new-group-input"
-                        placeholder="可选：新建分组（如 工作 / 个人 / 测试）"
+                        placeholder="新建分组（可选，如 工作 / 个人）"
                         value={newGroupInput}
                         onChange={(e) => setNewGroupInput(e.target.value)}
                         onKeyDown={(e) => {
@@ -1192,29 +1272,29 @@ export default function VaultSyncPanel({
                       />
                       <button
                         type="button"
-                        className="vault-secondary-btn"
+                        className="vault-secondary-btn vault-add-group-btn"
                         data-testid="vault-add-group-btn"
+                        disabled={!newGroupInput.trim()}
                         onClick={handleAddGroup}
                       >
                         <Plus size={14} aria-hidden="true" />
                         新建分组
                       </button>
                     </div>
-                    {allGroupNames.length > 0 && (
-                      <div className="vault-group-tags">
-                        {allGroupNames.map((g) => (
-                          <span key={g} className="vault-group-tag">
-                            <span>{g}</span>
-                            <button
-                              type="button"
-                              className="vault-group-tag-del"
-                              aria-label={`删除分组 ${g}`}
-                              onClick={() => handleRemoveGroup(g)}
-                            >
-                              <X size={11} aria-hidden="true" />
-                            </button>
-                          </span>
-                        ))}
+                    {accounts.length > 0 && (
+                      <div className="vault-selection-bar">
+                        <span className="vault-selection-summary tabular">
+                          已选 {selectedLocalEmails.length} / {accounts.length} 个
+                        </span>
+                        <button
+                          type="button"
+                          className="vault-link-btn"
+                          onClick={() =>
+                            setSelectedLocalEmails(allLocalSelected ? [] : allLocalEmails)
+                          }
+                        >
+                          {allLocalSelected ? "清空选择" : "全选"}
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1228,9 +1308,13 @@ export default function VaultSyncPanel({
                       <div className="vault-group-list">
                         {localBuckets.map((bucket) => {
                           const emails = bucket.items.map((a) => a.email.toLowerCase());
-                          const allChecked = emails.every((e) =>
+                          const checkedCount = emails.filter((e) =>
                             selectedLocalEmails.includes(e),
-                          );
+                          ).length;
+                          const allChecked =
+                            emails.length > 0 && checkedCount === emails.length;
+                          const someChecked =
+                            checkedCount > 0 && checkedCount < emails.length;
                           return (
                             <div
                               key={bucket.label}
@@ -1241,7 +1325,12 @@ export default function VaultSyncPanel({
                                 <label className="vault-group-check">
                                   <input
                                     type="checkbox"
+                                    className="vault-checkbox"
+                                    disabled={emails.length === 0}
                                     checked={allChecked}
+                                    ref={(el) => {
+                                      if (el) el.indeterminate = someChecked;
+                                    }}
                                     onChange={() =>
                                       toggleGroupSelection(
                                         emails,
@@ -1255,54 +1344,74 @@ export default function VaultSyncPanel({
                                     {bucket.items.length} 个账号
                                   </span>
                                 </label>
+                                {bucket.isCustomGroup && (
+                                  <button
+                                    type="button"
+                                    className="vault-group-head-del"
+                                    aria-label={`删除分组 ${bucket.name}`}
+                                    title="删除分组（组内账号将归入未分组）"
+                                    onClick={() => handleRemoveGroup(bucket.name)}
+                                  >
+                                    <X size={13} aria-hidden="true" />
+                                  </button>
+                                )}
                               </div>
-                              <ul className="vault-account-checklist">
-                                {bucket.items.map((acc) => {
-                                  const lower = acc.email.toLowerCase();
-                                  const checked = selectedLocalEmails.includes(lower);
-                                  const currentGroup = groupState.accountGroups[lower] ?? "";
-                                  return (
-                                    <li key={acc.id} className="vault-account-item">
-                                      <label className="vault-account-check">
-                                        <input
-                                          type="checkbox"
-                                          checked={checked}
-                                          onChange={() =>
-                                            toggleEmailSelection(
-                                              acc.email,
-                                              setSelectedLocalEmails,
-                                            )
-                                          }
-                                        />
-                                        <span className="vault-account-info">
-                                          <span className="vault-account-email">
-                                            {acc.email}
+                              {bucket.items.length === 0 ? (
+                                <p className="vault-group-empty">
+                                  暂无账号，可在下方将邮箱分配至此分组
+                                </p>
+                              ) : (
+                                <ul className="vault-account-checklist">
+                                  {bucket.items.map((acc) => {
+                                    const lower = acc.email.toLowerCase();
+                                    const checked = selectedLocalEmails.includes(lower);
+                                    const currentGroup = groupState.accountGroups[lower] ?? "";
+                                    return (
+                                      <li key={acc.id} className="vault-account-item">
+                                        <label className="vault-account-check">
+                                          <input
+                                            type="checkbox"
+                                            className="vault-checkbox"
+                                            checked={checked}
+                                            onChange={() =>
+                                              toggleEmailSelection(
+                                                acc.email,
+                                                setSelectedLocalEmails,
+                                              )
+                                            }
+                                          />
+                                          <span className="vault-account-info">
+                                            <span className="vault-account-email">
+                                              {acc.email}
+                                            </span>
+                                            <span className="vault-account-meta">
+                                              {PROVIDER_LABELS[acc.provider] ?? acc.provider}
+                                            </span>
                                           </span>
-                                          <span className="vault-account-meta">
-                                            {PROVIDER_LABELS[acc.provider] ?? acc.provider}
-                                          </span>
-                                        </span>
-                                      </label>
-                                      <select
-                                        className="settings-select vault-group-select"
-                                        aria-label={`${acc.email} 所属分组`}
-                                        data-testid={`vault-assign-group-${lower}`}
-                                        value={currentGroup}
-                                        onChange={(e) =>
-                                          handleAssignAccountGroup(acc.email, e.target.value)
-                                        }
-                                      >
-                                        <option value="">不分组</option>
-                                        {allGroupNames.map((g) => (
-                                          <option key={g} value={g}>
-                                            {g}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
+                                        </label>
+                                        {allGroupNames.length > 0 && (
+                                          <select
+                                            className="settings-select vault-group-select"
+                                            aria-label={`${acc.email} 所属分组`}
+                                            data-testid={`vault-assign-group-${lower}`}
+                                            value={currentGroup}
+                                            onChange={(e) =>
+                                              handleAssignAccountGroup(acc.email, e.target.value)
+                                            }
+                                          >
+                                            <option value="">不分组</option>
+                                            {allGroupNames.map((g) => (
+                                              <option key={g} value={g}>
+                                                {g}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        )}
+                                      </li>
+                                    );
+                                  })}
+                                </ul>
+                              )}
                             </div>
                           );
                         })}
@@ -1321,7 +1430,7 @@ export default function VaultSyncPanel({
                             : `上传选中账号（${selectedLocalEmails.length}）`}
                         </button>
                         <span className="vault-status-hint">
-                          上传时会自动保留云端里其他设备已上传的账号与分组，互不覆盖。
+                          自动保留云端其他设备的账号与分组，互不覆盖。
                         </span>
                       </div>
                     </>
@@ -1451,7 +1560,7 @@ export default function VaultSyncPanel({
             <div className="settings-row-copy">
               <div className="settings-row-title">目标账号</div>
               <div className="settings-row-desc">
-                导入的邮件默认存放在该账号下的「本地归档」文件夹，仅保存在本机，绝不自动上传至任何邮箱服务器。
+                导入邮件仅存于本机「本地归档」，不上传服务器。
               </div>
             </div>
             <select
@@ -1478,7 +1587,7 @@ export default function VaultSyncPanel({
             <div className="settings-row-copy">
               <div className="settings-row-title">导入邮件（.eml / .mbox）</div>
               <div className="settings-row-desc">
-                自动跳过重复邮件（同主题不同内容不会被误合并），损坏文件单独报错不影响其他邮件。
+                自动去重，损坏文件单独提示。
               </div>
             </div>
             <button
@@ -1539,7 +1648,7 @@ export default function VaultSyncPanel({
             <div className="settings-row-copy">
               <div className="settings-row-title">导出邮件（.mbox）</div>
               <div className="settings-row-desc">
-                导出的 MBOX 文件可能包含敏感邮件正文与附件，请妥善保管；导出绝不混入邮箱授权码或应用配置。
+                仅导出邮件内容，不含授权码或应用配置。
               </div>
               <div className="ai-inline-row">
                 <select
