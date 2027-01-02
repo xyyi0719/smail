@@ -167,11 +167,11 @@ export default function NotificationsPanel({
           <div className="settings-switch-row" data-testid="notifications-master-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">接收新邮件通知</div>
-              <div className="settings-row-desc">
-                {masterEnabled
-                  ? "开启后按下方账号策略与勿扰时段弹出新信提醒。"
-                  : "已关闭：停止全部应用内到信气泡与系统通知横幅，收信同步不受影响。"}
-              </div>
+              {!masterEnabled && (
+                <div className="settings-row-desc">
+                  已静音全部提醒，收信同步不受影响。
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -204,7 +204,7 @@ export default function NotificationsPanel({
                 </span>
               </div>
               <div className="settings-row-desc">
-                前台聚焦时仅展示应用内气泡并短暂更新菜单栏状态；后台或最小化时自动轮询到信会更新菜单栏并发送系统通知横幅（两者互斥，不重复叠弹）。手动刷新无新信时保持安静。
+                前台仅弹应用内气泡，后台才发系统通知，互不重复。
               </div>
               <div className="ai-inline-row">
                 <button
@@ -270,7 +270,6 @@ export default function NotificationsPanel({
                 <div key={acc.id} className="settings-action-row settings-action-row-stack">
                   <div className="settings-row-copy">
                     <div className="settings-row-title">{acc.email}</div>
-                    <div className="settings-row-desc">单独控制该账号的弹窗提醒与角标计数</div>
                   </div>
                   <div className="ai-inline-row">
                     <select
@@ -315,9 +314,9 @@ export default function NotificationsPanel({
         <section className="settings-group">
           <div className="settings-action-row settings-action-row-stack">
             <div className="settings-row-copy">
-              <div className="settings-row-title">VIP 列表（独立于通讯录分组）</div>
+              <div className="settings-row-title">VIP 发件人</div>
               <div className="settings-row-desc">
-                可在「仅 VIP」账号与勿扰例外中放行。
+                「仅 VIP」账号与勿扰例外会放行。
               </div>
               <div className="ai-inline-row">
                 <input
@@ -374,7 +373,7 @@ export default function NotificationsPanel({
             <div className="settings-row-copy">
               <div className="settings-row-title">开启勿扰时段（支持跨夜）</div>
               <div className="settings-row-desc">
-                勿扰期间静音新信提醒，且时段结束后不连弹积压通知。
+                勿扰期内静音，结束后不补弹积压通知。
               </div>
             </div>
             <button
@@ -397,7 +396,6 @@ export default function NotificationsPanel({
               <div className="settings-action-row" data-testid="dnd-time-range-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">勿扰时间范围</div>
-                  <div className="settings-row-desc">例如 22:00 至次日 08:00</div>
                 </div>
                 <div className="ai-inline-row">
                   <input
@@ -429,7 +427,6 @@ export default function NotificationsPanel({
               <div className="settings-switch-row" data-testid="dnd-vip-exception-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">勿扰期间放行 VIP 例外</div>
-                  <div className="settings-row-desc">关闭后勿扰时段内所有来信一律静音。</div>
                 </div>
                 <button
                   type="button"
@@ -450,7 +447,7 @@ export default function NotificationsPanel({
           <div className="settings-switch-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">锁屏时隐藏邮件正文摘要</div>
-              <div className="settings-row-desc">仅显示新邮件数量提示，避免敏感内容在锁屏外泄。</div>
+              <div className="settings-row-desc">锁屏仅显示未读数量。</div>
             </div>
             <button
               type="button"

@@ -220,7 +220,7 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
               </span>
             </div>
             <p className="vault-hero-desc">
-              支持 SOCKS5、HTTP 与 HTTPS（TLS 加密）隧道代理，邮件正文仍在本地与目标服务器端到端 TLS 校验，保存后立即生效。
+              支持 SOCKS5 / HTTP / HTTPS 隧道代理，保存后立即生效。
             </p>
           </div>
         </div>
@@ -265,9 +265,7 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
 
             {settings.mode === "selected_providers" && (
               <div className="proxy-providers-block" data-testid="proxy-provider-picker">
-                <p className="proxy-providers-hint">
-                  勾选需要走代理的邮箱类型，未勾选的邮箱将继续直连：
-                </p>
+                <p className="proxy-providers-hint">勾选需走代理的邮箱类型：</p>
                 <div className="proxy-provider-chips" role="group" aria-label="走代理的邮箱类型">
                   {PROVIDER_ORDER.map((provider) => {
                     const selected = settings.providers.includes(provider);

@@ -185,7 +185,7 @@ export default function StoragePanel({
                 本机总占用：{usage ? formatBytes(usage.totalBytes) : loading ? "统计中…" : "—"}
               </div>
               <div className="settings-row-desc">
-                清理本机缓存仅释放本机磁盘空间，绝不删除服务器上的邮件、草稿、待发附件、本地归档或你另存的文件。
+                仅释放本机缓存，不删服务器邮件、草稿、本地归档或另存文件。
               </div>
             </div>
             <button
@@ -261,7 +261,7 @@ export default function StoragePanel({
           <div className="settings-kv-row">
             <span className="settings-kv-key">说明</span>
             <span className="settings-kv-val">
-              清理本机缓存不会腾出邮箱服务器配额；如需释放服务器空间请删除或归档旧邮件。
+              清理本机缓存不释放服务器配额；需删减或归档旧邮件。
             </span>
           </div>
           {quotaRows.length === 0 ? (
@@ -298,7 +298,7 @@ export default function StoragePanel({
                 {(aiUsage?.totalEstimatedTokens ?? 0).toLocaleString()} Tokens（估算）
               </div>
               <div className="settings-row-desc">
-                仅统计本机调用次数与字符估算，绝不记录邮件正文、提示词或密钥；本机 CLI 未返回官方计费时仅展示次数与估算，不当作 0 费用。
+                仅统计次数与估算值，不记录正文、提示词或密钥。
               </div>
             </div>
             <button

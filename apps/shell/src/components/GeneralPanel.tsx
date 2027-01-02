@@ -302,7 +302,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">主题外观</div>
-              <div className="settings-row-desc">跟随系统浅/深色，或手动固定主题。</div>
             </div>
             <select
               className="settings-select"
@@ -320,7 +319,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">强调色</div>
-              <div className="settings-row-desc">调整主按钮、选中高亮与重点徽章的主题色。</div>
             </div>
             <select
               className="settings-select"
@@ -340,9 +338,7 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">界面语言</div>
-              <div className="settings-row-desc">
-                切换应用界面、快捷键速查与桌面原生顶部菜单 / 托盘语言；不会重命名你自建的文件夹。
-              </div>
+              <div className="settings-row-desc">同步应用界面、菜单栏与托盘语言。</div>
             </div>
             <select
               className="settings-select"
@@ -361,9 +357,7 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">重要邮件标记样式</div>
-              <div className="settings-row-desc">
-                在星标与红旗之间自由切换，二者共用服务器同一标记状态，切换不会改动已有邮件。
-              </div>
+              <div className="settings-row-desc">与服务器共用同一标记，切换不改已有邮件。</div>
             </div>
             <select
               className="settings-select"
@@ -380,9 +374,7 @@ export default function GeneralPanel({
           <div className="settings-switch-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">液态玻璃材质</div>
-              <div className="settings-row-desc">
-                为侧栏与浮层启用半透明磨砂高光，并在 macOS / Windows 11 联动系统原生窗口材质；阅读正文区保持高对比纸面。
-              </div>
+              <div className="settings-row-desc">侧栏与浮层半透明磨砂，阅读正文保持高对比纸面。</div>
             </div>
             <button
               type="button"
@@ -402,7 +394,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">阅读正文字号</div>
-              <div className="settings-row-desc">仅调整本机阅读区字号，不影响原始邮件与发出样式。</div>
             </div>
             <select
               className="settings-select"
@@ -422,7 +413,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">阅读行距</div>
-              <div className="settings-row-desc">调节邮件正文行间距以适配长文阅读。</div>
             </div>
             <select
               className="settings-select"
@@ -442,7 +432,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">列表密度</div>
-              <div className="settings-row-desc">紧凑模式可在同屏展示更多邮件条目。</div>
             </div>
             <select
               className="settings-select"
@@ -459,7 +448,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">列表摘要行数</div>
-              <div className="settings-row-desc">控制邮件列表每条卡片展示的正文摘要行数。</div>
             </div>
             <select
               className="settings-select"
@@ -478,7 +466,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">打开邮件后自动标为已读</div>
-              <div className="settings-row-desc">可选择立即、延迟标为已读，或改为仅手动标记。</div>
             </div>
             <select
               className="settings-select"
@@ -529,9 +516,7 @@ export default function GeneralPanel({
           <div className="settings-switch-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">切换账号时自动关闭已打开的邮件</div>
-              <div className="settings-row-desc">
-                从当前邮箱切换到其他邮箱时，自动清空右侧阅读区正文，避免跨账号误操作；关闭后可保留正文方便对照查看。
-              </div>
+              <div className="settings-row-desc">关闭后切号仍保留当前正文，方便对照查看。</div>
             </div>
             <button
               type="button"
@@ -556,9 +541,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">启动页</div>
-              <div className="settings-row-desc">
-                打开 Smail 时默认进入的视图；目标账号被删除或 AI 停用时会自动回到可用收件箱。
-              </div>
             </div>
             <select
               className="settings-select"
@@ -581,7 +563,6 @@ export default function GeneralPanel({
             <div className="settings-action-row">
               <div className="settings-row-copy">
                 <div className="settings-row-title">默认打开账号</div>
-                <div className="settings-row-desc">启动后直接定位该账号的收件箱。</div>
               </div>
               <select
                 className="settings-select"
@@ -606,9 +587,6 @@ export default function GeneralPanel({
               <div className="settings-action-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">关闭主窗口后行为</div>
-                  <div className="settings-row-desc">
-                    可选择隐藏到系统托盘继续后台收信，或直接完全退出应用。
-                  </div>
                 </div>
                 <select
                   className="settings-select"
@@ -627,9 +605,6 @@ export default function GeneralPanel({
               <div className="settings-switch-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">开机自动启动</div>
-                  <div className="settings-row-desc">
-                    登录桌面系统后自动启动 Smail 并恢复后台同步。
-                  </div>
                 </div>
                 <button
                   type="button"
@@ -649,7 +624,6 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">时间格式</div>
-              <div className="settings-row-desc">控制邮件列表与详情页的时间显示格式。</div>
             </div>
             <select
               className="settings-select"
@@ -668,9 +642,7 @@ export default function GeneralPanel({
           <div className="settings-switch-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">菜单栏 / 灵动岛实时收发状态</div>
-              <div className="settings-row-desc">
-                发送大邮件或手动收信时在菜单栏/托盘展示进度与汇总数量；锁屏与共享屏幕时不暴露主题、发件人或正文。
-              </div>
+              <div className="settings-row-desc">仅显示收发进度与数量，不暴露邮件主题与发件人。</div>
             </div>
             <button
               type="button"
@@ -700,7 +672,7 @@ export default function GeneralPanel({
             <div className="settings-row-copy">
               <div className="settings-row-title">启用离开自动锁定</div>
               <div className="settings-row-desc">
-                遮挡全部主窗口、独立读信/写信窗口与侧栏，并暂停外部 MCP 新读写（不撤销授权）。注：应用锁仅保护界面视图，不代表本机数据库已全盘加密。
+                遮挡所有窗口并暂停外部 MCP 访问；仅保护界面视图，不代表本机库全盘加密。
               </div>
             </div>
             <button
@@ -727,9 +699,6 @@ export default function GeneralPanel({
               <div className="settings-action-row" data-testid="app-lock-idle-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">闲置自动锁定时长</div>
-                  <div className="settings-row-desc">
-                    无操作达到设定时长后自动遮挡界面，回来后通过 Touch ID / 系统验证或本机口令解锁。
-                  </div>
                 </div>
                 <select
                   className="settings-select"
@@ -757,7 +726,7 @@ export default function GeneralPanel({
                     本机解锁口令（{hasPasscode ? "已设置" : "未设置"}）
                   </div>
                   <div className="settings-row-desc">
-                    macOS 支持 Touch ID / 系统身份验证；无指纹设备或 Linux / Windows 使用此处口令解锁（至少 4 位，留空保存可清除）。
+                    至少 4 位，留空保存可清除；macOS 优先支持 Touch ID。
                   </div>
                   <div className="ai-inline-row">
                     <input
@@ -804,8 +773,8 @@ export default function GeneralPanel({
               <div className="settings-row-title">长按修饰键显示快捷键速查</div>
               <div className="settings-row-desc">
                 {mac
-                  ? "默认关闭，避免与 macOS 系统长按 ⌘ 快捷键浮层重叠；随时可按 ? 或点击侧栏键盘图标查看全部快捷键。"
-                  : "长按左 Alt 键 0.45 秒临时显示快捷键速查浮层，松开即关；随时可按 ? 或点击侧栏键盘图标查看全部快捷键。"}
+                  ? "默认关闭，避免与 macOS 系统长按 ⌘ 快捷键浮层重叠。"
+                  : "长按左 Alt 键 0.45 秒呼出；按 ? 也可随时查看。"}
               </div>
             </div>
             <button
@@ -831,9 +800,7 @@ export default function GeneralPanel({
           <div className="settings-switch-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">自动获取发件人品牌域名 Logo</div>
-              <div className="settings-row-desc">
-                仅按发件域名请求公开站点图标并缓存至本机（14 天有效），绝不上传个人邮箱地址；获取失败自动回退为首字母色块。
-              </div>
+              <div className="settings-row-desc">仅按发件域名本地缓存图标，不上传个人邮箱。</div>
             </div>
             <button
               type="button"
@@ -854,9 +821,6 @@ export default function GeneralPanel({
             <div className="settings-action-row" data-testid="avatar-cache-row">
               <div className="settings-row-copy">
                 <div className="settings-row-title">本地图标缓存</div>
-                <div className="settings-row-desc">
-                  若某个品牌更换了新图标，可清空本机缓存后重新拉取。
-                </div>
               </div>
               <button
                 type="button"
@@ -879,9 +843,7 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">默认自动收信间隔</div>
-              <div className="settings-row-desc">
-                作为新增邮箱的默认值；已勾选「跟随通用」的邮箱也会同步应用。选择「手动」后仅点击收件箱或按快捷键刷新。
-              </div>
+              <div className="settings-row-desc">应用于新账号及「跟随通用」的邮箱。</div>
             </div>
             <select
               className="settings-select"
@@ -907,9 +869,7 @@ export default function GeneralPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">延迟发送（可取消）</div>
-              <div className="settings-row-desc">
-                点击发送后短暂等待，倒计时内可随时取消回到草稿编辑，未到时不会提交服务器。
-              </div>
+              <div className="settings-row-desc">发送前短暂缓冲，倒计时内可撤回编辑。</div>
             </div>
             <select
               className="settings-select"

@@ -817,8 +817,8 @@ export default function AiSettingsPanel({
               </div>
               <div className="settings-row-desc">
                 {view.mcpRunning
-                  ? "独立于 AI 助手运行，允许授权后的 Codex、Claude Code、Cursor 等本机工具查信、读信与写草稿；发送仍需你在 Smail 内确认。"
-                  : "当前已关闭：本地 MCP 端口未监听，外部本机工具无法访问邮箱数据，与下方 AI 助手互不影响。"}
+                  ? "允许授权后的本机工具查信、读信与写草稿；发信仍需人工确认。"
+                  : "已关闭：未监听端口，外部工具无法访问，不影响下方 AI 助手。"}
               </div>
               {view.mcpRunning && view.mcpEndpoint && (
                 <div className="ais-endpoint-row" data-testid="mcp-endpoint-label">
@@ -859,9 +859,7 @@ export default function AiSettingsPanel({
               <div className="settings-action-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">监听端口</div>
-                  <div className="settings-row-desc">
-                    填 0 表示自动分配可用端口；保存后会自动重启本地 MCP 服务生效。
-                  </div>
+                  <div className="settings-row-desc">填 0 自动分配，保存后自动重启生效。</div>
                 </div>
                 <div className="ais-row-inline">
                   <input
@@ -890,7 +888,7 @@ export default function AiSettingsPanel({
                 <div className="settings-row-copy">
                   <div className="settings-row-title">创建客户端授权</div>
                   <div className="settings-row-desc">
-                    每个外部客户端颁发独立令牌，支持只读模式与邮箱范围隔离，可随时单独撤销。
+                    支持只读或写草稿权限，按邮箱隔离并可随时撤销。
                   </div>
 
                   <div className="ais-row-inline">
@@ -1044,8 +1042,8 @@ export default function AiSettingsPanel({
               <div className="settings-row-title">启用 AI 助手、今日简报与辅助分类</div>
               <div className="settings-row-desc">
                 {view.enabled
-                  ? "开启后，首页今日简报、AI 侧栏与智能分类共用下方默认来源。所选 Agent 或 API 可能将授权范围内的邮件内容发往对应服务。"
-                  : "当前已关闭：今日简报、AI 侧栏与全部 AI 子设置已隐藏并停止全部 AI 请求，不影响上方 MCP 服务与普通收发。"}
+                  ? "今日简报、AI 侧栏与智能分类共用下方默认来源。"
+                  : "已关闭：隐藏全部 AI 功能并停止请求，不影响上方 MCP 与普通收发。"}
               </div>
             </div>
             <button
@@ -1125,7 +1123,7 @@ export default function AiSettingsPanel({
                 <div className="settings-row-copy">
                   <div className="settings-row-title">自动汇总今日简报并置顶收件箱</div>
                   <div className="settings-row-desc">
-                    开启后会在收件箱顶部常驻可折叠的今日简报卡片，并在同步完成后自动更新。仅读取授权范围内的本地收件箱邮件，不会修改已读状态。
+                    同步后自动更新，仅读取本地邮件，不修改已读状态。
                   </div>
                 </div>
                 <button
@@ -1163,9 +1161,6 @@ export default function AiSettingsPanel({
                 <div className="settings-switch-row">
                   <div className="settings-row-copy">
                     <div className="settings-row-title">每日首次打开应用时自动弹出一次简报</div>
-                    <div className="settings-row-desc">
-                      按本地自然日计算，每天最多自动弹出一次完整简报，不重复打扰。
-                    </div>
                   </div>
                   <button
                     type="button"
@@ -1623,9 +1618,7 @@ export default function AiSettingsPanel({
               <div className="settings-action-row settings-action-row-stack">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">允许 AI 与本机侧栏访问的邮箱</div>
-                  <div className="settings-row-desc">
-                    仅勾选的邮箱参与 AI 侧栏、首页简报与辅助分类；未勾选账号不会被读取。
-                  </div>
+                  <div className="settings-row-desc">仅勾选账号参与 AI 功能。</div>
                   {accounts.length === 0 ? (
                     <div className="ais-field-hint">暂无已添加邮箱账号。</div>
                   ) : (
@@ -1657,9 +1650,7 @@ export default function AiSettingsPanel({
               <div className="settings-switch-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">允许带入附件元数据</div>
-                  <div className="settings-row-desc">
-                    默认关闭。开启后才允许将授权邮箱的附件信息带入 AI 上下文，会增加 Token 消耗。
-                  </div>
+                  <div className="settings-row-desc">默认关闭，开启会增加 Token 消耗。</div>
                 </div>
                 <button
                   type="button"
