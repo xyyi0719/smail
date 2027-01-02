@@ -1506,9 +1506,57 @@ pub struct VaultImportResult {
     pub without_credential: Vec<String>,
     /// 登录凭据是否已持久化到系统钥匙串。
     pub persisted: bool,
+    /// 云端备份中的分组目录。
+    pub groups: Vec<String>,
+    /// 云端备份中各邮箱对应的分组名（小写邮箱 → 分组名）。
+    pub account_groups: std::collections::HashMap<String, String>,
 }
 
-/// 从 WebDAV 下载并用主密码解密，把账户与授权码导入本机。
+/// 分组与选择性上传结果。
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultSyncUploadResult {
+    pub account_count: usize,
+    pub uploaded_count: usize,
+    pub ciphertext_bytes: usize,
+    pub persisted: bool,
+    pub base_url: String,
+    pub username: String,
+    pub remote_dir: String,
+}
+
+/// 一键拉取结果（复用已保存会话）。
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultQuickImportResult {
+    pub imported: usize,
+    pub skipped_existing: Vec<String>,
+    pub without_credential: Vec<String>,
+    pub base_url: String,
+    pub username: String,
+    pub remote_dir: String,
+    pub groups: Vec<String>,
+    pub account_groups: std::collections::HashMap<String, String>,
+}
+
+/// 加载已保存的 WebDAV 会话（先读内存缓存，未命中再查系统钥匙串）。
+async fn resolve_saved_vault_session(
+    state: &State<'_, AppState>,
+) -> Result<crate::service::sync_vault::SavedVaultSession, String> {
+    if let Some((session, _)) = state.cached_vault_session() {
+        return Ok(session);
+    }
+    match crate::service::sync_vault::load_vault_session().await {
+        Ok(Some(session)) => {
+            state.remember_vault_session(session.clone(), true);
+            Ok(session)
+        }
+        Ok(None) => Err("尚未保存 WebDAV 登录状态，请先在下方填写并上传或下载一次".into()),
+        Err(error) => Err(error),
+    }
+}
+
+/// 从 WebDAV 下载并用主密码解密，把账户与授权码导入本机（可选只导入勾选的邮箱）。
 ///
 /// 已存在同邮箱的账户会被**跳过**（不覆盖本机配置）。
 #[tauri::command]
@@ -1516,11 +1564,12 @@ pub async fn vault_import(
     state: State<'_, AppState>,
     params: WebDavParams,
     passphrase: String,
+    selected_emails: Option<Vec<String>>,
 ) -> Result<VaultImportResult, String> {
     let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
     let dav = params.into_config();
     let summary = service
-        .import(&dav, &passphrase, current_time_ms())
+        .import_selected(&dav, &passphrase, current_time_ms(), selected_emails)
         .await
         .map_err(|e| user_error(&e))?;
     let persisted = store_verified_vault_session(&state, &dav, &passphrase).await;
@@ -1529,7 +1578,133 @@ pub async fn vault_import(
         skipped_existing: summary.skipped_existing,
         without_credential: summary.without_credential,
         persisted,
+        groups: summary.groups,
+        account_groups: summary.account_groups,
     })
+}
+
+/// 预览远端 WebDAV 加密备份中的分组与具体邮箱列表（绝不返回授权码明文）。
+///
+/// 已登录时可省略 `params` 与 `passphrase` 直接免密预览；未登录时传入凭据验证并保存会话。
+#[tauri::command]
+pub async fn vault_preview_remote(
+    state: State<'_, AppState>,
+    params: Option<WebDavParams>,
+    passphrase: Option<String>,
+) -> Result<crate::service::sync_vault::VaultRemotePreview, String> {
+    let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
+    match (params, passphrase) {
+        (Some(p), Some(pw)) => {
+            let dav = p.into_config();
+            let preview = service
+                .preview_remote(&dav, &pw)
+                .await
+                .map_err(|e| user_error(&e))?;
+            let _ = store_verified_vault_session(&state, &dav, &pw).await;
+            Ok(preview)
+        }
+        _ => {
+            let session = resolve_saved_vault_session(&state).await?;
+            service
+                .preview_remote(&session.to_webdav_config(), &session.passphrase)
+                .await
+                .map_err(|e| user_error(&e))
+        }
+    }
+}
+
+/// 使用已保存的 WebDAV 登录凭据一键从云端拉取设置（支持勾选部分账号，免重新输入密码）。
+#[tauri::command]
+pub async fn vault_quick_import(
+    state: State<'_, AppState>,
+    selected_emails: Option<Vec<String>>,
+) -> Result<VaultQuickImportResult, String> {
+    let session = resolve_saved_vault_session(&state).await?;
+    let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
+    let summary = service
+        .import_selected(
+            &session.to_webdav_config(),
+            &session.passphrase,
+            current_time_ms(),
+            selected_emails,
+        )
+        .await
+        .map_err(|e| user_error(&e))?;
+    Ok(VaultQuickImportResult {
+        imported: summary.imported,
+        skipped_existing: summary.skipped_existing,
+        without_credential: summary.without_credential,
+        base_url: session.base_url,
+        username: session.username,
+        remote_dir: session.remote_dir,
+        groups: summary.groups,
+        account_groups: summary.account_groups,
+    })
+}
+
+/// 支持分组、选择性勾选本机账号并与云端已有账号合并的加密上传。
+///
+/// 已登录时可省略 `params` 与 `passphrase` 直接免密上传。
+#[tauri::command]
+pub async fn vault_sync_upload(
+    state: State<'_, AppState>,
+    params: Option<WebDavParams>,
+    passphrase: Option<String>,
+    selected_emails: Option<Vec<String>>,
+    account_groups: Option<std::collections::HashMap<String, Option<String>>>,
+    groups: Option<Vec<String>>,
+    merge_remote: Option<bool>,
+) -> Result<VaultSyncUploadResult, String> {
+    let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
+    let device_id = device_id_for(&state);
+    let options = crate::service::sync_vault::UploadOptions {
+        selected_emails,
+        account_groups: account_groups.unwrap_or_default(),
+        groups: groups.unwrap_or_default(),
+        merge_remote: merge_remote.unwrap_or(true),
+    };
+
+    match (params, passphrase) {
+        (Some(p), Some(pw)) => {
+            let dav = p.into_config();
+            let summary = service
+                .upload_with_options(&dav, &pw, &device_id, current_time_ms(), options)
+                .await
+                .map_err(|e| user_error(&e))?;
+            let persisted = store_verified_vault_session(&state, &dav, &pw).await;
+            Ok(VaultSyncUploadResult {
+                account_count: summary.account_count,
+                uploaded_count: summary.uploaded_count,
+                ciphertext_bytes: summary.ciphertext_bytes,
+                persisted,
+                base_url: dav.base_url,
+                username: dav.username,
+                remote_dir: dav.remote_dir,
+            })
+        }
+        _ => {
+            let session = resolve_saved_vault_session(&state).await?;
+            let summary = service
+                .upload_with_options(
+                    &session.to_webdav_config(),
+                    &session.passphrase,
+                    &device_id,
+                    current_time_ms(),
+                    options,
+                )
+                .await
+                .map_err(|e| user_error(&e))?;
+            Ok(VaultSyncUploadResult {
+                account_count: summary.account_count,
+                uploaded_count: summary.uploaded_count,
+                ciphertext_bytes: summary.ciphertext_bytes,
+                persisted: true,
+                base_url: session.base_url,
+                username: session.username,
+                remote_dir: session.remote_dir,
+            })
+        }
+    }
 }
 
 /// 读取当前 WebDAV 登录状态（绝不返回密码）。
@@ -1559,19 +1734,7 @@ pub async fn vault_connection_status(
 pub async fn vault_quick_upload(
     state: State<'_, AppState>,
 ) -> Result<VaultQuickUploadResult, String> {
-    let session = match state.cached_vault_session() {
-        Some((session, _)) => session,
-        None => match crate::service::sync_vault::load_vault_session().await {
-            Ok(Some(session)) => {
-                state.remember_vault_session(session.clone(), true);
-                session
-            }
-            Ok(None) => {
-                return Err("尚未保存 WebDAV 登录状态，请先在下方填写并上传或下载一次".into());
-            }
-            Err(error) => return Err(error),
-        },
-    };
+    let session = resolve_saved_vault_session(&state).await?;
     let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
     let device_id = device_id_for(&state);
     let summary = service
@@ -2057,7 +2220,11 @@ pub fn set_window_glass_effect(
 
         if !enabled {
             let _ = window.set_effects(None);
-            let _ = window.set_background_color(None);
+            let solid = match theme.as_deref() {
+                Some("dark") => Color(20, 22, 26, 255),
+                _ => Color(247, 248, 250, 255),
+            };
+            let _ = window.set_background_color(Some(solid));
             return Ok(false);
         }
 
@@ -2070,10 +2237,12 @@ pub fn set_window_glass_effect(
             let config = EffectsBuilder::new()
                 .effects([
                     Effect::LiquidGlassRegular,
+                    Effect::HudWindow,
                     Effect::Sidebar,
                     Effect::UnderWindowBackground,
                 ])
                 .state(EffectState::FollowsWindowActiveState)
+                .radius(14.0)
                 .build();
             window
                 .set_effects(config)
@@ -2083,25 +2252,29 @@ pub fn set_window_glass_effect(
 
         #[cfg(windows)]
         {
-            let mica = match theme.as_deref() {
-                Some("dark") => Effect::MicaDark,
-                Some("light") => Effect::MicaLight,
-                _ => Effect::Mica,
+            // Windows 10/11 优先启用真正的 DWM Acrylic 实时半透明毛玻璃（可透出桌面壁纸与底层窗口），
+            // 并附带清透的浅/深色玻璃染色，再降级到 Mica，避免单纯 Mica 在浅色壁纸下几乎无感。
+            let (tint, mica) = match theme.as_deref() {
+                Some("dark") => (Color(18, 22, 32, 128), Effect::MicaDark),
+                Some("light") => (Color(246, 249, 255, 96), Effect::MicaLight),
+                _ => (Color(246, 249, 255, 96), Effect::Mica),
             };
             let config = EffectsBuilder::new()
-                .effects([mica, Effect::Acrylic])
+                .effects([Effect::Acrylic, mica])
+                .color(tint)
                 .build();
             window
                 .set_effects(config)
-                .map_err(|e| format!("设置 Windows 毛玻璃材质失败：{e}"))?;
+                .map_err(|e| format!("设置 Windows 液态玻璃材质失败：{e}"))?;
             Ok(true)
         }
     }
 
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        let _ = (app, theme);
-        Ok(enabled)
+        // Linux / Android 无系统级透明窗口毛玻璃桥接，返回 false 让前端自动启用大气折射渐变玻璃层。
+        let _ = (app, enabled, theme);
+        Ok(false)
     }
 }
 

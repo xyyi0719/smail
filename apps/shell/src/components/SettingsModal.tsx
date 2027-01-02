@@ -235,6 +235,7 @@ interface Props {
   onError: (message: string) => void;
   onNotice: (notice: Notice) => void;
   onChanged: () => void;
+  onVaultImported?: () => void;
   onAddAccount: () => void;
   onOpenOnboarding?: () => void;
   onOpenAttachments?: () => void;
@@ -267,6 +268,7 @@ export default function SettingsModal({
   onError,
   onNotice,
   onChanged,
+  onVaultImported,
   onAddAccount,
   onOpenOnboarding,
   onOpenAttachments,
@@ -343,8 +345,7 @@ export default function SettingsModal({
       if (
         typeof window !== "undefined" &&
         window.innerWidth <= 760 &&
-        mobileLevel === "detail" &&
-        accounts.length > 0
+        mobileLevel === "detail"
       ) {
         setMobileLevel("menu");
         return true;
@@ -352,14 +353,14 @@ export default function SettingsModal({
       return false;
     });
     return () => onRegisterBackHandler(null);
-  }, [open, tab, mobileGridOpen, mobileLevel, accounts.length, onRegisterBackHandler]);
+  }, [open, tab, mobileGridOpen, mobileLevel, onRegisterBackHandler]);
 
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
     setNavFilter("");
     setMobileLevel(
-      openDirectlyInDetail || Boolean(initialDetailAccountId) || accounts.length === 0
+      openDirectlyInDetail || Boolean(initialDetailAccountId)
         ? "detail"
         : "menu",
     );
@@ -377,7 +378,7 @@ export default function SettingsModal({
     return () => {
       disposed = true;
     };
-  }, [open, initialTab, initialDetailAccountId, openDirectlyInDetail, accounts.length]);
+  }, [open, initialTab, initialDetailAccountId, openDirectlyInDetail]);
 
   useEffect(() => {
     if (!open || tab !== "about") return;
@@ -404,10 +405,6 @@ export default function SettingsModal({
     : TABS;
 
   const currentTab = TABS.find((item) => item.id === tab) ?? TABS[0]!;
-  const currentTabIdx = Math.max(
-    0,
-    visibleTabs.findIndex((item) => item.id === tab),
-  );
 
   const switchTab = (nextId: SettingsTab, direction?: "left" | "right") => {
     setMobileGridOpen(false);
@@ -420,65 +417,17 @@ export default function SettingsModal({
     }
   };
 
-  const handleBodyTouchStart = (event: TouchEvent<HTMLDivElement>) => {
-    if (typeof window !== "undefined" && window.innerWidth > 760) return;
-    if (mobileLevel !== "detail" || mobileGridOpen || visibleTabs.length <= 1 || event.touches.length !== 1) return;
-    const target = event.target as HTMLElement | null;
-    const activeEl = document.activeElement;
-    const touchingFocusedEditable =
-      Boolean(target && activeEl && target.closest("input, textarea") === activeEl);
-    const ignore = Boolean(
-      touchingFocusedEditable ||
-        target?.closest('input[type="range"], table, [data-no-swipe]') ||
-        bodyScrollRef.current?.querySelector(".acct-back-btn"),
-    );
-    const touch = event.touches[0]!;
-    touchSwipeRef.current = {
-      x: touch.clientX,
-      y: touch.clientY,
-      t: Date.now(),
-      axis: null,
-      ignore,
-    };
+  const handleBodyTouchStart = (_event: TouchEvent<HTMLDivElement>) => {
+    // 移动端二级页已精简为专注当前页面，不再通过左右滑屏切换设置分类
+    void _event;
   };
 
-  const handleBodyTouchMove = (event: TouchEvent<HTMLDivElement>) => {
-    const state = touchSwipeRef.current;
-    if (!state || state.ignore || event.touches.length !== 1) return;
-    const touch = event.touches[0]!;
-    const dx = touch.clientX - state.x;
-    const dy = touch.clientY - state.y;
-
-    if (state.axis === null) {
-      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-      state.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? "x" : "y";
-    }
-    if (state.axis !== "x") return;
-
-    const atStart = currentTabIdx <= 0 && dx > 0;
-    const atEnd = currentTabIdx >= visibleTabs.length - 1 && dx < 0;
-    const factor = atStart || atEnd ? 0.24 : 0.65;
-    const clamped = Math.max(-68, Math.min(68, dx * factor));
-    setSwipeDragX(clamped);
+  const handleBodyTouchMove = (_event: TouchEvent<HTMLDivElement>) => {
+    void _event;
   };
 
-  const handleBodyTouchEnd = (event: TouchEvent<HTMLDivElement>) => {
-    const state = touchSwipeRef.current;
-    touchSwipeRef.current = null;
-    setSwipeDragX(0);
-    if (!state || state.ignore || state.axis !== "x") return;
-    const touch = event.changedTouches[0];
-    if (!touch) return;
-    const dx = touch.clientX - state.x;
-    const dt = Date.now() - state.t;
-    const triggered = Math.abs(dx) >= 52 || (Math.abs(dx) >= 28 && dt < 220);
-    if (!triggered) return;
-
-    if (dx < 0 && currentTabIdx < visibleTabs.length - 1) {
-      switchTab(visibleTabs[currentTabIdx + 1]!.id, "left");
-    } else if (dx > 0 && currentTabIdx > 0) {
-      switchTab(visibleTabs[currentTabIdx - 1]!.id, "right");
-    }
+  const handleBodyTouchEnd = (_event: TouchEvent<HTMLDivElement>) => {
+    void _event;
   };
 
   const handleBodyTouchCancel = () => {
@@ -736,7 +685,7 @@ export default function SettingsModal({
 
           <header className="settings-head">
             <div className="settings-head-copy">
-              {mobileLevel === "detail" && accounts.length > 0 && (
+              {mobileLevel === "detail" && (
                 <button
                   type="button"
                   className="settings-mob-back"
@@ -754,20 +703,11 @@ export default function SettingsModal({
                 {mobileLevel === "menu" ? "设置" : currentTab.label}
               </span>
               <Dialog.Title className="settings-title">{currentTab.label}</Dialog.Title>
-              {mobileLevel === "detail" && visibleTabs.length > 1 && (
-                <span
-                  className="settings-mob-pager tabular"
-                  data-testid="settings-mob-pager"
-                  aria-hidden="true"
-                >
-                  {currentTabIdx + 1}/{visibleTabs.length}
-                </span>
-              )}
             </div>
             {platform !== "macos" && (
               <Dialog.Close
                 className={
-                  mobileLevel === "menu" && accounts.length > 0
+                  mobileLevel === "menu"
                     ? "settings-close settings-close-hide-mob-menu"
                     : "settings-close"
                 }
@@ -853,7 +793,7 @@ export default function SettingsModal({
             )}
           </div>
 
-          {mobileLevel === "menu" && accounts.length > 0 && (
+          {mobileLevel === "menu" && (
             <nav
               className="tabbar settings-mob-dock"
               data-testid="settings-mob-dock"
@@ -957,7 +897,7 @@ export default function SettingsModal({
                 {tab === "backup" && (
                   <VaultSyncPanel
                     accounts={accounts}
-                    onImported={onChanged}
+                    onImported={onVaultImported ?? onChanged}
                     onStatusChange={setVaultStatus}
                   />
                 )}

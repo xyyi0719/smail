@@ -7,13 +7,54 @@ import {
   Download,
   FolderInput,
   Lock,
+  Plus,
+  RefreshCw,
   ShieldCheck,
+  X,
 } from "./icons";
-import type { Account, Folder } from "../types";
+import type { Account, Folder, ProviderKind } from "../types";
+import { PROVIDER_LABELS } from "../types";
 import { dismissToast, showToast } from "../toast";
 
 const JIANGUO_BASE = "https://dav.jianguoyun.com/dav/";
 const VAULT_STATUS_KEY = "smail.vault.status";
+const VAULT_GROUPS_KEY = "smail.vault.groups.v1";
+const EMPTY_ACCOUNTS: Account[] = [];
+
+interface LocalVaultGroupState {
+  groups: string[];
+  accountGroups: Record<string, string>;
+}
+
+function loadLocalVaultGroups(): LocalVaultGroupState {
+  try {
+    const raw = window.localStorage.getItem(VAULT_GROUPS_KEY);
+    if (!raw) return { groups: [], accountGroups: {} };
+    const parsed = JSON.parse(raw) as Partial<LocalVaultGroupState>;
+    const groups = Array.isArray(parsed.groups)
+      ? parsed.groups.filter((g): g is string => typeof g === "string" && g.trim().length > 0)
+      : [];
+    const accountGroups: Record<string, string> = {};
+    if (parsed.accountGroups && typeof parsed.accountGroups === "object") {
+      for (const [k, v] of Object.entries(parsed.accountGroups)) {
+        if (typeof v === "string" && v.trim()) {
+          accountGroups[k.toLowerCase()] = v.trim();
+        }
+      }
+    }
+    return { groups, accountGroups };
+  } catch {
+    return { groups: [], accountGroups: {} };
+  }
+}
+
+function saveLocalVaultGroups(next: LocalVaultGroupState): void {
+  try {
+    window.localStorage.setItem(VAULT_GROUPS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
 
 export interface VaultSyncStatus {
   kind: "upload" | "import";
@@ -96,11 +137,45 @@ interface QuickUploadResult {
   username: string;
   remoteDir: string;
 }
+interface SyncUploadResult {
+  accountCount: number;
+  uploadedCount: number;
+  ciphertextBytes: number;
+  persisted: boolean;
+  baseUrl: string;
+  username: string;
+  remoteDir: string;
+}
 interface ImportResult {
   imported: number;
   skippedExisting: string[];
   withoutCredential: string[];
   persisted?: boolean;
+  groups?: string[];
+  accountGroups?: Record<string, string>;
+}
+interface QuickImportResult {
+  imported: number;
+  skippedExisting: string[];
+  withoutCredential: string[];
+  baseUrl: string;
+  username: string;
+  remoteDir: string;
+  groups?: string[];
+  accountGroups?: Record<string, string>;
+}
+interface RemoteAccountPreview {
+  email: string;
+  provider: string;
+  displayName: string | null;
+  group: string | null;
+  existsLocally: boolean;
+}
+interface RemotePreview {
+  exists: boolean;
+  updatedAtMs: number | null;
+  groups: string[];
+  accounts: RemoteAccountPreview[];
 }
 interface VaultConnectionStatus {
   connected: boolean;
@@ -142,7 +217,7 @@ interface Props {
  * 账户配置备份与迁移（WebDAV + 客户端端到端加密）与 EML / MBOX 历史邮件迁移（#36）。
  */
 export default function VaultSyncPanel({
-  accounts = [],
+  accounts = EMPTY_ACCOUNTS,
   onImported,
   onStatusChange,
 }: Props = {}) {
@@ -156,7 +231,23 @@ export default function VaultSyncPanel({
   const [passphrase, setPassphrase] = useState("");
   const [conn, setConn] = useState<VaultConnectionStatus | null>(null);
   const [connLoading, setConnLoading] = useState(true);
-  const [busy, setBusy] = useState<"upload" | "quick" | "import" | null>(null);
+  const [busy, setBusy] = useState<
+    "upload" | "quick" | "quick_import" | "import" | "preview" | "sync_upload" | null
+  >(null);
+
+  // 分组与选择性同步状态（仅存分组名与邮箱映射，绝不含任何密码或授权码）
+  const [groupState, setGroupState] = useState<LocalVaultGroupState>(() =>
+    loadLocalVaultGroups(),
+  );
+  const [newGroupInput, setNewGroupInput] = useState("");
+  const [syncViewTab, setSyncViewTab] = useState<"remote" | "local">("remote");
+  const [remotePreview, setRemotePreview] = useState<RemotePreview | null>(null);
+  const [remoteLoading, setRemoteLoading] = useState(false);
+  const [remoteError, setRemoteError] = useState<string | null>(null);
+  const [selectedLocalEmails, setSelectedLocalEmails] = useState<string[]>(() =>
+    accounts.map((a) => a.email.toLowerCase()),
+  );
+  const [selectedRemoteEmails, setSelectedRemoteEmails] = useState<string[]>([]);
   const setMessage = (next: { kind: "ok" | "warn" | "err"; text: string } | null) => {
     if (next) {
       showToast({
@@ -373,7 +464,178 @@ export default function VaultSyncPanel({
     void invoke("vault_clear_connection").catch(() => undefined);
   };
 
+  // 本机账号列表变化时自动同步默认勾选（新增账号默认勾选，已删账号移除；内容未变时保持引用避免重渲染循环）
+  useEffect(() => {
+    const valid = accounts.map((a) => a.email.toLowerCase());
+    setSelectedLocalEmails((prev) => {
+      const next =
+        prev.length === 0
+          ? valid
+          : (() => {
+              const kept = prev.filter((e) => valid.includes(e));
+              return kept.length > 0 ? kept : valid;
+            })();
+      if (prev.length === next.length && prev.every((item, idx) => item === next[idx])) {
+        return prev;
+      }
+      return next;
+    });
+  }, [accounts]);
+
+  const mergeSyncedGroups = (
+    incomingGroups?: string[],
+    incomingMap?: Record<string, string>,
+  ) => {
+    if (!incomingGroups?.length && (!incomingMap || Object.keys(incomingMap).length === 0)) {
+      return;
+    }
+    setGroupState((prev) => {
+      const mergedGroups = [...prev.groups];
+      for (const g of incomingGroups ?? []) {
+        const trimmed = g.trim();
+        if (trimmed && !mergedGroups.includes(trimmed)) mergedGroups.push(trimmed);
+      }
+      const mergedMap = { ...prev.accountGroups };
+      for (const [email, g] of Object.entries(incomingMap ?? {})) {
+        const trimmed = g.trim();
+        if (trimmed) {
+          mergedMap[email.toLowerCase()] = trimmed;
+          if (!mergedGroups.includes(trimmed)) mergedGroups.push(trimmed);
+        }
+      }
+      const next = { groups: mergedGroups, accountGroups: mergedMap };
+      saveLocalVaultGroups(next);
+      return next;
+    });
+  };
+
+  const fetchRemotePreview = async (opts?: { silent?: boolean }) => {
+    setRemoteLoading(true);
+    setRemoteError(null);
+    try {
+      const preview = await invoke<RemotePreview>("vault_preview_remote");
+      if (!preview || !Array.isArray(preview.accounts)) {
+        setRemotePreview(null);
+        return;
+      }
+      setRemotePreview(preview);
+      const remoteGroupMap: Record<string, string> = {};
+      for (const acc of preview.accounts) {
+        if (acc.group) remoteGroupMap[acc.email.toLowerCase()] = acc.group;
+      }
+      mergeSyncedGroups(preview.groups, remoteGroupMap);
+      // 默认勾选云端尚未导入到本机的新账号；若全部本机已有则默认不勾，避免误重复
+      const newOnes = preview.accounts
+        .filter((a) => !a.existsLocally)
+        .map((a) => a.email.toLowerCase());
+      setSelectedRemoteEmails(newOnes);
+    } catch (e) {
+      const errText = String(e);
+      setRemoteError(errText);
+      if (!opts?.silent) {
+        setMessage({ kind: "err", text: `读取云端列表失败：${errText}` });
+      }
+    } finally {
+      setRemoteLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!conn?.connected) {
+      setRemotePreview(null);
+      setRemoteError(null);
+      setSelectedRemoteEmails([]);
+      return;
+    }
+    void fetchRemotePreview({ silent: true });
+  }, [conn?.connected]);
+
+  const updateGroupState = (updater: (prev: LocalVaultGroupState) => LocalVaultGroupState) => {
+    setGroupState((prev) => {
+      const next = updater(prev);
+      saveLocalVaultGroups(next);
+      return next;
+    });
+  };
+
+  const handleAddGroup = () => {
+    const name = newGroupInput.trim().slice(0, 24);
+    if (!name) return;
+    if (groupState.groups.includes(name)) {
+      setNewGroupInput("");
+      return;
+    }
+    updateGroupState((prev) => ({
+      ...prev,
+      groups: [...prev.groups, name],
+    }));
+    setNewGroupInput("");
+  };
+
+  const handleRemoveGroup = (name: string) => {
+    updateGroupState((prev) => {
+      const nextMap: Record<string, string> = {};
+      for (const [email, g] of Object.entries(prev.accountGroups)) {
+        if (g !== name) nextMap[email] = g;
+      }
+      return {
+        groups: prev.groups.filter((g) => g !== name),
+        accountGroups: nextMap,
+      };
+    });
+  };
+
+  const handleAssignAccountGroup = (email: string, groupName: string) => {
+    const lower = email.toLowerCase();
+    updateGroupState((prev) => {
+      const nextMap = { ...prev.accountGroups };
+      if (!groupName) {
+        delete nextMap[lower];
+      } else {
+        nextMap[lower] = groupName;
+      }
+      return { ...prev, accountGroups: nextMap };
+    });
+  };
+
+  const toggleEmailSelection = (
+    email: string,
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+  ) => {
+    const lower = email.toLowerCase();
+    setter((prev) =>
+      prev.includes(lower) ? prev.filter((item) => item !== lower) : [...prev, lower],
+    );
+  };
+
+  const toggleGroupSelection = (
+    emails: string[],
+    selected: string[],
+    setter: React.Dispatch<React.SetStateAction<string[]>>,
+  ) => {
+    const lowers = emails.map((e) => e.toLowerCase());
+    const allChecked = lowers.every((e) => selected.includes(e));
+    setter((prev) =>
+      allChecked
+        ? prev.filter((e) => !lowers.includes(e))
+        : Array.from(new Set([...prev, ...lowers])),
+    );
+  };
+
   const handleQuickUpload = async () => {
+    const allLocal = accounts.map((a) => a.email.toLowerCase());
+    const hasCustomGroups =
+      groupState.groups.length > 0 || Object.keys(groupState.accountGroups).length > 0;
+    const isSubset =
+      allLocal.length > 0 &&
+      selectedLocalEmails.length > 0 &&
+      selectedLocalEmails.length < allLocal.length;
+
+    if (hasCustomGroups || isSubset) {
+      await handleSyncSelectedUpload();
+      return;
+    }
+
     setBusy("quick");
     setMessage(null);
     try {
@@ -391,6 +653,94 @@ export default function VaultSyncPanel({
         kind: "ok",
         text: `已上传 ${r.accountCount} 个账户（密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
       });
+      void fetchRemotePreview({ silent: true });
+    } catch (e) {
+      setMessage({ kind: "err", text: String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSyncSelectedUpload = async () => {
+    if (accounts.length > 0 && selectedLocalEmails.length === 0) {
+      setMessage({ kind: "warn", text: "请先勾选至少一个要上传的本机邮箱账号。" });
+      return;
+    }
+    setBusy("sync_upload");
+    setMessage(null);
+    try {
+      const accountGroupsPayload: Record<string, string | null> = {};
+      for (const acc of accounts) {
+        const lower = acc.email.toLowerCase();
+        accountGroupsPayload[lower] = groupState.accountGroups[lower] ?? null;
+      }
+      const r = await invoke<SyncUploadResult>("vault_sync_upload", {
+        selectedEmails: selectedLocalEmails.length > 0 ? selectedLocalEmails : null,
+        accountGroups: accountGroupsPayload,
+        groups: groupState.groups,
+        mergeRemote: true,
+      });
+      commitStatus({
+        kind: "upload",
+        at: Date.now(),
+        baseUrl: r.baseUrl,
+        username: r.username,
+        remoteDir: r.remoteDir,
+        accountCount: r.accountCount,
+        ciphertextBytes: r.ciphertextBytes,
+      });
+      setMessage({
+        kind: "ok",
+        text: `已上传 ${r.uploadedCount} 个选中账户（合并后云端共 ${r.accountCount} 个账户，密文 ${(r.ciphertextBytes / 1024).toFixed(1)} KB）。`,
+      });
+      void fetchRemotePreview({ silent: true });
+    } catch (e) {
+      setMessage({ kind: "err", text: String(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleQuickImport = async (explicitEmails?: string[]) => {
+    const emailsToPull = explicitEmails ?? null;
+    if (explicitEmails && explicitEmails.length === 0) {
+      setMessage({ kind: "warn", text: "请先勾选至少一个要拉取的云端邮箱账号。" });
+      return;
+    }
+    setBusy("quick_import");
+    setMessage(null);
+    try {
+      const r = await invoke<QuickImportResult>("vault_quick_import", {
+        selectedEmails: emailsToPull,
+      });
+      mergeSyncedGroups(r.groups, r.accountGroups);
+      commitStatus({
+        kind: "import",
+        at: Date.now(),
+        baseUrl: r.baseUrl,
+        username: r.username,
+        remoteDir: r.remoteDir,
+        accountCount: r.imported + r.skippedExisting.length,
+      });
+      const parts = [
+        r.imported > 0
+          ? `已从云端拉取并导入 ${r.imported} 个新账户`
+          : "云端所选账户均已在本机存在（无需重复导入）",
+      ];
+      if (r.skippedExisting.length > 0) {
+        parts.push(`跳过 ${r.skippedExisting.length} 个本机已存在账户`);
+      }
+      if (r.withoutCredential.length > 0) {
+        parts.push(
+          `其中 ${r.withoutCredential.join("、")} 的授权码未写入本机钥匙串，请在账户设置补填`,
+        );
+      }
+      setMessage({
+        kind: r.withoutCredential.length > 0 ? "warn" : "ok",
+        text: parts.join("；") + "。",
+      });
+      onImported?.();
+      void fetchRemotePreview({ silent: true });
     } catch (e) {
       setMessage({ kind: "err", text: String(e) });
     } finally {
@@ -443,6 +793,7 @@ export default function VaultSyncPanel({
         params: current,
         passphrase,
       });
+      mergeSyncedGroups(r.groups, r.accountGroups);
       commitStatus({
         kind: "import",
         at: Date.now(),
@@ -562,19 +913,31 @@ export default function VaultSyncPanel({
             </div>
             {conn?.connected ? (
               <div className="vault-status-actions">
-                <button
-                  type="button"
-                  className="btn-primary vault-quick-btn"
-                  data-testid="vault-quick-upload"
-                  onClick={() => void handleQuickUpload()}
-                  disabled={busy !== null}
-                >
-                  <CloudUpload size={15} strokeWidth={1.9} aria-hidden="true" />
-                  {busy === "quick" ? "上传中…" : "上传现有设置"}
-                </button>
+                <div className="vault-quick-btn-row">
+                  <button
+                    type="button"
+                    className="btn-primary vault-quick-btn"
+                    data-testid="vault-quick-upload"
+                    onClick={() => void handleQuickUpload()}
+                    disabled={busy !== null}
+                  >
+                    <CloudUpload size={15} strokeWidth={1.9} aria-hidden="true" />
+                    {busy === "quick" || busy === "sync_upload" ? "上传中…" : "上传现有设置"}
+                  </button>
+                  <button
+                    type="button"
+                    className="vault-secondary-btn vault-quick-btn"
+                    data-testid="vault-quick-import"
+                    onClick={() => void handleQuickImport()}
+                    disabled={busy !== null}
+                  >
+                    <CloudDownload size={15} strokeWidth={1.9} aria-hidden="true" />
+                    {busy === "quick_import" ? "拉取中…" : "从云端拉取设置"}
+                  </button>
+                </div>
                 <span className="vault-status-hint">
                   {conn.persisted
-                    ? "已保存登录凭据至系统钥匙串，无需重复输入密码"
+                    ? "已保存登录凭据至系统钥匙串，支持免密一键上传与从云端拉取"
                     : "仅本次会话有效（系统钥匙串不可用）"}
                 </span>
               </div>
@@ -582,13 +945,393 @@ export default function VaultSyncPanel({
               status &&
               !connLoading && (
                 <p className="vault-status-relogin-hint">
-                  在下方填写密码登录一次后，即可直接点击「上传现有设置」免密同步。
+                  在下方填写密码登录一次后，即可免密同步（一键上传或从云端拉取最新账号）。
                 </p>
               )
             )}
           </div>
         )}
       </section>
+
+      {conn?.connected && (() => {
+        const allGroupNames = Array.from(
+          new Set([
+            ...groupState.groups,
+            ...(remotePreview?.groups ?? []),
+            ...Object.values(groupState.accountGroups).filter(Boolean),
+          ]),
+        );
+
+        const groupByBucket = <T,>(
+          items: T[],
+          getGroup: (item: T) => string | null,
+        ): Array<{ name: string; label: string; items: T[] }> => {
+          const buckets = new Map<string, T[]>();
+          for (const g of allGroupNames) {
+            buckets.set(g, []);
+          }
+          const ungrouped: T[] = [];
+          for (const item of items) {
+            const g = getGroup(item)?.trim() || "";
+            if (g) {
+              const list = buckets.get(g) ?? [];
+              list.push(item);
+              buckets.set(g, list);
+            } else {
+              ungrouped.push(item);
+            }
+          }
+          const result: Array<{ name: string; label: string; items: T[] }> = [];
+          for (const [name, list] of buckets.entries()) {
+            if (list.length > 0) result.push({ name, label: name, items: list });
+          }
+          if (ungrouped.length > 0) {
+            result.push({ name: "", label: "未分组", items: ungrouped });
+          }
+          return result;
+        };
+
+        const remoteAccounts = remotePreview?.accounts ?? [];
+        const remoteNewCount = remoteAccounts.filter((a) => !a.existsLocally).length;
+        const remoteBuckets = groupByBucket(remoteAccounts, (a) => a.group);
+        const localBuckets = groupByBucket(
+          accounts,
+          (a) => groupState.accountGroups[a.email.toLowerCase()] ?? null,
+        );
+
+        return (
+          <div className="settings-block" data-testid="vault-grouped-sync">
+            <div className="vault-sync-head">
+              <h4 className="settings-group-label">分组与选择性同步</h4>
+              <button
+                type="button"
+                className="ais-compact-btn"
+                data-testid="vault-refresh-remote"
+                disabled={remoteLoading || busy !== null}
+                onClick={() => void fetchRemotePreview()}
+              >
+                <RefreshCw
+                  size={12}
+                  className={remoteLoading ? "ais-spin" : undefined}
+                  aria-hidden="true"
+                />
+                {remoteLoading ? "读取中…" : "刷新云端"}
+              </button>
+            </div>
+
+            <section className="settings-group vault-section-pad">
+              {/* 视图切换：云端拉取 vs 本机上传 */}
+              <div className="vault-subtabs" role="tablist" aria-label="同步方向">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={syncViewTab === "remote"}
+                  data-testid="vault-tab-remote"
+                  className={
+                    syncViewTab === "remote"
+                      ? "vault-subtab vault-subtab-active"
+                      : "vault-subtab"
+                  }
+                  onClick={() => setSyncViewTab("remote")}
+                >
+                  云端账号 · 选择拉取
+                  <span className="vault-subtab-count tabular">
+                    {remoteAccounts.length}
+                    {remoteNewCount > 0 ? `（+${remoteNewCount} 新）` : ""}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={syncViewTab === "local"}
+                  data-testid="vault-tab-local"
+                  className={
+                    syncViewTab === "local"
+                      ? "vault-subtab vault-subtab-active"
+                      : "vault-subtab"
+                  }
+                  onClick={() => setSyncViewTab("local")}
+                >
+                  本机账号 · 分组上传
+                  <span className="vault-subtab-count tabular">
+                    {selectedLocalEmails.length}/{accounts.length}
+                  </span>
+                </button>
+              </div>
+
+              {syncViewTab === "remote" ? (
+                <div className="vault-sync-pane" data-testid="vault-remote-pane">
+                  {remoteLoading && !remotePreview ? (
+                    <p className="vault-empty-hint">正在从云端读取并解密账号清单…</p>
+                  ) : remoteError ? (
+                    <p className="vault-empty-hint">
+                      读取云端列表失败：{remoteError}
+                    </p>
+                  ) : !remotePreview?.exists || remoteAccounts.length === 0 ? (
+                    <p className="vault-empty-hint">
+                      云端尚无备份账号，可切换到「本机账号 · 分组上传」先上传一份。
+                    </p>
+                  ) : (
+                    <>
+                      <div className="vault-group-list">
+                        {remoteBuckets.map((bucket) => {
+                          const emails = bucket.items.map((a) => a.email.toLowerCase());
+                          const allChecked = emails.every((e) =>
+                            selectedRemoteEmails.includes(e),
+                          );
+                          return (
+                            <div
+                              key={bucket.label}
+                              className="vault-group-card"
+                              data-testid={`vault-remote-group-${bucket.label}`}
+                            >
+                              <div className="vault-group-card-head">
+                                <label className="vault-group-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={allChecked}
+                                    onChange={() =>
+                                      toggleGroupSelection(
+                                        emails,
+                                        selectedRemoteEmails,
+                                        setSelectedRemoteEmails,
+                                      )
+                                    }
+                                  />
+                                  <span className="vault-group-name">{bucket.label}</span>
+                                  <span className="vault-group-count tabular">
+                                    {bucket.items.length} 个账号
+                                  </span>
+                                </label>
+                              </div>
+                              <ul className="vault-account-checklist">
+                                {bucket.items.map((acc) => {
+                                  const lower = acc.email.toLowerCase();
+                                  const checked = selectedRemoteEmails.includes(lower);
+                                  const providerLabel =
+                                    PROVIDER_LABELS[acc.provider as ProviderKind] ??
+                                    acc.provider;
+                                  return (
+                                    <li key={acc.email} className="vault-account-item">
+                                      <label className="vault-account-check">
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() =>
+                                            toggleEmailSelection(
+                                              acc.email,
+                                              setSelectedRemoteEmails,
+                                            )
+                                          }
+                                        />
+                                        <span className="vault-account-info">
+                                          <span className="vault-account-email">
+                                            {acc.email}
+                                          </span>
+                                          <span className="vault-account-meta">
+                                            {providerLabel}
+                                          </span>
+                                        </span>
+                                      </label>
+                                      <span
+                                        className={
+                                          acc.existsLocally
+                                            ? "settings-pill settings-pill-neutral"
+                                            : "settings-pill settings-pill-ok"
+                                        }
+                                      >
+                                        {acc.existsLocally ? "本机已有" : "云端新增"}
+                                      </span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="vault-pane-footer">
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          data-testid="vault-pull-selected-btn"
+                          disabled={busy !== null || selectedRemoteEmails.length === 0}
+                          onClick={() => void handleQuickImport(selectedRemoteEmails)}
+                        >
+                          <CloudDownload size={15} strokeWidth={1.9} aria-hidden="true" />
+                          {busy === "quick_import"
+                            ? "拉取中…"
+                            : `拉取选中账号（${selectedRemoteEmails.length}）`}
+                        </button>
+                        <span className="vault-status-hint">
+                          本机已有的同邮箱不会被覆盖；另一台设备新增的账号会直接补齐并写入钥匙串。
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="vault-sync-pane" data-testid="vault-local-pane">
+                  {/* 可选分组管理：可建分组，也可以不建分组 */}
+                  <div className="vault-group-bar">
+                    <div className="ai-inline-row">
+                      <input
+                        type="text"
+                        className="settings-input"
+                        aria-label="新建备份分组"
+                        data-testid="vault-new-group-input"
+                        placeholder="可选：新建分组（如 工作 / 个人 / 测试）"
+                        value={newGroupInput}
+                        onChange={(e) => setNewGroupInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddGroup();
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="vault-secondary-btn"
+                        data-testid="vault-add-group-btn"
+                        onClick={handleAddGroup}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                        新建分组
+                      </button>
+                    </div>
+                    {allGroupNames.length > 0 && (
+                      <div className="vault-group-tags">
+                        {allGroupNames.map((g) => (
+                          <span key={g} className="vault-group-tag">
+                            <span>{g}</span>
+                            <button
+                              type="button"
+                              className="vault-group-tag-del"
+                              aria-label={`删除分组 ${g}`}
+                              onClick={() => handleRemoveGroup(g)}
+                            >
+                              <X size={11} aria-hidden="true" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {accounts.length === 0 ? (
+                    <p className="vault-empty-hint">
+                      本机暂无邮箱账号，可切到「云端账号 · 选择拉取」直接恢复。
+                    </p>
+                  ) : (
+                    <>
+                      <div className="vault-group-list">
+                        {localBuckets.map((bucket) => {
+                          const emails = bucket.items.map((a) => a.email.toLowerCase());
+                          const allChecked = emails.every((e) =>
+                            selectedLocalEmails.includes(e),
+                          );
+                          return (
+                            <div
+                              key={bucket.label}
+                              className="vault-group-card"
+                              data-testid={`vault-local-group-${bucket.label}`}
+                            >
+                              <div className="vault-group-card-head">
+                                <label className="vault-group-check">
+                                  <input
+                                    type="checkbox"
+                                    checked={allChecked}
+                                    onChange={() =>
+                                      toggleGroupSelection(
+                                        emails,
+                                        selectedLocalEmails,
+                                        setSelectedLocalEmails,
+                                      )
+                                    }
+                                  />
+                                  <span className="vault-group-name">{bucket.label}</span>
+                                  <span className="vault-group-count tabular">
+                                    {bucket.items.length} 个账号
+                                  </span>
+                                </label>
+                              </div>
+                              <ul className="vault-account-checklist">
+                                {bucket.items.map((acc) => {
+                                  const lower = acc.email.toLowerCase();
+                                  const checked = selectedLocalEmails.includes(lower);
+                                  const currentGroup = groupState.accountGroups[lower] ?? "";
+                                  return (
+                                    <li key={acc.id} className="vault-account-item">
+                                      <label className="vault-account-check">
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() =>
+                                            toggleEmailSelection(
+                                              acc.email,
+                                              setSelectedLocalEmails,
+                                            )
+                                          }
+                                        />
+                                        <span className="vault-account-info">
+                                          <span className="vault-account-email">
+                                            {acc.email}
+                                          </span>
+                                          <span className="vault-account-meta">
+                                            {PROVIDER_LABELS[acc.provider] ?? acc.provider}
+                                          </span>
+                                        </span>
+                                      </label>
+                                      <select
+                                        className="settings-select vault-group-select"
+                                        aria-label={`${acc.email} 所属分组`}
+                                        data-testid={`vault-assign-group-${lower}`}
+                                        value={currentGroup}
+                                        onChange={(e) =>
+                                          handleAssignAccountGroup(acc.email, e.target.value)
+                                        }
+                                      >
+                                        <option value="">不分组</option>
+                                        {allGroupNames.map((g) => (
+                                          <option key={g} value={g}>
+                                            {g}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="vault-pane-footer">
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          data-testid="vault-upload-selected-btn"
+                          disabled={busy !== null || selectedLocalEmails.length === 0}
+                          onClick={() => void handleSyncSelectedUpload()}
+                        >
+                          <CloudUpload size={15} strokeWidth={1.9} aria-hidden="true" />
+                          {busy === "sync_upload"
+                            ? "上传中…"
+                            : `上传选中账号（${selectedLocalEmails.length}）`}
+                        </button>
+                        <span className="vault-status-hint">
+                          上传时会自动保留云端里其他设备已上传的账号与分组，互不覆盖。
+                        </span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
 
       {!conn?.connected && (
       <form

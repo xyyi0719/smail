@@ -1113,16 +1113,22 @@
 }
 .vault-status-actions {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   padding: 12px 16px;
   border-top: 1px solid var(--line);
+}
+.vault-quick-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 6px;
 }
 .vault-quick-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin: 0 12px 0 0;
+  margin: 0 10px 6px 0;
 }
 .vault-quick-btn svg {
   flex: none;
@@ -1140,6 +1146,191 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-tertiary);
+}
+
+/* ---- 分组与选择性同步（零 flex gap，兼容 Android WebView 83） ---- */
+.vault-sync-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.vault-sync-head .settings-group-label {
+  margin-bottom: 0;
+}
+.vault-subtabs {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--frame);
+  border: 1px solid var(--line);
+}
+.vault-subtab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.vault-subtab + .vault-subtab {
+  margin-left: 6px;
+}
+.vault-subtab:hover {
+  color: var(--text);
+}
+.vault-subtab-active {
+  background: var(--paper);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.vault-subtab-count {
+  margin-left: 5px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.vault-sync-pane {
+  margin-top: 12px;
+}
+.vault-empty-hint {
+  margin: 4px 0;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+}
+.vault-group-bar {
+  margin-bottom: 12px;
+}
+.vault-group-tags {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.vault-group-tag {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 6px 6px 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--frame);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--text);
+}
+.vault-group-tag-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+}
+.vault-group-tag-del:hover {
+  background: var(--line);
+  color: var(--text);
+}
+.vault-group-card {
+  margin-bottom: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  overflow: hidden;
+}
+.vault-group-card:last-child {
+  margin-bottom: 0;
+}
+.vault-group-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--frame);
+  border-bottom: 1px solid var(--line);
+}
+.vault-group-check {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+.vault-group-name {
+  margin-left: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.vault-group-count {
+  margin-left: 8px;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.vault-account-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.vault-account-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+}
+.vault-account-item:first-child {
+  border-top: 0;
+}
+.vault-account-check {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  margin-right: 10px;
+  cursor: pointer;
+}
+.vault-account-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-left: 9px;
+}
+.vault-account-email {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-account-meta {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.vault-group-select {
+  flex: 0 0 auto;
+  min-width: 88px;
+  max-width: 128px;
+}
+.vault-pane-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 12px;
+}
+.vault-pane-footer .vault-status-hint {
+  margin-top: 6px;
 }
 
 /* ---- 通用设置：开关行与操作行（严守 Android WebView 83 兼容红线，无 flex gap / inset） ---- */
@@ -2239,10 +2430,8 @@
   }
   .settings-modal[data-mob-level="menu"] .settings-nav-row,
   .settings-modal[data-mob-level="menu"] .settings-mob-grid,
-  .settings-modal[data-mob-level="menu"] > .settings-main {
-    display: none;
-  }
-  .settings-modal[data-mob-level="detail"] .settings-nav-search {
+  .settings-modal[data-mob-level="menu"] > .settings-main,
+  .settings-modal[data-mob-level="detail"] > .settings-nav {
     display: none;
   }
   .settings-modal[data-mob-level="menu"] > .settings-mob-menu {

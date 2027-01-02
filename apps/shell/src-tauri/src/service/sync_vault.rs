@@ -22,6 +22,7 @@
 //! 这满足「换设备同步一次就能用」的主诉求，且**不会丢数据**（最坏情况是
 //! 用户手动删了再导）。真正的双向合并留给后续（L2 完整版）。
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use smail_api::SecretValue;
@@ -171,10 +172,46 @@ pub async fn clear_vault_session() -> Result<bool, String> {
 /// 同步结果（回给前端展示）。
 #[derive(Debug, Clone)]
 pub struct UploadSummary {
-    /// 上传了多少个账户。
+    /// 本次上传（或合并后云端总计）的账户数。
     pub account_count: usize,
+    /// 本次勾选上传的本机账户数。
+    pub uploaded_count: usize,
     /// 密文字节数。
     pub ciphertext_bytes: usize,
+}
+
+/// 选择性分组上传参数。
+#[derive(Debug, Clone, Default)]
+pub struct UploadOptions {
+    /// 勾选要上传的邮箱（为空或 `None` 时默认上传本机全部带授权码账户）。
+    pub selected_emails: Option<Vec<String>>,
+    /// 邮箱（大小写不敏感）→ 分组名（`None` 或空串表示不分组）。
+    pub account_groups: HashMap<String, Option<String>>,
+    /// 用户显式维护的分组名列表。
+    pub groups: Vec<String>,
+    /// 为 `true` 时保留云端已有且不在本次上传列表中的其他账号（多设备增量同步互不覆盖）。
+    pub merge_remote: bool,
+}
+
+/// 远端云端备份里单个账号的**脱敏预览**（绝不含授权码）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRemoteAccountPreview {
+    pub email: String,
+    pub provider: String,
+    pub display_name: Option<String>,
+    pub group: Option<String>,
+    pub exists_locally: bool,
+}
+
+/// 远端云端备份的分组与账号清单预览（绝不含授权码）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultRemotePreview {
+    pub exists: bool,
+    pub updated_at_ms: Option<i64>,
+    pub groups: Vec<String>,
+    pub accounts: Vec<VaultRemoteAccountPreview>,
 }
 
 /// 导入结果。
@@ -187,6 +224,10 @@ pub struct ImportSummary {
     /// 因本机无钥匙串适配等原因导致授权码没写进去的账户（邮箱列表）。
     /// 这些账户仍会被创建，但用户需在设置里重新填授权码。
     pub without_credential: Vec<String>,
+    /// 云端备份中的分组目录（便于本机同步分组结构）。
+    pub groups: Vec<String>,
+    /// 云端备份中各邮箱对应的分组名（小写邮箱 → 分组名）。
+    pub account_groups: HashMap<String, String>,
 }
 
 /// 同步服务。
@@ -214,36 +255,151 @@ impl SyncVaultService {
         device_id: &str,
         now_ms: i64,
     ) -> AppResult<UploadSummary> {
+        self.upload_with_options(dav, passphrase, device_id, now_ms, UploadOptions::default())
+            .await
+    }
+
+    /// 预览远端 WebDAV 加密备份中的分组与具体邮箱列表（绝不向前端暴露授权码明文）。
+    pub async fn preview_remote(
+        &self,
+        dav: &WebDavConfig,
+        passphrase: &str,
+    ) -> AppResult<VaultRemotePreview> {
+        if passphrase.trim().is_empty() {
+            return Err(AppError::Invalid("主密码不能为空".into()));
+        }
+        let Some(payload) = self.fetch_remote_payload(dav, passphrase).await? else {
+            return Ok(VaultRemotePreview {
+                exists: false,
+                updated_at_ms: None,
+                groups: Vec::new(),
+                accounts: Vec::new(),
+            });
+        };
+
+        let existing = self.accounts.list().await?;
+        let local_emails: HashSet<String> =
+            existing.iter().map(|a| a.email.to_lowercase()).collect();
+
+        let mut groups = payload.groups.clone();
+        let mut accounts = Vec::with_capacity(payload.accounts.len());
+        for acc in &payload.accounts {
+            let group = normalize_group(acc.group.as_deref());
+            if let Some(ref g) = group
+                && !groups.iter().any(|x| x == g)
+            {
+                groups.push(g.clone());
+            }
+            accounts.push(VaultRemoteAccountPreview {
+                email: acc.email.clone(),
+                provider: acc.provider.clone(),
+                display_name: acc.display_name.clone(),
+                group,
+                exists_locally: local_emails.contains(&acc.email.to_lowercase()),
+            });
+        }
+
+        Ok(VaultRemotePreview {
+            exists: true,
+            updated_at_ms: Some(payload.updated_at_ms),
+            groups,
+            accounts,
+        })
+    }
+
+    /// 支持分组、选择性勾选账号与远端合并的端到端加密上传。
+    pub async fn upload_with_options(
+        &self,
+        dav: &WebDavConfig,
+        passphrase: &str,
+        device_id: &str,
+        now_ms: i64,
+        options: UploadOptions,
+    ) -> AppResult<UploadSummary> {
         if passphrase.trim().is_empty() {
             return Err(AppError::Invalid("主密码不能为空".into()));
         }
 
         let accounts = self.accounts.list().await?;
+        let selected_set: Option<HashSet<String>> = options
+            .selected_emails
+            .as_ref()
+            .filter(|list| !list.is_empty())
+            .map(|list| list.iter().map(|e| e.trim().to_lowercase()).collect());
+
+        let normalized_group_map: HashMap<String, Option<String>> = options
+            .account_groups
+            .iter()
+            .map(|(k, v)| (k.trim().to_lowercase(), normalize_group(v.as_deref())))
+            .collect();
 
         // 逐个从钥匙串取授权码。取不到的账户**跳过**——没有授权码的账户
         // 同步过去也没用（新设备上照样要重填），不如不污染载荷。
-        let mut vault_accounts = Vec::with_capacity(accounts.len());
+        let mut selected_vault_accounts = Vec::with_capacity(accounts.len());
         for account in &accounts {
+            let lower = account.email.to_lowercase();
+            if let Some(ref wanted) = selected_set
+                && !wanted.contains(&lower)
+            {
+                continue;
+            }
             let credential = match self.credentials.resolve_credential(account).await? {
-                // 用 as_str() 无损取（SecretValue 保证是合法 UTF-8）；
-                // 不用 from_utf8_lossy——它在非法字节时会静默替换、改坏授权码。
                 Some(secret) => secret.as_str().map(str::to_string).ok_or_else(|| {
                     AppError::Invalid(format!("账户 {} 的授权码不是合法文本", account.email))
                 })?,
                 None => {
-                    // 没有授权码：跳过。**不报错**——用户可能有些账户就是不想同步。
                     tracing::debug!(account = %account.email, "无授权码，跳过同步该账户");
                     continue;
                 }
             };
-            vault_accounts.push(to_vault_account(account, credential));
+            let group = normalized_group_map.get(&lower).cloned().flatten();
+            selected_vault_accounts.push(to_vault_account(account, credential, group));
         }
 
-        if vault_accounts.is_empty() {
-            return Err(AppError::Invalid("没有任何带授权码的账户可同步".into()));
+        if selected_vault_accounts.is_empty() {
+            return Err(AppError::Invalid(
+                if selected_set.is_some() {
+                    "所选账户均未保存授权码，请至少选择一个已配置授权码的账户"
+                } else {
+                    "没有任何带授权码的账户可同步"
+                }
+                .into(),
+            ));
         }
 
-        let payload = VaultPayload::new(vault_accounts.clone(), now_ms, device_id);
+        let uploaded_count = selected_vault_accounts.len();
+        let mut merged_groups = options.groups.clone();
+        let mut final_accounts: Vec<VaultAccount> = Vec::new();
+
+        // 合并云端已有账号：保留另一台设备上传过但本次未勾选覆盖的账号，防止多设备互相冲掉。
+        if options.merge_remote
+            && let Ok(Some(remote_payload)) = self.fetch_remote_payload(dav, passphrase).await
+        {
+            for g in remote_payload.groups {
+                let trimmed = g.trim();
+                if !trimmed.is_empty() && !merged_groups.iter().any(|x| x == trimmed) {
+                    merged_groups.push(trimmed.to_string());
+                }
+            }
+            let uploaded_lower: HashSet<String> = selected_vault_accounts
+                .iter()
+                .map(|a| a.email.to_lowercase())
+                .collect();
+            for mut remote_acc in remote_payload.accounts {
+                let lower = remote_acc.email.to_lowercase();
+                if uploaded_lower.contains(&lower) {
+                    continue;
+                }
+                if let Some(updated_group) = normalized_group_map.get(&lower) {
+                    remote_acc.group = updated_group.clone();
+                }
+                final_accounts.push(remote_acc);
+            }
+        }
+        final_accounts.extend(selected_vault_accounts);
+
+        let payload =
+            VaultPayload::with_groups(final_accounts.clone(), merged_groups, now_ms, device_id);
         let ciphertext = smail_vault::seal_payload(
             &payload,
             passphrase.as_bytes(),
@@ -253,7 +409,6 @@ impl SyncVaultService {
 
         let dav_owned = dav.clone();
         let bytes = ciphertext.clone();
-        // ureq 是阻塞的：放到阻塞线程池，别堵 tokio 的 worker。
         tokio::task::spawn_blocking(move || -> Result<(), smail_vault::webdav::WebDavError> {
             let client = WebDavClient::new(dav_owned)?;
             client.ensure_dir()?;
@@ -265,22 +420,17 @@ impl SyncVaultService {
         .map_err(map_webdav_error)?;
 
         Ok(UploadSummary {
-            account_count: vault_accounts.len(),
+            account_count: final_accounts.len(),
+            uploaded_count,
             ciphertext_bytes: ciphertext.len(),
         })
     }
 
-    /// 从 WebDAV 下载并导入。
-    pub async fn import(
+    async fn fetch_remote_payload(
         &self,
         dav: &WebDavConfig,
         passphrase: &str,
-        now_ms: i64,
-    ) -> AppResult<ImportSummary> {
-        if passphrase.trim().is_empty() {
-            return Err(AppError::Invalid("主密码不能为空".into()));
-        }
-
+    ) -> AppResult<Option<VaultPayload>> {
         let dav_owned = dav.clone();
         let ciphertext = tokio::task::spawn_blocking(
             move || -> Result<Option<Vec<u8>>, smail_vault::webdav::WebDavError> {
@@ -293,9 +443,7 @@ impl SyncVaultService {
         .map_err(map_webdav_error)?;
 
         let Some(ciphertext) = ciphertext else {
-            return Err(AppError::Invalid(
-                "远端没有找到同步数据（可能还没上传过）".into(),
-            ));
+            return Ok(None);
         };
 
         let payload =
@@ -305,23 +453,68 @@ impl SyncVaultService {
                 }
                 other => AppError::Invalid(other.to_string()),
             })?;
+        Ok(Some(payload))
+    }
+
+    /// 从 WebDAV 下载并导入全部账户。
+    pub async fn import(
+        &self,
+        dav: &WebDavConfig,
+        passphrase: &str,
+        now_ms: i64,
+    ) -> AppResult<ImportSummary> {
+        self.import_selected(dav, passphrase, now_ms, None).await
+    }
+
+    /// 从 WebDAV 下载并按需导入选中的云端账户（`selected_emails` 为 `None` 或空时导入全部）。
+    pub async fn import_selected(
+        &self,
+        dav: &WebDavConfig,
+        passphrase: &str,
+        now_ms: i64,
+        selected_emails: Option<Vec<String>>,
+    ) -> AppResult<ImportSummary> {
+        if passphrase.trim().is_empty() {
+            return Err(AppError::Invalid("主密码不能为空".into()));
+        }
+
+        let Some(payload) = self.fetch_remote_payload(dav, passphrase).await? else {
+            return Err(AppError::Invalid(
+                "远端没有找到同步数据（可能还没上传过）".into(),
+            ));
+        };
+
+        let wanted_set: Option<HashSet<String>> = selected_emails
+            .as_ref()
+            .filter(|list| !list.is_empty())
+            .map(|list| list.iter().map(|e| e.trim().to_lowercase()).collect());
 
         let existing = self.accounts.list().await?;
-        // 用 HashSet 并**在循环内持续加入**：既挡住"本机已有"，也挡住
-        // "载荷内部同邮箱多条"（多设备合并会产生重复）。大小写不敏感。
-        let mut seen_emails: std::collections::HashSet<String> =
+        let mut seen_emails: HashSet<String> =
             existing.iter().map(|a| a.email.to_lowercase()).collect();
 
         let mut imported = 0usize;
         let mut skipped_existing = Vec::new();
         let mut without_credential = Vec::new();
-        // 收集"建好了但没导全"的错误，**不提前中断**——已经建成的账户不回滚，
-        // 报了错也没法让它"没发生"，所以如实把失败汇总返回，比半途 `?` 好。
         let mut failed: Vec<String> = Vec::new();
+        let mut account_groups: HashMap<String, String> = HashMap::new();
+        let mut groups = payload.groups.clone();
 
         for vault_account in &payload.accounts {
+            let lower = vault_account.email.to_lowercase();
+            if let Some(g) = normalize_group(vault_account.group.as_deref()) {
+                account_groups.insert(lower.clone(), g.clone());
+                if !groups.iter().any(|x| x == &g) {
+                    groups.push(g);
+                }
+            }
+            if let Some(ref wanted) = wanted_set
+                && !wanted.contains(&lower)
+            {
+                continue;
+            }
             // 本机已有 / 本批已导入过同邮箱 → 跳过（不覆盖、不重复）。
-            if !seen_emails.insert(vault_account.email.to_lowercase()) {
+            if !seen_emails.insert(lower) {
                 skipped_existing.push(vault_account.email.clone());
                 continue;
             }
@@ -329,7 +522,6 @@ impl SyncVaultService {
             let request = match vault_to_new_account_request(vault_account) {
                 Ok(r) => r,
                 Err(error) => {
-                    // 载荷字段坏了：记下、跳过，别让一个坏账户拦住其余账户。
                     tracing::warn!(account = %vault_account.email, %error, "载荷中的账户无法转换");
                     failed.push(vault_account.email.clone());
                     continue;
@@ -345,8 +537,6 @@ impl SyncVaultService {
             };
             imported += 1;
 
-            // 把授权码写进本机钥匙串。写不进去**不阻断**：账户已经建好，
-            // 用户只需在设置里补填一次——比整个导入失败要好。
             match self
                 .credentials
                 .save_credential(
@@ -373,12 +563,20 @@ impl SyncVaultService {
             imported,
             skipped_existing,
             without_credential,
+            groups,
+            account_groups,
         })
     }
 }
 
-/// 本地 `Account` → 载荷条目（带上明文授权码）。
-fn to_vault_account(account: &Account, credential: String) -> VaultAccount {
+fn normalize_group(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(32).collect())
+}
+
+/// 本地 `Account` → 载荷条目（带上明文授权码与可选分组名）。
+fn to_vault_account(account: &Account, credential: String, group: Option<String>) -> VaultAccount {
     VaultAccount {
         email: account.email.clone(),
         provider: provider_to_str(account.provider),
@@ -392,13 +590,13 @@ fn to_vault_account(account: &Account, credential: String) -> VaultAccount {
         smtp_auth: smtp_auth_to_str(account.server.smtp_auth).to_string(),
         username: account.username.clone(),
         sync_mode: sync_mode_to_str(account.sync_mode).to_string(),
-        // manual_sync.json 暂未并入备份载荷；手动模式投影的 0 导出时兜底为 300 秒，避免恢复触发 SQLite > 0 约束失败。
         poll_interval_secs: if account.poll_interval_secs > 0 {
             account.poll_interval_secs
         } else {
             300
         },
         signature_html: account.signature_html.clone(),
+        group,
         credential,
     }
 }
@@ -585,6 +783,7 @@ mod tests {
             sync_mode: "poll".into(),
             poll_interval_secs: 0,
             signature_html: None,
+            group: None,
             credential: "secret".into(),
         };
         let req = vault_to_new_account_request(&manual).expect("手动模式 0 应回退为合法间隔");
@@ -615,7 +814,7 @@ mod tests {
             created_at: 0,
             updated_at: 0,
         };
-        let exported = to_vault_account(&account, "secret".into());
+        let exported = to_vault_account(&account, "secret".into(), None);
         assert_eq!(exported.poll_interval_secs, 300);
     }
 }

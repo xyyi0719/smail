@@ -74,6 +74,9 @@ pub struct VaultAccount {
     /// 签名 HTML。
     #[serde(default)]
     pub signature_html: Option<String>,
+    /// 可选的备份分组名（不建分组时为 `None`，默认归入「未分组」）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// **授权码明文**。
     ///
     /// 这是本功能存在的理由（换设备免重填），也是它必须端到端加密的理由。
@@ -90,6 +93,9 @@ pub struct VaultPayload {
     pub updated_at_ms: i64,
     /// 生成它的设备标识（用于「谁覆盖了谁」的排查，不参与冲突判定）。
     pub device_id: String,
+    /// 用户显式维护的备份分组目录（可选，兼容旧版无此字段的载荷）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<String>,
     /// 全部账户配置。
     pub accounts: Vec<VaultAccount>,
 }
@@ -121,6 +127,41 @@ impl VaultPayload {
             vault_version: VAULT_VERSION,
             updated_at_ms: now_ms,
             device_id: device_id.into(),
+            groups: Vec::new(),
+            accounts,
+        }
+    }
+
+    /// 构造带分组目录的载荷（自动去重并清理空白分组名）。
+    pub fn with_groups(
+        accounts: Vec<VaultAccount>,
+        groups: Vec<String>,
+        now_ms: i64,
+        device_id: impl Into<String>,
+    ) -> Self {
+        let mut clean_groups: Vec<String> = Vec::new();
+        for g in groups {
+            let trimmed = g.trim();
+            if !trimmed.is_empty() && !clean_groups.iter().any(|x| x == trimmed) {
+                clean_groups.push(trimmed.to_string());
+            }
+        }
+        for acc in &accounts {
+            if let Some(g) = acc
+                .group
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                && !clean_groups.iter().any(|x| x == g)
+            {
+                clean_groups.push(g.to_string());
+            }
+        }
+        Self {
+            vault_version: VAULT_VERSION,
+            updated_at_ms: now_ms,
+            device_id: device_id.into(),
+            groups: clean_groups,
             accounts,
         }
     }
@@ -193,6 +234,7 @@ mod tests {
                 sync_mode: "poll".into(),
                 poll_interval_secs: 300,
                 signature_html: None,
+                group: Some("工作".into()),
                 credential: "AUTHCODE-16-CHARS".into(),
             }],
             1_700_000_000_000,

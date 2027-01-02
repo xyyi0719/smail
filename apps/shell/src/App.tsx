@@ -1765,6 +1765,20 @@ function App() {
     }
   }, [accountId, handleSyncAccount, pushNewMailNotice]);
 
+  const handleVaultImported = useCallback(async () => {
+    try {
+      const latest = await invoke<Account[]>("list_accounts");
+      refresh();
+      if (Array.isArray(latest) && latest.length > 0) {
+        await Promise.all(
+          latest.map((acc) => handleSyncAccount(acc.id, { quiet: true })),
+        );
+      }
+    } catch {
+      refresh();
+    }
+  }, [handleSyncAccount, refresh]);
+
   const handleSyncAllAccounts = useCallback(async () => {
     const list = accountsRef.current ?? [];
     if (list.length === 0) return;
@@ -3253,6 +3267,7 @@ function App() {
         onError={handleError}
         onNotice={handleNotice}
         onChanged={refresh}
+        onVaultImported={() => void handleVaultImported()}
         onAddAccount={() => setAddAccountOpen(true)}
       />
 
@@ -3481,7 +3496,7 @@ function App() {
             style={{ position: "fixed", right: 16, bottom: 16 }}
             data-testid="settings-toggle"
             aria-label="账户与设置"
-            onClick={() => openSettingsTab("accounts")}
+            onClick={() => openSettingsTab("accounts", undefined, false)}
           >
             账户与设置
           </button>
@@ -3693,7 +3708,7 @@ function App() {
                 syncStates={syncStates}
                 syncErrors={syncErrors}
                 onSelectAccount={(account) => handleSelectAccount(account.id)}
-                onOpenSettings={() => openSettingsTab("accounts")}
+                onOpenSettings={() => openSettingsTab("accounts", undefined, false)}
                 onOpenAccountSettings={(account) => openSettingsTab("accounts", account.id)}
                 onOpenShortcuts={() => setShortcutsOpen(true)}
                 collapsed={sidebarCollapsed}

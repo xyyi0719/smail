@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const invokeMock = vi.fn();
@@ -8,6 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 
 import VaultSyncPanel from "../components/VaultSyncPanel";
+import { makeAccount } from "../test/fixtures";
 
 describe("VaultSyncPanel 云端备份状态", () => {
   beforeEach(() => {
@@ -165,5 +166,128 @@ describe("VaultSyncPanel 云端备份状态", () => {
     render(<VaultSyncPanel />);
     expect(await screen.findByText(/免密同步/)).toBeTruthy();
     expect(screen.queryByTestId("vault-quick-upload")).toBeNull();
+  });
+
+  it("已登录状态支持免密一键拉取、按分组展示云端具体账号并勾选上传/下载", async () => {
+    const user = userEvent.setup();
+    const accounts = [
+      makeAccount({
+        id: "acc-1",
+        email: "work@163.com",
+        provider: "netease_163",
+        displayName: "工作号",
+      }),
+      makeAccount({
+        id: "acc-2",
+        email: "test@qq.com",
+        provider: "tencent",
+        displayName: "测试号",
+      }),
+    ];
+
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "vault_connection_status") {
+        return {
+          connected: true,
+          persisted: true,
+          baseUrl: "https://dav.jianguoyun.com/dav/",
+          username: "user@example.com",
+          remoteDir: "smail",
+        };
+      }
+      if (cmd === "vault_preview_remote") {
+        return {
+          exists: true,
+          updatedAtMs: 1_700_000_000_000,
+          groups: ["工作"],
+          accounts: [
+            {
+              email: "work@163.com",
+              provider: "netease_163",
+              displayName: "工作号",
+              group: "工作",
+              existsLocally: true,
+            },
+            {
+              email: "other-device@126.com",
+              provider: "netease_126",
+              displayName: "另一台设备",
+              group: "工作",
+              existsLocally: false,
+            },
+          ],
+        };
+      }
+      if (cmd === "vault_quick_import") {
+        return {
+          imported: 1,
+          skippedExisting: [],
+          withoutCredential: [],
+          baseUrl: "https://dav.jianguoyun.com/dav/",
+          username: "user@example.com",
+          remoteDir: "smail",
+          groups: ["工作"],
+          accountGroups: { "other-device@126.com": "工作" },
+        };
+      }
+      if (cmd === "vault_sync_upload") {
+        return {
+          accountCount: 3,
+          uploadedCount: 1,
+          ciphertextBytes: 2048,
+          persisted: true,
+          baseUrl: "https://dav.jianguoyun.com/dav/",
+          username: "user@example.com",
+          remoteDir: "smail",
+        };
+      }
+      return null;
+    });
+
+    const onImported = vi.fn();
+    render(<VaultSyncPanel accounts={accounts} onImported={onImported} />);
+
+    // 1. 顶部可直接看到免密「从云端拉取设置」按钮，且下方按分组展示云端具体账号
+    expect(await screen.findByTestId("vault-quick-import")).toBeInTheDocument();
+    expect(await screen.findByTestId("vault-remote-group-工作")).toBeInTheDocument();
+    expect(screen.getByText("other-device@126.com")).toBeInTheDocument();
+
+    // 默认自动勾选「云端新增」的 1 个账号，点击拉取选中账号
+    const pullSelectedBtn = screen.getByTestId("vault-pull-selected-btn");
+    expect(pullSelectedBtn).toHaveTextContent("拉取选中账号（1）");
+    await user.click(pullSelectedBtn);
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("vault_quick_import", {
+        selectedEmails: ["other-device@126.com"],
+      });
+    });
+    expect(onImported).toHaveBeenCalled();
+
+    // 2. 切到「本机账号 · 分组上传」，新建分组「个人」并把 test@qq.com 分配过去，仅勾选上传 test@qq.com
+    await user.click(screen.getByTestId("vault-tab-local"));
+    await user.type(screen.getByTestId("vault-new-group-input"), "个人");
+    await user.click(screen.getByTestId("vault-add-group-btn"));
+    await user.selectOptions(screen.getByTestId("vault-assign-group-test@qq.com"), "个人");
+    expect(screen.getByTestId("vault-local-group-个人")).toBeInTheDocument();
+
+    // 取消勾选 work@163.com，仅上传 test@qq.com
+    const localPane = screen.getByTestId("vault-local-pane");
+    const workRow = within(localPane).getByText("work@163.com").closest("label")!;
+    await user.click(workRow);
+    const uploadSelectedBtn = screen.getByTestId("vault-upload-selected-btn");
+    expect(uploadSelectedBtn).toHaveTextContent("上传选中账号（1）");
+    await user.click(uploadSelectedBtn);
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith("vault_sync_upload", {
+        selectedEmails: ["test@qq.com"],
+        accountGroups: {
+          "work@163.com": "工作",
+          "test@qq.com": "个人",
+        },
+        groups: ["工作", "个人"],
+        mergeRemote: true,
+      });
+    });
   });
 });
