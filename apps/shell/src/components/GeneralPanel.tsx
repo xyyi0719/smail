@@ -49,7 +49,9 @@ import {
 } from "../composeGuards";
 import {
   isAutoCloseOnAccountSwitchEnabled,
+  isAutoLoadRemoteImagesEnabled,
   setAutoCloseOnAccountSwitchEnabled,
+  setAutoLoadRemoteImagesEnabled,
   subscribeReadingPrefs,
 } from "../readingPrefs";
 import {
@@ -89,6 +91,9 @@ export default function GeneralPanel({
   );
   const [autoCloseOnSwitch, setAutoCloseOnSwitch] = useState<boolean>(() =>
     isAutoCloseOnAccountSwitchEnabled(),
+  );
+  const [autoLoadRemoteImages, setAutoLoadRemoteImages] = useState<boolean>(() =>
+    isAutoLoadRemoteImagesEnabled(),
   );
   const [clearing, setClearing] = useState(false);
   const isMobileOs =
@@ -181,6 +186,7 @@ export default function GeneralPanel({
     () =>
       subscribeReadingPrefs(() => {
         setAutoCloseOnSwitch(isAutoCloseOnAccountSwitchEnabled());
+        setAutoLoadRemoteImages(isAutoLoadRemoteImagesEnabled());
       }),
     [],
   );
@@ -189,6 +195,12 @@ export default function GeneralPanel({
     const next = !autoCloseOnSwitch;
     setAutoCloseOnSwitch(next);
     setAutoCloseOnAccountSwitchEnabled(next);
+  };
+
+  const handleToggleAutoLoadRemoteImages = () => {
+    const next = !autoLoadRemoteImages;
+    setAutoLoadRemoteImages(next);
+    setAutoLoadRemoteImagesEnabled(next);
   };
 
   const updateAppearance = <K extends keyof AppearancePrefs>(
@@ -510,6 +522,26 @@ export default function GeneralPanel({
               onClick={handleResetAppearance}
             >
               恢复默认
+            </button>
+          </div>
+
+          <div className="settings-switch-row">
+            <div className="settings-row-copy">
+              <div className="settings-row-title">自动加载邮件远程图片</div>
+              <div className="settings-row-desc">关闭后默认拦截外链图片，阅读时可按需手动显示。</div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoLoadRemoteImages}
+              aria-label="自动加载邮件远程图片"
+              data-testid="auto-load-remote-images-switch"
+              className={
+                autoLoadRemoteImages ? "settings-switch settings-switch-on" : "settings-switch"
+              }
+              onClick={handleToggleAutoLoadRemoteImages}
+            >
+              <span className="settings-switch-thumb" aria-hidden="true" />
             </button>
           </div>
 

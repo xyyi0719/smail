@@ -112,7 +112,14 @@ import {
   type FolderRole,
   type FolderRoleOverrides,
 } from "./folderOrder";
-import { isAutoCloseOnAccountSwitchEnabled } from "./readingPrefs";
+import {
+  isAutoCloseOnAccountSwitchEnabled,
+  loadListPaneWidth,
+  MAX_LIST_PANE_WIDTH,
+  MIN_LIST_PANE_WIDTH,
+  saveListPaneWidth,
+  subscribeReadingPrefs,
+} from "./readingPrefs";
 import { groupMessagesIntoThreads } from "./threading";
 import {
   deleteLastSyncAt,
@@ -434,6 +441,58 @@ function App() {
       return false;
     }
   });
+  const [listPaneWidth, setListPaneWidth] = useState<number | null>(() => loadListPaneWidth());
+  const [resizingList, setResizingList] = useState(false);
+  const listPaneRef = useRef<HTMLElement | null>(null);
+  useEffect(
+    () =>
+      subscribeReadingPrefs(() => {
+        setListPaneWidth(loadListPaneWidth());
+      }),
+    [],
+  );
+  const handleStartListResize = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0 || narrow || layout !== "3col") return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth =
+        listPaneRef.current?.getBoundingClientRect().width ?? listPaneWidth ?? 380;
+      const sidebarW = sidebarCollapsed ? 64 : 240;
+      const rightRailW = aiMasterEnabled ? 52 : 0;
+      const maxAllowed = Math.max(
+        MIN_LIST_PANE_WIDTH,
+        Math.min(MAX_LIST_PANE_WIDTH, window.innerWidth - sidebarW - rightRailW - 320),
+      );
+      let latestWidth = Math.round(startWidth);
+      setResizingList(true);
+      document.body.classList.add("is-col-resizing");
+
+      const onMove = (e: PointerEvent) => {
+        const next = Math.round(
+          Math.min(maxAllowed, Math.max(MIN_LIST_PANE_WIDTH, startWidth + (e.clientX - startX))),
+        );
+        latestWidth = next;
+        setListPaneWidth(next);
+      };
+      const onEnd = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onEnd);
+        window.removeEventListener("pointercancel", onEnd);
+        document.body.classList.remove("is-col-resizing");
+        setResizingList(false);
+        saveListPaneWidth(latestWidth);
+      };
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onEnd);
+      window.addEventListener("pointercancel", onEnd);
+    },
+    [narrow, layout, listPaneWidth, sidebarCollapsed, aiMasterEnabled],
+  );
+  const handleResetListWidth = useCallback(() => {
+    setListPaneWidth(null);
+    saveListPaneWidth(null);
+  }, []);
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((prev) => {
       const next = !prev;
@@ -3638,6 +3697,11 @@ function App() {
             ]
               .filter(Boolean)
               .join(" ")}
+            style={
+              !narrow && layout === "3col" && listPaneWidth !== null
+                ? ({ "--list-w": `${listPaneWidth}px` } as React.CSSProperties)
+                : undefined
+            }
             data-testid="mail-layout"
             data-mobile-view={
               message !== null || (composeAccountId !== null && composeAccount !== null)
@@ -3716,7 +3780,21 @@ function App() {
               />
             )}
 
-            <section className="list" aria-label="邮件列表">
+            <section className="list" ref={listPaneRef} aria-label="邮件列表">
+              {!narrow && layout === "3col" && (
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="调整邮件列表与阅读区宽度"
+                  data-testid="list-pane-resizer"
+                  title="拖动调整列表与阅读区宽度，双击恢复默认"
+                  className={
+                    resizingList ? "list-resizer list-resizer-active" : "list-resizer"
+                  }
+                  onPointerDown={handleStartListResize}
+                  onDoubleClick={handleResetListWidth}
+                />
+              )}
               {!narrow && (
                 <div className="list-head">
                   <HeaderSearch onOpen={handleOpenHit} onError={handleError} />

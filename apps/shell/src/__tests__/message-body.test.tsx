@@ -11,7 +11,7 @@
  * 渲染的 HTML 是**后端消毒过的**那份（`htmlSafe`），
  * 消毒本身在后端（`smail-core::html`），用例在那边。
  */
-import { screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { createBackend } from "../test/backend";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
 import { ACCOUNT_EMAIL, renderApp, settle } from "../test/harness";
@@ -155,5 +155,34 @@ describe("邮件正文渲染", () => {
       uid: 101,
       allowRemoteImages: true,
     });
+  });
+
+  it("默认开启自动加载远程图片；关闭后首次打开不再传入 allowRemoteImages=true", async () => {
+    const backendOn = backendWithBody({
+      messageId: "<m2@example.com>",
+      textPlain: null,
+      htmlSafe: "<p>自动显图</p>",
+      charset: "utf-8",
+      blockedRemoteImages: 0,
+    });
+    await openMail(backendOn);
+    expect(backendOn.callsTo("open_message")[0]!.args).toMatchObject({
+      allowRemoteImages: true,
+    });
+
+    cleanup();
+    window.localStorage.setItem("smail.autoLoadRemoteImages", "false");
+    const backendOff = backendWithBody({
+      messageId: "<m3@example.com>",
+      textPlain: null,
+      htmlSafe: "<p>关闭自动显图</p>",
+      charset: "utf-8",
+      blockedRemoteImages: 2,
+    });
+    await openMail(backendOff);
+    expect(backendOff.callsTo("open_message")[0]!.args).not.toHaveProperty(
+      "allowRemoteImages",
+    );
+    window.localStorage.removeItem("smail.autoLoadRemoteImages");
   });
 });

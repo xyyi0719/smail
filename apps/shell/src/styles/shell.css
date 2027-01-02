@@ -24,17 +24,17 @@
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: var(--sidebar-w) clamp(350px, 31vw, 460px) minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-w) var(--list-w, clamp(350px, 31vw, 460px)) minmax(0, 1fr);
   background: var(--surface-frame);
 }
 .workspace-with-right-rail {
-  grid-template-columns: var(--sidebar-w) clamp(350px, 31vw, 460px) minmax(0, 1fr) 52px;
+  grid-template-columns: var(--sidebar-w) var(--list-w, clamp(350px, 31vw, 460px)) minmax(0, 1fr) 52px;
 }
 .workspace-sidebar-collapsed {
-  grid-template-columns: 64px clamp(350px, 31vw, 460px) minmax(0, 1fr);
+  grid-template-columns: 64px var(--list-w, clamp(350px, 31vw, 460px)) minmax(0, 1fr);
 }
 .workspace-sidebar-collapsed.workspace-with-right-rail {
-  grid-template-columns: 64px clamp(350px, 31vw, 460px) minmax(0, 1fr) 52px;
+  grid-template-columns: 64px var(--list-w, clamp(350px, 31vw, 460px)) minmax(0, 1fr) 52px;
 }
 .workspace-sidebar-collapsed.workspace-2col {
   grid-template-columns: 64px minmax(0, 1fr);
@@ -614,6 +614,7 @@
 
 /* ---- 邮件列表栏 ---- */
 .list {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -621,6 +622,37 @@
   border-right: 1px solid var(--line);
   overflow: hidden;
   contain: layout paint;
+}
+/* 桌面端三栏列表/阅读区可自由拖拽调宽手柄 */
+.list-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 7px;
+  z-index: 12;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+.list-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.14s ease;
+}
+.list-resizer:hover::after,
+.list-resizer-active::after {
+  background: var(--brand);
+}
+body.is-col-resizing,
+body.is-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 .list-head {
   flex: none;
@@ -3288,6 +3320,7 @@ html[data-glass="true"][data-glass-ambient="true"] body {
 /* 弹窗模态采用高通透度带微光的磨砂玻璃板，在无 GPU 模糊的 Linux 软件渲染下也不会透出底层尖锐文字 */
 :root[data-glass="true"] .compose-panel,
 :root[data-glass="true"] .settings-modal,
+:root[data-glass="true"] .vault-modal,
 :root[data-glass="true"] .add-modal,
 :root[data-glass="true"] .shortcuts-dialog {
   background: var(--glass-modal-bg);
@@ -3295,6 +3328,10 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   -webkit-backdrop-filter: blur(32px) saturate(190%);
   border-color: var(--glass-border);
   box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow);
+}
+:root[data-glass="true"] .vault-modal-foot {
+  background: transparent;
+  border-top-color: var(--glass-border);
 }
 
 :root[data-glass="true"] .mob-sheet,
@@ -3376,6 +3413,7 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   }
   :root[data-glass="true"] .compose-panel,
   :root[data-glass="true"] .settings-modal,
+  :root[data-glass="true"] .vault-modal,
   :root[data-glass="true"] .add-modal,
   :root[data-glass="true"] .shortcuts-dialog,
   :root[data-glass="true"] .context-menu,
@@ -3409,6 +3447,7 @@ html[data-glass="true"][data-glass-ambient="true"] body {
   :root[data-glass="true"] .list,
   :root[data-glass="true"] .compose-panel,
   :root[data-glass="true"] .settings-modal,
+  :root[data-glass="true"] .vault-modal,
   :root[data-glass="true"] .add-modal,
   :root[data-glass="true"] .shortcuts-dialog,
   :root[data-glass="true"] .context-menu,

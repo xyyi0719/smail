@@ -33,6 +33,10 @@ import type { Folder, Message, MessageBody } from "../types";
 import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
 import { getFlagTexts } from "../i18n";
 import { loadAliasesForAccount, subscribeDesktopPrefs } from "../preferences";
+import {
+  isAutoLoadRemoteImagesEnabled,
+  subscribeReadingPrefs,
+} from "../readingPrefs";
 import { findArchiveFolder, formatAddress, isStarred, isUnread } from "../types";
 import {
   sanitizeDisplaySender,
@@ -108,9 +112,20 @@ function MessageView({
   const [moveOpen, setMoveOpen] = useState(false);
   const [mobMoveOpen, setMobMoveOpen] = useState(false);
   const [metaExpanded, setMetaExpanded] = useState(false);
+  const [autoLoadRemoteImages, setAutoLoadRemoteImages] = useState(() =>
+    isAutoLoadRemoteImagesEnabled(),
+  );
   const [remoteImagesAllowed, setRemoteImagesAllowed] = useState(false);
   const [loadingImages, setLoadingImages] = useState(false);
   const narrow = useNarrow();
+
+  useEffect(
+    () =>
+      subscribeReadingPrefs(() => {
+        setAutoLoadRemoteImages(isAutoLoadRemoteImagesEnabled());
+      }),
+    [],
+  );
 
   const starred = isStarred(message);
   const unread = isUnread(message);
@@ -148,6 +163,7 @@ function MessageView({
       accountId,
       folderId,
       uid: message.uid,
+      ...(autoLoadRemoteImages ? { allowRemoteImages: true } : {}),
     })
       .then((result) => {
         if (!disposed) {
@@ -169,7 +185,7 @@ function MessageView({
     return () => {
       disposed = true;
     };
-  }, [accountId, folderId, message.uid, onError, onBodyChange]);
+  }, [accountId, folderId, message.uid, autoLoadRemoteImages, onError, onBodyChange]);
 
   const plain = body?.textPlain ?? null;
   const html = body?.htmlSafe ?? null;
