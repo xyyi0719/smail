@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { openPath } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import {
   File as FileIcon,
@@ -196,7 +196,7 @@ export default function AttachmentPanel({
   );
 
   const revealSaved = useCallback((path: string) => {
-    void openPath(path).catch(() => undefined);
+    void revealItemInDir(path).catch(() => undefined);
   }, []);
 
   if (attachments.length === 0) {

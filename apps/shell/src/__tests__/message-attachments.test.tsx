@@ -10,7 +10,7 @@
  *    `cid:` 或远程地址不许出现在 DOM 里。
  */
 import { screen, within } from "@testing-library/react";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { createBackend } from "../test/backend";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
@@ -136,8 +136,8 @@ describe("邮件附件", () => {
     await screen.findByTestId("attachment-saved");
     await click(user, screen.getByTestId("attachment-reveal"));
 
-    expect(openPath).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(openPath).mock.calls[0][0]).toMatch(/attachments\/m1/);
+    expect(revealItemInDir).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(revealItemInDir).mock.calls[0][0]).toMatch(/attachments\/m1/);
   });
 
   it("下载失败时提示错误，按钮回到可重试", async () => {

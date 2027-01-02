@@ -619,6 +619,39 @@ pub async fn download_attachment(
     Ok(download)
 }
 
+/// 判断附件路径是否为高危可执行/脚本/富活跃文档，拒绝直接用系统默认程序执行。
+fn is_dangerous_open_extension(path: &std::path::Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let lower = ext.to_ascii_lowercase();
+    smail_core::attachment::BLOCKED_ATTACHMENT_EXTENSIONS.contains(&lower.as_str())
+        || matches!(lower.as_str(), "html" | "htm" | "svg" | "mhtml" | "xhtml")
+}
+
+/// 阻止 IPC 读写/覆盖应用内部数据目录（`smail.db`、`proxy.json`、`app_lock_hash.json` 等）。
+fn ensure_outside_data_dir(
+    data_dir: &std::path::Path,
+    target: &std::path::Path,
+) -> Result<(), String> {
+    let canon_data = std::fs::canonicalize(data_dir).unwrap_or_else(|_| data_dir.to_path_buf());
+    let canon_target = if target.exists() {
+        std::fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf())
+    } else if let Some(parent) = target.parent() {
+        let canon_parent = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+        match target.file_name() {
+            Some(name) => canon_parent.join(name),
+            None => canon_parent,
+        }
+    } else {
+        target.to_path_buf()
+    };
+    if canon_target.starts_with(&canon_data) {
+        return Err("安全限制：禁止写入或覆盖应用内部数据目录".to_string());
+    }
+    Ok(())
+}
+
 /// 用系统默认程序打开一个**已经下载好**的附件。
 ///
 /// 没下载过就报错——不在「打开」里偷偷触发一次网络下载。
@@ -633,6 +666,12 @@ pub async fn open_attachment(
         .local_path(&message_id, &attachment_id)
         .await
         .map_err(|e| user_error(&e))?;
+    if is_dangerous_open_extension(&path) {
+        return Err(
+            "安全限制：该附件属于可执行程序或脚本/网页类型，禁止直接打开。如确认来源可信，请先「另存为」后再手动处理。"
+                .to_string(),
+        );
+    }
     // 交路径给系统；字节不经过前端。
     tauri_plugin_opener::open_path(path, None::<&str>).map_err(|e| format!("打不开文件: {e}"))
 }
@@ -654,6 +693,7 @@ pub async fn save_attachment_as(
     if target.is_dir() {
         return Err("目标是一个目录".to_string());
     }
+    ensure_outside_data_dir(&state.data_dir, &target)?;
     std::fs::copy(&source, &target).map_err(|e| format!("另存为失败: {e}"))?;
     Ok(target.to_string_lossy().to_string())
 }
@@ -2729,6 +2769,9 @@ pub fn redock_compose_to_main(
 }
 
 /// 同步应用锁定状态至后端与全部窗口（#37）：锁定时默认暂停外部 MCP 读写，但不撤销授权。
+///
+/// 安全边界：若已设置本机口令，禁止直接经由 `set_app_lock_state(false)` 绕过验证解锁，
+/// 必须先通过 `verify_app_lock_passcode` 或 `authenticate_system_user`。
 #[tauri::command]
 pub fn set_app_lock_state(
     state: State<'_, AppState>,
@@ -2738,6 +2781,21 @@ pub fn set_app_lock_state(
     use tauri::Emitter;
     if locked {
         invalidate_system_auth_context();
+    } else if state.ai.is_app_locked() && lock_hash_path(&state).exists() {
+        let recently_authed = system_auth_cache()
+            .lock()
+            .ok()
+            .and_then(|g| {
+                reusable_auth_method(
+                    g.last_success.as_ref(),
+                    std::time::Instant::now(),
+                    SYSTEM_AUTH_REUSE_WINDOW,
+                )
+            })
+            .is_some();
+        if !recently_authed {
+            return Err("应用当前已锁定，请先通过本机口令或系统验证解锁。".to_string());
+        }
     }
     state.ai.set_app_locked(locked);
     let _ = app.emit("app://lock-state", serde_json::json!({ "locked": locked }));
@@ -2748,13 +2806,26 @@ pub fn set_app_lock_state(
 struct StoredLockHash {
     salt: String,
     hash: String,
+    #[serde(default)]
+    kdf: Option<String>,
 }
 
 fn lock_hash_path(state: &AppState) -> std::path::PathBuf {
     state.data_dir.join("app_lock_hash.json")
 }
 
-fn compute_lock_hash(salt: &str, passcode: &str) -> String {
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn compute_legacy_lock_hash(salt: &str, passcode: &str) -> String {
     use ring::digest;
     let mut ctx = digest::Context::new(&digest::SHA256);
     ctx.update(b"smail-lock-v1:");
@@ -2768,9 +2839,38 @@ fn compute_lock_hash(salt: &str, passcode: &str) -> String {
         .collect()
 }
 
-/// 设置或清除应用锁本机解锁口令（#37；仅保存加盐 SHA-256 哈希，不存明文）。
+fn compute_argon2_lock_hash(salt: &str, passcode: &str) -> Result<String, String> {
+    let key = smail_crypto::kdf::derive_key(
+        passcode.as_bytes(),
+        salt.as_bytes(),
+        smail_crypto::kdf::KdfParams::DEFAULT,
+    )
+    .map_err(|e| format!("口令哈希派生失败：{e}"))?;
+    Ok(key.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+struct PasscodeThrottle {
+    failures: u32,
+    blocked_until: Option<std::time::Instant>,
+}
+
+fn passcode_throttle() -> &'static std::sync::Mutex<PasscodeThrottle> {
+    static THROTTLE: std::sync::OnceLock<std::sync::Mutex<PasscodeThrottle>> =
+        std::sync::OnceLock::new();
+    THROTTLE.get_or_init(|| {
+        std::sync::Mutex::new(PasscodeThrottle {
+            failures: 0,
+            blocked_until: None,
+        })
+    })
+}
+
+/// 设置或清除应用锁本机解锁口令（#37；使用 Argon2id 加盐哈希，不存明文，锁定状态下禁止修改）。
 #[tauri::command]
 pub fn set_app_lock_passcode(state: State<'_, AppState>, passcode: String) -> Result<bool, String> {
+    if state.ai.is_app_locked() {
+        return Err("应用处于锁定状态，解锁后才能修改或清除解锁口令。".to_string());
+    }
     let trimmed = passcode.trim();
     let path = lock_hash_path(&state);
     if trimmed.is_empty() {
@@ -2782,11 +2882,17 @@ pub fn set_app_lock_passcode(state: State<'_, AppState>, passcode: String) -> Re
     }
     let salt = crate::service::new_operation_id();
     let stored = StoredLockHash {
-        hash: compute_lock_hash(&salt, trimmed),
+        hash: compute_argon2_lock_hash(&salt, trimmed)?,
         salt,
+        kdf: Some("argon2id".to_string()),
     };
     let json = serde_json::to_string_pretty(&stored).map_err(|e| format!("序列化失败：{e}"))?;
     std::fs::write(&path, json).map_err(|e| format!("保存应用锁口令失败：{e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
     Ok(true)
 }
 
@@ -2796,12 +2902,23 @@ pub fn has_app_lock_passcode(state: State<'_, AppState>) -> Result<bool, String>
     Ok(lock_hash_path(&state).exists())
 }
 
-/// 校验应用锁口令（#37）。
+/// 校验应用锁口令（#37；兼容 Argon2id 与旧版加盐 SHA-256，恒定时间比对 + 连续错误退避）。
 #[tauri::command]
 pub fn verify_app_lock_passcode(
     state: State<'_, AppState>,
     passcode: String,
 ) -> Result<bool, String> {
+    if let Ok(guard) = passcode_throttle().lock()
+        && let Some(until) = guard.blocked_until
+        && std::time::Instant::now() < until
+    {
+        let left = until
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs()
+            .max(1);
+        return Err(format!("口令错误次数过多，请 {left} 秒后再试。"));
+    }
+
     let path = lock_hash_path(&state);
     let raw = match std::fs::read_to_string(&path) {
         Ok(r) => r,
@@ -2809,7 +2926,32 @@ pub fn verify_app_lock_passcode(
     };
     let stored: StoredLockHash =
         serde_json::from_str(&raw).map_err(|e| format!("读取锁屏口令失败：{e}"))?;
-    Ok(compute_lock_hash(&stored.salt, passcode.trim()) == stored.hash)
+    let candidate = match stored.kdf.as_deref() {
+        Some("argon2id") => compute_argon2_lock_hash(&stored.salt, passcode.trim())?,
+        _ => compute_legacy_lock_hash(&stored.salt, passcode.trim()),
+    };
+    let ok = constant_time_eq(candidate.as_bytes(), stored.hash.as_bytes());
+
+    if let Ok(mut guard) = passcode_throttle().lock() {
+        if ok {
+            guard.failures = 0;
+            guard.blocked_until = None;
+        } else {
+            guard.failures = guard.failures.saturating_add(1);
+            if guard.failures >= 5 {
+                guard.blocked_until =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(30));
+            }
+        }
+    }
+
+    if ok {
+        if let Ok(mut guard) = system_auth_cache().lock() {
+            guard.last_success = Some((std::time::Instant::now(), "passcode".to_string()));
+        }
+        state.ai.set_app_locked(false);
+    }
+    Ok(ok)
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -2986,7 +3128,10 @@ if fbCtx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &fbErr) {
 /// - 同一解锁动作串行合并，且短时间窗内复用有效认证上下文（显式重新上锁会立即作废）；
 /// - 脱敏记录验证状态结果（`biometric_used` / `fallback_password` / `cancelled` / `unavailable`）。
 #[tauri::command]
-pub async fn authenticate_system_user(reason: String) -> Result<SystemAuthResultDto, String> {
+pub async fn authenticate_system_user(
+    state: State<'_, AppState>,
+    reason: String,
+) -> Result<SystemAuthResultDto, String> {
     #[cfg(target_os = "macos")]
     {
         let _gate = system_auth_gate().lock().await;
@@ -2997,6 +3142,7 @@ pub async fn authenticate_system_user(reason: String) -> Result<SystemAuthResult
                 SYSTEM_AUTH_REUSE_WINDOW,
             )
         {
+            state.ai.set_app_locked(false);
             tracing::info!(
                 stage = "local_auth",
                 status = "reused_context",
@@ -3018,7 +3164,8 @@ pub async fn authenticate_system_user(reason: String) -> Result<SystemAuthResult
             reason.trim().to_string()
         };
         let output = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("swift")
+            // 固定系统绝对路径 `/usr/bin/swift`，防止 PATH 劫持伪造认证结果。
+            std::process::Command::new("/usr/bin/swift")
                 .args(["-e", MACOS_LOCAL_AUTH_SWIFT])
                 .env("SMAIL_AUTH_REASON", prompt)
                 .output()
@@ -3040,10 +3187,11 @@ pub async fn authenticate_system_user(reason: String) -> Result<SystemAuthResult
             },
         };
 
-        if result.authenticated
-            && let Ok(mut guard) = system_auth_cache().lock()
-        {
-            guard.last_success = Some((std::time::Instant::now(), result.method.clone()));
+        if result.authenticated {
+            if let Ok(mut guard) = system_auth_cache().lock() {
+                guard.last_success = Some((std::time::Instant::now(), result.method.clone()));
+            }
+            state.ai.set_app_locked(false);
         }
 
         tracing::info!(
@@ -3058,7 +3206,7 @@ pub async fn authenticate_system_user(reason: String) -> Result<SystemAuthResult
 
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = reason;
+        let _ = (state, reason);
         let _ = SYSTEM_AUTH_REUSE_WINDOW;
         let _ = reusable_auth_method;
         Ok(SystemAuthResultDto {
@@ -3158,6 +3306,12 @@ pub fn update_live_activity_status(
 #[tauri::command]
 pub fn get_notification_permission_status<R: Runtime>(app: AppHandle<R>) -> String {
     crate::notify::query_permission_status(&app)
+}
+
+/// 切换应用前后台省电模式（后台暂停常驻 IDLE 长连接并拉长轮询间隔，显著降低移动与笔记本耗电）。
+#[tauri::command]
+pub fn set_app_background(background: bool) {
+    smail_sync::set_background_mode(background);
 }
 
 /// 主动申请系统通知权限（用于开启通知总开关时立即触发系统授权弹窗）。

@@ -226,6 +226,14 @@ pub struct Rewrite {
 ///
 /// 没有成功替换任何图片时，`html` 与输入**逐字节相同**，调用方可以照旧整段消毒。
 pub fn rewrite_inline_images(input: &str, images: &[InlineImage]) -> Rewrite {
+    // 先剥离输入中可能伪造的哨兵控制字符（\u{1}），防止恶意邮件绕过 HTML 消毒器。
+    let cleaned: std::borrow::Cow<'_, str> = if input.contains('\u{1}') {
+        std::borrow::Cow::Owned(input.replace('\u{1}', ""))
+    } else {
+        std::borrow::Cow::Borrowed(input)
+    };
+    let input = cleaned.as_ref();
+
     if images.is_empty() || !contains_img_tag(input) {
         return Rewrite {
             html: input.to_string(),

@@ -32,6 +32,7 @@ apps/shell/gen/schemas/
 .env
 .env.*
 !.env.example
+jianguoyun.txt
 oauth/clients.json
 oauth/clients.local.json
 **/clients.local.json

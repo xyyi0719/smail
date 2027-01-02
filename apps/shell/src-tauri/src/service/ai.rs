@@ -831,19 +831,33 @@ impl AiManager {
         inline_api_key: Option<String>,
     ) -> Result<Vec<String>, String> {
         let base = base_url.trim().trim_end_matches('/').to_string();
-        if !base.starts_with("http://") && !base.starts_with("https://") {
-            return Err("Base URL 必须以 http:// 或 https:// 开头".to_string());
-        }
+        validate_ai_base_url(&base)?;
         let key = match inline_api_key.filter(|k| !k.trim().is_empty()) {
             Some(k) => Zeroizing::new(k.trim().to_string()),
-            None => self
-                .load_api_key()
-                .await
-                .ok_or_else(|| "请先输入 API Key 再获取模型列表".to_string())?,
+            None => {
+                // 严禁将钥匙串里的旧 API Key 发送到与已保存地址不同的目标 URL（防跨址密钥外泄）。
+                let saved_base = self
+                    .current_settings()
+                    .api_base_url
+                    .trim()
+                    .trim_end_matches('/')
+                    .to_string();
+                if saved_base.is_empty() || saved_base != base {
+                    return Err(
+                        "目标地址与已保存接口不一致，请重新填写对应接口的 API Key 后再获取模型列表"
+                            .to_string(),
+                    );
+                }
+                self.load_api_key()
+                    .await
+                    .ok_or_else(|| "请先输入 API Key 再获取模型列表".to_string())?
+            }
         };
         let url = format!("{base}/models");
         tokio::task::spawn_blocking(move || {
-            let resp = ureq::get(&url)
+            let agent = build_ai_http_agent(20);
+            let resp = agent
+                .get(&url)
                 .header("Authorization", &format!("Bearer {}", key.as_str()))
                 .call()
                 .map_err(|e| format!("拉取模型列表失败：{e}"))?;
@@ -901,6 +915,9 @@ impl AiManager {
         req: AiTaskRequest,
         bypass_enabled_check: bool,
     ) -> Result<AiTaskResult, String> {
+        if !bypass_enabled_check && self.is_app_locked() {
+            return Err("Smail 当前处于应用锁定状态，已暂停 AI 任务执行。".to_string());
+        }
         let cfg = self.current_settings();
         if !bypass_enabled_check && !cfg.enabled {
             return Err("AI 功能当前处于关闭状态，请先在「设置 → AI」启用。".to_string());
@@ -1016,19 +1033,30 @@ impl AiManager {
 
         let (tx, mut rx) = oneshot::channel::<()>();
         let manager = Arc::clone(self);
+        let bound_port = local_addr.port();
+        let conn_sem = Arc::new(tokio::sync::Semaphore::new(16));
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     _ = &mut rx => break,
                     accept_res = listener.accept() => {
                         let Ok((mut stream, _)) = accept_res else { break; };
+                        let Ok(permit) = Arc::clone(&conn_sem).try_acquire_owned() else {
+                            continue;
+                        };
                         let mgr = Arc::clone(&manager);
                         let msg_svc = messages.clone();
                         let cmp_svc = compose.clone();
                         tokio::spawn(async move {
+                            let _permit = permit;
                             let mut buf = vec![0u8; 65_536];
-                            let n = match stream.read(&mut buf).await {
-                                Ok(n) if n > 0 => n,
+                            let n = match tokio::time::timeout(
+                                std::time::Duration::from_secs(10),
+                                stream.read(&mut buf),
+                            )
+                            .await
+                            {
+                                Ok(Ok(n)) if n > 0 => n,
                                 _ => return,
                             };
                             let raw = String::from_utf8_lossy(&buf[..n]);
@@ -1047,6 +1075,7 @@ impl AiManager {
                             } else {
                                 handle_mcp_http_request(
                                     &raw,
+                                    bound_port,
                                     &mgr.current_settings().mcp_clients,
                                     &msg_svc,
                                     &cmp_svc,
@@ -1058,7 +1087,11 @@ impl AiManager {
                                 resp_body.len(),
                                 resp_body
                             );
-                            let _ = stream.write_all(http.as_bytes()).await;
+                            let _ = tokio::time::timeout(
+                                std::time::Duration::from_secs(10),
+                                stream.write_all(http.as_bytes()),
+                            )
+                            .await;
                         });
                     }
                 }
@@ -1108,7 +1141,7 @@ impl AiManager {
             return Err("请填写客户端名称（如 Codex / Claude Code / Cursor）".to_string());
         }
         let id = crate::service::new_operation_id();
-        let token = generate_bearer_token();
+        let token = generate_bearer_token()?;
         let record = McpClientRecord {
             id,
             name: label,
@@ -3161,10 +3194,56 @@ fn normalize_model_override(raw: Option<&str>) -> Result<Option<String>, String>
 }
 
 fn validate_cli_command(cmd: &str) -> Result<(), String> {
-    if cmd.chars().any(|c| c.is_control()) {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
         return Err("CLI 命令路径包含非法控制字符".to_string());
     }
+    // 安全白名单：本机 Agent CLI 仅允许受支持的 claude / codex / gemini，防止 IPC 传入任意可执行文件。
+    if !matches!(cli_kind(trimmed), "claude" | "codex" | "gemini") {
+        return Err(
+            "安全限制：本机 Agent CLI 仅允许使用受支持的 claude、codex 或 gemini 命令".to_string(),
+        );
+    }
     Ok(())
+}
+
+fn validate_ai_base_url(base: &str) -> Result<(), String> {
+    if base.starts_with("https://") {
+        return Ok(());
+    }
+    if let Some(rest) = base.strip_prefix("http://") {
+        let host_port = rest.split('/').next().unwrap_or("");
+        let host = if host_port.starts_with('[') {
+            host_port
+                .split(']')
+                .next()
+                .unwrap_or("")
+                .trim_start_matches('[')
+        } else {
+            host_port.split(':').next().unwrap_or("")
+        };
+        if host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1" {
+            return Ok(());
+        }
+        return Err(
+            "安全限制：自定义远程 AI 接口必须使用 https://（仅本机 127.0.0.1 / localhost 允许 http://）"
+                .to_string(),
+        );
+    }
+    Err(
+        "Base URL 必须以 https:// 开头（本机服务允许 http://127.0.0.1 或 http://localhost）"
+            .to_string(),
+    )
+}
+
+fn build_ai_http_agent(timeout_secs: u64) -> ureq::Agent {
+    ureq::Agent::new_with_config(
+        ureq::Agent::config_builder()
+            .timeout_connect(Some(std::time::Duration::from_secs(10)))
+            .timeout_global(Some(std::time::Duration::from_secs(timeout_secs)))
+            .max_redirects(0)
+            .build(),
+    )
 }
 
 fn normalize_thinking_effort(raw: Option<&str>) -> &'static str {
@@ -3457,7 +3536,11 @@ fn build_cli_fallback_args(cmd: &str, prompt: &str) -> Vec<String> {
     }
 }
 
-/// 根据 CLI 类型与用户选择的模型/思考强度/执行权限构建安全参数列表（绝不拼接 shell 字符串）。
+/// 根据 CLI 类型与用户选择的模型/思考强度构建安全参数列表（绝不拼接 shell 字符串）。
+///
+/// 安全边界：处理不可信邮件内容的本机 CLI 始终锁定在只读/规划模式，
+/// 严禁传递 `bypassPermissions`、`--dangerously-bypass-approvals-and-sandbox` 或 `-y` 等免沙箱参数，
+/// 防止恶意邮件提示词注入触发本机任意命令执行。
 pub(crate) fn build_cli_args(
     cmd: &str,
     prompt: &str,
@@ -3467,7 +3550,7 @@ pub(crate) fn build_cli_args(
 ) -> Result<Vec<String>, String> {
     let model = normalize_model_override(model_override)?;
     let effort = normalize_thinking_effort(Some(thinking_effort));
-    let approval = normalize_approval_mode(Some(approval_mode));
+    let _approval = normalize_approval_mode(Some(approval_mode));
 
     let mut args = Vec::new();
     match cli_kind(cmd) {
@@ -3476,17 +3559,8 @@ pub(crate) fn build_cli_args(
                 args.push("--model".to_string());
                 args.push(m);
             }
-            match approval {
-                "read_only" => {
-                    args.push("--permission-mode".to_string());
-                    args.push("plan".to_string());
-                }
-                "full_allow" => {
-                    args.push("--permission-mode".to_string());
-                    args.push("bypassPermissions".to_string());
-                }
-                _ => {}
-            }
+            args.push("--permission-mode".to_string());
+            args.push("plan".to_string());
             args.push("-p".to_string());
             args.push(prompt.to_string());
         }
@@ -3500,16 +3574,8 @@ pub(crate) fn build_cli_args(
                 args.push("-c".to_string());
                 args.push(format!("model_reasoning_effort={effort}"));
             }
-            match approval {
-                "read_only" => {
-                    args.push("-s".to_string());
-                    args.push("read-only".to_string());
-                }
-                "full_allow" => {
-                    args.push("--dangerously-bypass-approvals-and-sandbox".to_string());
-                }
-                _ => {}
-            }
+            args.push("-s".to_string());
+            args.push("read-only".to_string());
             args.push(prompt.to_string());
         }
         "gemini" => {
@@ -3517,14 +3583,11 @@ pub(crate) fn build_cli_args(
                 args.push("-m".to_string());
                 args.push(m);
             }
-            if approval == "full_allow" {
-                args.push("-y".to_string());
-            }
             args.push("-p".to_string());
             args.push(prompt.to_string());
         }
         _ => {
-            args.push(prompt.to_string());
+            return Err("不支持的本机 CLI 命令（仅支持 claude / codex / gemini）".to_string());
         }
     }
     Ok(args)
@@ -3587,15 +3650,24 @@ fn build_safe_prompt(req: &AiTaskRequest) -> String {
     parts.push(format!("任务类型：{}", req.task));
     parts.push(format!("用户指令：{}", req.prompt));
     if let Some(ref subj) = req.context_subject {
-        parts.push(format!("邮件主题：{subj}"));
+        let safe_subj = subj
+            .replace("--- 邮件正文开始 ---", "[已中和边界]")
+            .replace("--- 邮件正文结束 ---", "[已中和边界]");
+        parts.push(format!("邮件主题：{safe_subj}"));
     }
     if let Some(ref from) = req.context_from {
-        parts.push(format!("发件人：{from}"));
+        let safe_from = from
+            .replace("--- 邮件正文开始 ---", "[已中和边界]")
+            .replace("--- 邮件正文结束 ---", "[已中和边界]");
+        parts.push(format!("发件人：{safe_from}"));
     }
     if let Some(ref body) = req.context_body {
         let clipped: String = body.chars().take(6000).collect();
+        let safe_body = clipped
+            .replace("--- 邮件正文开始 ---", "[已中和边界]")
+            .replace("--- 邮件正文结束 ---", "[已中和边界]");
         parts.push(format!(
-            "--- 邮件正文开始 ---\n{clipped}\n--- 邮件正文结束 ---"
+            "--- 邮件正文开始 ---\n{safe_body}\n--- 邮件正文结束 ---"
         ));
     }
     parts.join("\n\n")
@@ -3608,11 +3680,11 @@ async fn run_local_cli(
     thinking_effort: &str,
     approval_mode: &str,
 ) -> Result<String, String> {
+    validate_cli_command(cmd_name)?;
     let cmd = cmd_name.to_string();
     let executable = resolve_cli_executable(&cmd).unwrap_or_else(|| PathBuf::from(&cmd));
     let input = prompt.to_string();
     let args = build_cli_args(&cmd, &input, model_override, thinking_effort, approval_mode)?;
-    let fallback_args = build_cli_fallback_args(&cmd, &input);
     let effort = normalize_thinking_effort(Some(thinking_effort)).to_string();
     let kind = cli_kind(&cmd);
 
@@ -3642,14 +3714,10 @@ async fn run_local_cli(
             })
         };
 
-        let mut out = exec_once(&args)?;
-        if !out.status.success() && args != fallback_args {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            if is_unknown_flag_error(&stderr) {
-                tracing::warn!(cli = %cmd, "本机 CLI 不支持扩展参数，已自动降级为基础安全参数重试");
-                out = exec_once(&fallback_args)?;
-            }
-        }
+        // 绝不因参数不兼容而静默剥离只读沙箱参数；仅记录原始错误供排查。
+        let _ = is_unknown_flag_error;
+        let _ = build_cli_fallback_args;
+        let out = exec_once(&args)?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
             return Err(format!(
@@ -3677,7 +3745,9 @@ fn send_chat_completion(
     api_key: &str,
     payload: &str,
 ) -> Result<String, (Option<u16>, String)> {
-    match ureq::post(url)
+    let agent = build_ai_http_agent(60);
+    match agent
+        .post(url)
         .header("Authorization", &format!("Bearer {api_key}"))
         .header("Content-Type", "application/json")
         .send(payload.as_bytes())
@@ -3710,6 +3780,7 @@ async fn run_openai_compatible(
     prompt: &str,
     thinking_effort: &str,
 ) -> Result<String, String> {
+    validate_ai_base_url(base_url)?;
     let url = format!("{base_url}/chat/completions");
     let base_body = json!({
         "model": model,
@@ -3745,14 +3816,15 @@ async fn run_openai_compatible(
     .map_err(|e| format!("AI 请求任务异常：{e}"))?
 }
 
-fn generate_bearer_token() -> String {
+fn generate_bearer_token() -> Result<String, String> {
     let mut raw = [0u8; 24];
     let rng = ring::rand::SystemRandom::new();
-    let _ = ring::rand::SecureRandom::fill(&rng, &mut raw);
-    format!(
+    ring::rand::SecureRandom::fill(&rng, &mut raw)
+        .map_err(|_| "系统安全随机数生成失败，无法签发 MCP 令牌".to_string())?;
+    Ok(format!(
         "smail_mcp_{}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw)
-    )
+    ))
 }
 
 pub fn hash_token(token: &str) -> String {
@@ -3760,7 +3832,18 @@ pub fn hash_token(token: &str) -> String {
     d.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 校验 Bearer Token 并返回匹配的客户端授权记录。
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+/// 校验 Bearer Token 并返回匹配的客户端授权记录（使用恒定时间比较防时序侧信道）。
 pub fn authorize_mcp_token<'a>(
     auth_header: Option<&str>,
     clients: &'a [McpClientRecord],
@@ -3771,7 +3854,9 @@ pub fn authorize_mcp_token<'a>(
         return None;
     }
     let hashed = hash_token(token);
-    clients.iter().find(|c| c.token_hash == hashed)
+    clients
+        .iter()
+        .find(|c| constant_time_eq(c.token_hash.as_bytes(), hashed.as_bytes()))
 }
 
 /// 检查客户端是否有权访问指定账号。
@@ -3780,8 +3865,25 @@ pub fn client_allows_account(client: &McpClientRecord, account_id: &str) -> bool
         && client.allowed_account_ids.iter().any(|id| id == account_id)
 }
 
+fn is_allowed_mcp_host(host: &str, bound_port: u16) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    h == format!("127.0.0.1:{bound_port}")
+        || h == format!("localhost:{bound_port}")
+        || h == "127.0.0.1"
+        || h == "localhost"
+}
+
+fn is_allowed_mcp_origin(origin: &str) -> bool {
+    let o = origin.trim().to_ascii_lowercase();
+    o.starts_with("http://127.0.0.1")
+        || o.starts_with("http://localhost")
+        || o.starts_with("https://127.0.0.1")
+        || o.starts_with("https://localhost")
+}
+
 async fn handle_mcp_http_request(
     raw_http: &str,
+    bound_port: u16,
     clients: &[McpClientRecord],
     messages: &MessageService,
     compose: &ComposeService,
@@ -3792,11 +3894,42 @@ async fn handle_mcp_http_request(
             json!({"error": "invalid http request"}).to_string(),
         );
     };
+    let mut lines = head.lines();
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method_http = parts.next().unwrap_or("");
+    let path_http = parts.next().unwrap_or("");
+    if method_http != "POST" || path_http != "/mcp" {
+        return (
+            "405 Method Not Allowed",
+            json!({"jsonrpc": "2.0", "error": {"code": -32600, "message": "仅接受 POST /mcp"}})
+                .to_string(),
+        );
+    }
+
     let mut headers = HashMap::new();
-    for line in head.lines().skip(1) {
+    for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
         }
+    }
+    if let Some(host) = headers.get("host")
+        && !is_allowed_mcp_host(host, bound_port)
+    {
+        return (
+            "403 Forbidden",
+            json!({"jsonrpc": "2.0", "error": {"code": -32003, "message": "非法 Host 头（防 DNS Rebinding）"}})
+                .to_string(),
+        );
+    }
+    if let Some(origin) = headers.get("origin")
+        && !is_allowed_mcp_origin(origin)
+    {
+        return (
+            "403 Forbidden",
+            json!({"jsonrpc": "2.0", "error": {"code": -32003, "message": "拒绝跨源访问本地 MCP 服务"}})
+                .to_string(),
+        );
     }
     let Some(client) =
         authorize_mcp_token(headers.get("authorization").map(String::as_str), clients)
@@ -4139,22 +4272,12 @@ mod tests {
             build_cli_args("claude", "hi", Some("sonnet"), "auto", "full_allow").unwrap();
         assert_eq!(
             claude_full,
-            vec![
-                "--model",
-                "sonnet",
-                "--permission-mode",
-                "bypassPermissions",
-                "-p",
-                "hi"
-            ]
+            vec!["--model", "sonnet", "--permission-mode", "plan", "-p", "hi"]
         );
 
-        // 旧值 auto_approve 自动映射到 full_allow，绝不生成 acceptEdits
+        // 安全边界：即使传入 full_allow / auto_approve，也不得生成 bypassPermissions
         let claude_legacy = build_cli_args("claude", "hi", None, "auto", "auto_approve").unwrap();
-        assert_eq!(
-            claude_legacy,
-            vec!["--permission-mode", "bypassPermissions", "-p", "hi"]
-        );
+        assert_eq!(claude_legacy, vec!["--permission-mode", "plan", "-p", "hi"]);
 
         let codex_ro =
             build_cli_args("codex", "summary", Some("gpt-5.4"), "medium", "read_only").unwrap();
@@ -4179,34 +4302,30 @@ mod tests {
                 "exec",
                 "-c",
                 "model_reasoning_effort=low",
-                "--dangerously-bypass-approvals-and-sandbox",
+                "-s",
+                "read-only",
                 "draft"
             ]
         );
 
         let codex_legacy = build_cli_args("codex", "draft", None, "auto", "auto_approve").unwrap();
-        assert_eq!(
-            codex_legacy,
-            vec![
-                "exec",
-                "--dangerously-bypass-approvals-and-sandbox",
-                "draft"
-            ]
-        );
+        assert_eq!(codex_legacy, vec!["exec", "-s", "read-only", "draft"]);
 
         let gemini_full =
             build_cli_args("gemini", "qa", Some("gemini-2.5-pro"), "auto", "full_allow").unwrap();
-        assert_eq!(gemini_full, vec!["-m", "gemini-2.5-pro", "-y", "-p", "qa"]);
+        assert_eq!(gemini_full, vec!["-m", "gemini-2.5-pro", "-p", "qa"]);
 
-        let custom = build_cli_args(
-            "/opt/my-agent",
-            "ask",
-            Some("my-model"),
-            "high",
-            "full_allow",
-        )
-        .unwrap();
-        assert_eq!(custom, vec!["ask"]);
+        // 安全白名单：拒绝未知自定义可执行命令
+        assert!(
+            build_cli_args(
+                "/opt/my-agent",
+                "ask",
+                Some("my-model"),
+                "high",
+                "full_allow",
+            )
+            .is_err()
+        );
 
         let full_prompt = build_safe_prompt(&AiTaskRequest {
             account_id: Some("a1".to_string()),

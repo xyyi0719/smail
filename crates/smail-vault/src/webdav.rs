@@ -25,8 +25,8 @@ use std::time::Duration;
 
 use ureq::Agent;
 
-/// WebDAV 连接参数。
-#[derive(Debug, Clone)]
+/// WebDAV 连接参数（手写脱敏 Debug，避免应用密码进入日志）。
+#[derive(Clone)]
 pub struct WebDavConfig {
     /// 服务端根地址，必须以 `https://` 开头，以 `/` 结尾。
     /// 坚果云是 `https://dav.jianguoyun.com/dav/`。
@@ -37,6 +37,17 @@ pub struct WebDavConfig {
     pub app_password: String,
     /// 远端目录（相对 base_url），如 `smail`。
     pub remote_dir: String,
+}
+
+impl std::fmt::Debug for WebDavConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebDavConfig")
+            .field("base_url", &self.base_url)
+            .field("username", &self.username)
+            .field("app_password", &"<redacted>")
+            .field("remote_dir", &self.remote_dir)
+            .finish()
+    }
 }
 
 /// 传输层错误。
@@ -96,6 +107,15 @@ impl WebDavClient {
             format!("{}/", config.base_url)
         };
         let dir = config.remote_dir.trim_matches('/');
+        if dir.contains('\\')
+            || dir
+                .split('/')
+                .any(|seg| seg == "." || seg == ".." || seg.chars().any(|c| c.is_control()))
+        {
+            return Err(WebDavError::Config(
+                "远端目录包含非法路径段（不允许 . / .. / 反斜杠或控制字符）".into(),
+            ));
+        }
         let dir_url = if dir.is_empty() {
             base_url.clone()
         } else {
@@ -106,8 +126,10 @@ impl WebDavClient {
         // 2. 必须开启 `allow_non_standard_methods(true)`：ureq 3 默认只允许 RFC 9110
         //    标准方法（GET/POST/PUT 等），会直接拒绝 WebDAV 的 `MKCOL`（报 MethodVersionMismatch），
         //    导致任何非空 `remote_dir` 的上传在发包前就失败。
+        // 3. 禁用自动重定向（max_redirects(0)），避免 Basic 认证凭据被重定向到第三方或降级到明文 HTTP。
         let agent: Agent = Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(30)))
+            .max_redirects(0)
             .allow_non_standard_methods(true)
             .build()
             .into();

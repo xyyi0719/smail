@@ -25,7 +25,7 @@ interface Props {
  */
 export default function AppLockOverlay({ locked, onUnlocked }: Props) {
   const [passcode, setPasscode] = useState("");
-  const [hasPasscode, setHasPasscode] = useState(false);
+  const [hasPasscode, setHasPasscode] = useState<boolean | null>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [authFeedback, setAuthFeedback] = useState<SystemAuthFeedbackState>("idle");
@@ -33,11 +33,15 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
   useEffect(() => {
     if (!locked) return;
     setPasscode("");
+    setHasPasscode(null);
     setError(null);
     setAuthFeedback("idle");
     void invoke<boolean>("has_app_lock_passcode")
       .then((v) => setHasPasscode(Boolean(v)))
-      .catch(() => setHasPasscode(false));
+      .catch(() => {
+        setHasPasscode(true);
+        setError("无法读取口令配置，请使用系统验证或输入本机解锁口令。");
+      });
   }, [locked]);
 
   if (!locked) return null;
@@ -83,8 +87,11 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
   };
 
   const handleVerifyPasscode = async () => {
-    if (!hasPasscode) {
+    if (hasPasscode === false) {
       onUnlocked();
+      return;
+    }
+    if (hasPasscode === null) {
       return;
     }
     if (!passcode.trim()) {
@@ -133,7 +140,7 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
           所有邮件窗口、附件与 AI 侧栏已遮挡，外部 MCP 读写已暂停（不撤销授权）。应用锁保护的是界面视图，不代表本机数据库已全盘加密。
         </p>
 
-        {hasPasscode && (
+        {hasPasscode === true && (
           <form
             className="app-lock-form"
             onSubmit={(e) => {
@@ -173,7 +180,7 @@ export default function AppLockOverlay({ locked, onUnlocked }: Props) {
             <ShieldCheck size={15} aria-hidden="true" />
             {systemAuthLabel}
           </button>
-          {!hasPasscode && (
+          {hasPasscode === false && (
             <button
               type="button"
               className="btn-primary"

@@ -1,7 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { openPath } from "@tauri-apps/plugin-opener";
 import { Download, ExternalLink, File as FileIcon, Paperclip, Search, X } from "./icons";
 import { formatAttachmentSize } from "./AttachmentPanel";
 import { detectPlatform } from "./SettingsModal";
@@ -117,7 +116,10 @@ export default function AttachmentCenterModal({
         );
       }
       if (path) {
-        await openPath(path).catch(() => undefined);
+        await invoke("open_attachment", {
+          messageId: item.messageId,
+          attachmentId: item.attachmentId,
+        });
       }
     } catch (e) {
       onError(String(e));

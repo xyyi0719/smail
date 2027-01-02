@@ -108,6 +108,23 @@ fn is_mbox_separator_line(line: &[u8]) -> bool {
     trimmed[5..].contains(&b' ')
 }
 
+/// 单个 EML / MBOX 导入文件上限（100 MiB，防超大畸形文件引发 OOM）。
+const MAX_IMPORT_FILE_BYTES: u64 = 100 * 1024 * 1024;
+
+fn read_bounded_import_file(path: &std::path::Path) -> Result<Vec<u8>, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("无法访问文件（{e}）"))?;
+    if !meta.is_file() {
+        return Err("目标不是普通文件".to_string());
+    }
+    if meta.len() > MAX_IMPORT_FILE_BYTES {
+        return Err(format!(
+            "文件体积超过单文件上限（{} MB）",
+            MAX_IMPORT_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    std::fs::read(path).map_err(|e| format!("读取失败（{e}）"))
+}
+
 /// 预览一组 EML / MBOX 文件的邮件数量、样例主题与损坏文件列表。
 pub fn preview_import_files(paths: &[String]) -> ImportPreviewDto {
     let mut file_count = 0usize;
@@ -118,9 +135,12 @@ pub fn preview_import_files(paths: &[String]) -> ImportPreviewDto {
     for path in paths {
         let p = PathBuf::from(path.trim());
         file_count += 1;
-        let Ok(bytes) = std::fs::read(&p) else {
-            corrupted_files.push(format!("{path}：无法读取文件"));
-            continue;
+        let bytes = match read_bounded_import_file(&p) {
+            Ok(b) => b,
+            Err(reason) => {
+                corrupted_files.push(format!("{path}：{reason}"));
+                continue;
+            }
         };
         let chunks = split_raw_messages(&bytes);
         if chunks.is_empty() {
@@ -282,11 +302,11 @@ pub async fn import_mail_files(
 
     for path in paths {
         let p = PathBuf::from(path.trim());
-        let bytes = match std::fs::read(&p) {
+        let bytes = match read_bounded_import_file(&p) {
             Ok(b) => b,
-            Err(e) => {
+            Err(reason) => {
                 failed_count += 1;
-                errors.push(format!("{path}：读取失败（{e}）"));
+                errors.push(format!("{path}：{reason}"));
                 continue;
             }
         };

@@ -106,6 +106,28 @@ impl KdfParams {
         if self.p_cost == 0 {
             return Err(CryptoError::InvalidParams("p_cost 不能为 0".into()));
         }
+        // 上界防护：阻止恶意密文头部构造超大 Argon2 参数导致 OOM 或长时间卡死。
+        const MAX_M_COST_KIB: u32 = 256 * 1024; // 256 MiB
+        const MAX_T_COST: u32 = 128;
+        const MAX_P_COST: u32 = 8;
+        if self.m_cost > MAX_M_COST_KIB {
+            return Err(CryptoError::InvalidParams(format!(
+                "m_cost {} 超过安全上限 {MAX_M_COST_KIB} KiB",
+                self.m_cost
+            )));
+        }
+        if self.t_cost > MAX_T_COST {
+            return Err(CryptoError::InvalidParams(format!(
+                "t_cost {} 超过安全上限 {MAX_T_COST}",
+                self.t_cost
+            )));
+        }
+        if self.p_cost > MAX_P_COST {
+            return Err(CryptoError::InvalidParams(format!(
+                "p_cost {} 超过安全上限 {MAX_P_COST}",
+                self.p_cost
+            )));
+        }
 
         Ok(())
     }

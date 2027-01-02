@@ -15,7 +15,7 @@
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, vi } from "vitest";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { clearAllToasts } from "../toast";
 
 // 不开这个开关，React 19 的 `act(...)` 会警告「当前测试环境不支持 act」。
@@ -34,6 +34,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(async () => undefined),
   openPath: vi.fn(async () => undefined),
+  revealItemInDir: vi.fn(async () => undefined),
 }));
 
 interface ConsoleRecord {
@@ -58,6 +59,8 @@ beforeEach(() => {
   vi.mocked(openUrl).mockResolvedValue(undefined);
   vi.mocked(openPath).mockReset();
   vi.mocked(openPath).mockResolvedValue(undefined);
+  vi.mocked(revealItemInDir).mockReset();
+  vi.mocked(revealItemInDir).mockResolvedValue(undefined);
 
   const errorSpy = vi
     .spyOn(console, "error")
