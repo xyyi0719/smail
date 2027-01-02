@@ -16,6 +16,11 @@ import type {
   TestNotificationResult,
 } from "../types";
 
+const DND_HOURS = Array.from({ length: 24 }, (_, hour) => ({
+  hour,
+  label: `${String(hour).padStart(2, "0")}:00`,
+}));
+
 const PERMISSION_LABELS: Record<NotificationPermissionStatus, string> = {
   granted: "已开启",
   denied: "未授权（请在系统设置中开启 Smail 通知）",
@@ -198,11 +203,6 @@ export default function NotificationsPanel({
           <div className="settings-switch-row" data-testid="notifications-master-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">接收新邮件通知</div>
-              {!masterEnabled && (
-                <div className="settings-row-desc">
-                  已静音全部提醒，收信同步不受影响。
-                </div>
-              )}
             </div>
             <button
               type="button"
@@ -228,16 +228,13 @@ export default function NotificationsPanel({
             <section className="settings-group">
               <div className="settings-switch-row">
                 <div className="settings-row-copy">
-                  <div className="settings-row-title">开启勿扰时段（支持跨夜）</div>
-                  <div className="settings-row-desc">
-                    勿扰期内静音，结束后不补弹积压通知。
-                  </div>
+                  <div className="settings-row-title">勿扰时段</div>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={cfg.dndEnabled}
-                  aria-label="开启勿扰时段"
+                  aria-label="勿扰时段"
                   data-testid="dnd-toggle-switch"
                   className={
                     cfg.dndEnabled ? "settings-switch settings-switch-on" : "settings-switch"
@@ -254,30 +251,38 @@ export default function NotificationsPanel({
                     <div className="settings-row-copy">
                       <div className="settings-row-title">勿扰时间范围</div>
                     </div>
-                    <div className="ai-inline-row">
-                      <input
-                        type="number"
-                        min={0}
-                        max={23}
-                        className="settings-input settings-input-compact"
-                        aria-label="勿扰开始小时"
-                        value={cfg.dndStartHour}
+                    <div className="dnd-time-range">
+                      <select
+                        className="settings-select dnd-time-select"
+                        aria-label="勿扰开始时间"
+                        data-testid="dnd-start-select"
+                        value={String(cfg.dndStartHour)}
                         onChange={(e) =>
                           update({ ...cfg, dndStartHour: Number(e.target.value) % 24 })
                         }
-                      />
-                      <span>至</span>
-                      <input
-                        type="number"
-                        min={0}
-                        max={23}
-                        className="settings-input settings-input-compact"
-                        aria-label="勿扰结束小时"
-                        value={cfg.dndEndHour}
+                      >
+                        {DND_HOURS.map((item) => (
+                          <option key={item.hour} value={String(item.hour)}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="dnd-time-sep">至</span>
+                      <select
+                        className="settings-select dnd-time-select"
+                        aria-label="勿扰结束时间"
+                        data-testid="dnd-end-select"
+                        value={String(cfg.dndEndHour)}
                         onChange={(e) =>
                           update({ ...cfg, dndEndHour: Number(e.target.value) % 24 })
                         }
-                      />
+                      >
+                        {DND_HOURS.map((item) => (
+                          <option key={item.hour} value={String(item.hour)}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 
@@ -304,7 +309,6 @@ export default function NotificationsPanel({
               <div className="settings-switch-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">锁屏时隐藏邮件正文摘要</div>
-                  <div className="settings-row-desc">锁屏仅显示未读数量。</div>
                 </div>
                 <button
                   type="button"
@@ -333,7 +337,6 @@ export default function NotificationsPanel({
                 <div className="settings-action-row">
                   <div className="settings-row-copy">
                     <div className="settings-row-title">暂无邮箱账号</div>
-                    <div className="settings-row-desc">添加邮箱后可为每个账号单独配置提醒与角标策略。</div>
                   </div>
                 </div>
               ) : (
@@ -393,9 +396,6 @@ export default function NotificationsPanel({
               <div className="settings-action-row settings-action-row-stack">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">VIP 发件人</div>
-                  <div className="settings-row-desc">
-                    「仅 VIP」账号与勿扰例外会放行。
-                  </div>
                   <div className="ai-inline-row">
                     <input
                       type="email"
@@ -454,9 +454,6 @@ export default function NotificationsPanel({
                     <span data-testid="notification-permission-status">
                       {permissionLabel}
                     </span>
-                  </div>
-                  <div className="settings-row-desc">
-                    前台仅弹应用内气泡，后台才发系统通知，互不重复。
                   </div>
                   <div className="ai-inline-row">
                     <button

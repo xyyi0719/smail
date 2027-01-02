@@ -17,6 +17,10 @@ export interface TauriDaemonConfig {
   folders: Array<Record<string, unknown>>;
   messages: Array<{ uid: number; flags: number } & Record<string, unknown>>;
   body: Record<string, unknown>;
+  /** 可选：按 uid 返回不同正文（供多封展示截图使用）。 */
+  bodiesByUid?: Record<number, Record<string, unknown>>;
+  /** 可选：按 messageId 返回附件列表。 */
+  attachmentsByMessageId?: Record<string, Array<Record<string, unknown>>>;
   /** `send_message` 返回的状态；默认 `sent`。 */
   sendState?: "sent" | "uncertain" | "failed";
 }
@@ -82,14 +86,55 @@ export function installDaemon(config: TauriDaemonConfig): void {
     get_dkim_config: () => null,
     // 附件列表：fixtures 里的邮件没有附件，返回空数组。
     // 缺这个桩会让正文上方出现一条红色「附件：…」报错。
-    list_attachments: () => [],
+    list_attachments: (args) => {
+      const mid = String(args.messageId ?? "");
+      return config.attachmentsByMessageId?.[mid] ?? [];
+    },
     app_info: () => ({
       name: "Smail",
-      version: "0.1.0",
+      version: "0.5.2",
       platform: "e2e",
       dataDir: null,
     }),
     list_folders: () => config.folders,
+    list_unified_inbox: () => config.messages.map((one) => ({ ...one })),
+    get_domain_avatar: () => null,
+    get_ai_settings: () => ({
+      enabled: true,
+      mcpEnabled: false,
+      mcpPort: 0,
+      provider: "local_cli",
+      cliCommand: "codex",
+      apiBaseUrl: "",
+      apiModel: "",
+      hasApiKey: false,
+      allowedAccountIds: [],
+      mcpClients: [],
+      usageRecords: [],
+    }),
+    vault_connection_status: () => ({
+      connected: false,
+      persisted: false,
+      baseUrl: null,
+      username: null,
+      remoteDir: null,
+    }),
+    get_notification_permission_status: () => "granted",
+    request_notification_permission: () => "granted",
+    set_app_background: () => undefined,
+    has_app_lock_passcode: () => false,
+    set_app_lock_state: (args) => Boolean(args.locked),
+    update_live_activity_status: () => undefined,
+    list_briefing_messages: () => ({
+      messages: [],
+      coveredAccountIds: [],
+      unsyncedAccountIds: [],
+      excludedUnauthorizedCount: 0,
+      totalScanned: 0,
+      usingAllLocalAccounts: true,
+    }),
+    list_account_aliases: () => [],
+    list_all_attachments: () => [],
     list_starred_messages: () =>
       config.messages
         .filter((one) => {
@@ -151,7 +196,10 @@ export function installDaemon(config: TauriDaemonConfig): void {
           };
         });
     },
-    open_message: () => config.body,
+    open_message: (args) => {
+      const uid = Number(args.uid ?? 0);
+      return config.bodiesByUid?.[uid] ?? config.body;
+    },
     set_message_flag: (args) => {
       const uid = Number(args.uid);
       const message = messages.find((one) => one.uid === uid) as
@@ -304,6 +352,10 @@ export function installDaemon(config: TauriDaemonConfig): void {
     "plugin:event|unlisten": () => undefined,
     // 「用文件管理器打开」。真插件会拉起文件管理器，这里只记账。
     "plugin:opener|open_path": (args) => {
+      daemon.opened.push(String(args.path ?? ""));
+      return undefined;
+    },
+    "plugin:opener|reveal_item_in_dir": (args) => {
       daemon.opened.push(String(args.path ?? ""));
       return undefined;
     },

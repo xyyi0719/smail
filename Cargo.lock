@@ -4457,6 +4457,7 @@ dependencies = [
  "serde_json",
  "smail-api",
  "smail-core",
+ "smail-crypto",
  "smail-dkim",
  "smail-message",
  "smail-protocol-imap",

@@ -187,9 +187,6 @@ export default function StoragePanel({
               <div className="settings-row-title">
                 本机总占用：{usage ? formatBytes(usage.totalBytes) : loading ? "统计中…" : "—"}
               </div>
-              <div className="settings-row-desc">
-                仅释放本机缓存，不删服务器邮件、草稿、本地归档或另存文件。
-              </div>
             </div>
             <button
               type="button"
@@ -261,12 +258,6 @@ export default function StoragePanel({
       <div className="settings-block">
         <h4 className="settings-group-label">邮箱服务器容量</h4>
         <section className="settings-group">
-          <div className="settings-kv-row">
-            <span className="settings-kv-key">说明</span>
-            <span className="settings-kv-val">
-              清理本机缓存不释放服务器配额；需删减或归档旧邮件。
-            </span>
-          </div>
           {quotaRows.length === 0 ? (
             <div className="settings-kv-row">
               <span className="settings-kv-key">暂无账号</span>
@@ -300,9 +291,6 @@ export default function StoragePanel({
               <div className="settings-row-title">
                 累计调用 {aiUsage?.totalRequests ?? 0} 次 · 约{" "}
                 {(aiUsage?.totalEstimatedTokens ?? 0).toLocaleString()} Tokens（估算）
-              </div>
-              <div className="settings-row-desc">
-                仅统计次数与估算值，不记录正文、提示词或密钥。
               </div>
             </div>
             <button

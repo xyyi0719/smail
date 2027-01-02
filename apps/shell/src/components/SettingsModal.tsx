@@ -790,6 +790,7 @@ export default function SettingsModal({
                             key={item.id}
                             type="button"
                             className="settings-mob-menu-row"
+                            aria-label={`进入${item.label}`}
                             data-testid={`settings-mob-entry-${item.id}`}
                             onClick={() => switchTab(item.id)}
                           >
@@ -801,9 +802,6 @@ export default function SettingsModal({
                             </span>
                             <span className="settings-mob-menu-copy">
                               <span className="settings-mob-menu-title">{item.label}</span>
-                              {item.subtitle && (
-                                <span className="settings-mob-menu-sub">{item.subtitle}</span>
-                              )}
                             </span>
                             <span className="settings-mob-menu-right">
                               {item.id === "accounts" && accounts.length > 0 && (

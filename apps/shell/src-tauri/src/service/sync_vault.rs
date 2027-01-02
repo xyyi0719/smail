@@ -383,7 +383,8 @@ impl SyncVaultService {
         if options.merge_remote
             && let Ok(Some(remote_payload)) = self.fetch_remote_payload(dav, passphrase).await
         {
-            final_app_settings = merge_app_settings(remote_payload.app_settings, final_app_settings);
+            final_app_settings =
+                merge_app_settings(remote_payload.app_settings, final_app_settings);
             for g in remote_payload.groups {
                 let trimmed = g.trim();
                 if !trimmed.is_empty() && !merged_groups.iter().any(|x| x == trimmed) {

@@ -993,9 +993,6 @@ export default function VaultSyncPanel({
                 )}
               </span>
             </div>
-            <p className="vault-hero-desc">
-              端到端加密同步账户配置与授权码至 WebDAV。
-            </p>
           </div>
           {(status || conn?.connected) && (
             <button
@@ -1799,9 +1796,6 @@ export default function VaultSyncPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">目标账号</div>
-              <div className="settings-row-desc">
-                导入邮件仅存于本机「本地归档」，不上传服务器。
-              </div>
             </div>
             <select
               className="settings-select"
@@ -1826,9 +1820,6 @@ export default function VaultSyncPanel({
           <div className="settings-action-row">
             <div className="settings-row-copy">
               <div className="settings-row-title">导入邮件（.eml / .mbox）</div>
-              <div className="settings-row-desc">
-                自动去重，损坏文件单独提示。
-              </div>
             </div>
             <button
               type="button"
@@ -1887,9 +1878,6 @@ export default function VaultSyncPanel({
           <div className="settings-action-row settings-action-row-stack">
             <div className="settings-row-copy">
               <div className="settings-row-title">导出邮件（.mbox）</div>
-              <div className="settings-row-desc">
-                仅导出邮件内容，不含授权码或应用配置。
-              </div>
               <div className="ai-inline-row">
                 <select
                   className="settings-select"

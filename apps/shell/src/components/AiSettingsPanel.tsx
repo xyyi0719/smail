@@ -863,7 +863,6 @@ export default function AiSettingsPanel({
               <div className="settings-action-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">监听端口</div>
-                  <div className="settings-row-desc">填 0 自动分配，保存后自动重启生效。</div>
                 </div>
                 <div className="ais-row-inline">
                   <input
@@ -891,9 +890,6 @@ export default function AiSettingsPanel({
               <div className="settings-action-row settings-action-row-stack">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">创建客户端授权</div>
-                  <div className="settings-row-desc">
-                    支持只读或写草稿权限，按邮箱隔离并可随时撤销。
-                  </div>
 
                   <div className="ais-row-inline">
                     <input
@@ -1627,7 +1623,6 @@ export default function AiSettingsPanel({
               <div className="settings-action-row settings-action-row-stack">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">允许 AI 与本机侧栏访问的邮箱</div>
-                  <div className="settings-row-desc">仅勾选账号参与 AI 功能。</div>
                   {accounts.length === 0 ? (
                     <div className="ais-field-hint">暂无已添加邮箱账号。</div>
                   ) : (
@@ -1659,7 +1654,6 @@ export default function AiSettingsPanel({
               <div className="settings-switch-row">
                 <div className="settings-row-copy">
                   <div className="settings-row-title">允许带入附件元数据</div>
-                  <div className="settings-row-desc">默认关闭，开启会增加 Token 消耗。</div>
                 </div>
                 <button
                   type="button"

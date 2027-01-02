@@ -219,9 +219,6 @@ export default function ProxyPanel({ onStatusChange }: Props = {}) {
                 {statusText}
               </span>
             </div>
-            <p className="vault-hero-desc">
-              支持 SOCKS5 / HTTP / HTTPS 隧道代理，保存后立即生效。
-            </p>
           </div>
         </div>
       </section>
