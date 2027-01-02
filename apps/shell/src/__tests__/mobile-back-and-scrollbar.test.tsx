@@ -1,6 +1,6 @@
 // @ts-expect-error type error without @types/node package
 import { readFileSync } from "node:fs";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
@@ -116,7 +116,7 @@ describe("桌面滚动条稳定与 Android 返回键栈验收", () => {
     expect(handleBack()).toBe(false);
   });
 
-  it("移动端设置页支持正文左右滑动切换页面，并支持展开 3 列全部分类网格且返回键优先收起网格", async () => {
+  it("移动端点击右下角设置先进入一级设置菜单，进入二级后不展示横向切换栏且返回键逐级回退", async () => {
     const origWidth = window.innerWidth;
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
     try {
@@ -137,56 +137,22 @@ describe("桌面滚动条稳定与 Android 返回键栈验收", () => {
         expect(screen.getByRole("button", { name: "账户与设置" })).toBeInTheDocument();
       });
 
-      // 打开设置（默认落在第 1 项「账户」）
+      // 点击设置应先落在保留底部 Dock 的一级设置菜单
       fireEvent.click(screen.getByRole("button", { name: "账户与设置" }));
       await waitFor(() => {
-        expect(screen.getByTestId("settings-mob-pager")).toHaveTextContent("1/9");
+        expect(screen.getByTestId("settings-mob-menu")).toBeInTheDocument();
+        expect(screen.getByTestId("settings-mob-dock")).toBeInTheDocument();
       });
+      const modal = document.querySelector(".settings-modal") as HTMLElement;
+      expect(modal.dataset.mobLevel).toBe("menu");
 
-      const body = document.querySelector(".settings-body") as HTMLElement;
-      expect(body).toBeTruthy();
-
-      // 向左滑动（dx = -110）应切到第 2 项「通用」
-      fireEvent.touchStart(body, {
-        touches: [{ clientX: 280, clientY: 200 }],
-        changedTouches: [{ clientX: 280, clientY: 200 }],
-      });
-      fireEvent.touchMove(body, {
-        touches: [{ clientX: 170, clientY: 205 }],
-        changedTouches: [{ clientX: 170, clientY: 205 }],
-      });
-      fireEvent.touchEnd(body, { changedTouches: [{ clientX: 170, clientY: 205 }] });
+      // 点入「通用」进入二级页：隐藏底栏、无页码与横向切页，返回键退回一级设置菜单
+      fireEvent.click(screen.getByTestId("settings-mob-entry-general"));
       await waitFor(() => {
-        expect(screen.getByTestId("settings-mob-pager")).toHaveTextContent("2/9");
+        expect(modal.dataset.mobLevel).toBe("detail");
       });
-
-      // 向右滑动（dx = +110）应滑回第 1 项「账户」
-      fireEvent.touchStart(body, {
-        touches: [{ clientX: 120, clientY: 200 }],
-        changedTouches: [{ clientX: 120, clientY: 200 }],
-      });
-      fireEvent.touchMove(body, {
-        touches: [{ clientX: 230, clientY: 205 }],
-        changedTouches: [{ clientX: 230, clientY: 205 }],
-      });
-      fireEvent.touchEnd(body, { changedTouches: [{ clientX: 230, clientY: 205 }] });
-      await waitFor(() => {
-        expect(screen.getByTestId("settings-mob-pager")).toHaveTextContent("1/9");
-      });
-
-      // 展开 3 列全部分类网格，按 Android 返回键应先收起网格而不是直接关闭设置
-      fireEvent.click(screen.getByTestId("settings-mob-grid-toggle"));
-      expect(screen.getByTestId("settings-mob-grid")).toBeInTheDocument();
-
-      let handled = false;
-      act(() => {
-        handled =
-          (window as Window & { __smailHandleBack?: () => boolean }).__smailHandleBack?.() ??
-          false;
-      });
-      expect(handled).toBe(true);
-      expect(screen.queryByTestId("settings-mob-grid")).toBeNull();
-      expect(screen.getByTestId("settings-mob-pager")).toBeInTheDocument();
+      expect(screen.queryByTestId("settings-mob-dock")).toBeNull();
+      expect(screen.queryByTestId("settings-mob-pager")).toBeNull();
 
       // 移动端点击 <select> 应弹出自定义底部选择 Sheet，选中后回写并触发变更
       const select = document.querySelector(".settings-modal select") as HTMLSelectElement | null;
@@ -198,7 +164,8 @@ describe("桌面滚动条稳定与 Android 返回键栈验收", () => {
         await waitFor(() => {
           expect(screen.getByTestId("mobile-select-sheet")).toBeInTheDocument();
         });
-        const optBtn = screen
+        const sheet = screen.getByTestId("mobile-select-sheet");
+        const optBtn = within(sheet)
           .getAllByRole("option")
           .find((el) => el.textContent === select.options[1]?.textContent);
         if (optBtn) {
@@ -209,6 +176,19 @@ describe("桌面滚动条稳定与 Android 返回键栈验收", () => {
           expect(nextVal).toBeTruthy();
         }
       }
+
+      // 按 Android 返回键应先退回一级设置菜单（恢复底栏）
+      let handled = false;
+      act(() => {
+        handled =
+          (window as Window & { __smailHandleBack?: () => boolean }).__smailHandleBack?.() ??
+          false;
+      });
+      expect(handled).toBe(true);
+      await waitFor(() => {
+        expect(modal.dataset.mobLevel).toBe("menu");
+        expect(screen.getByTestId("settings-mob-dock")).toBeInTheDocument();
+      });
     } finally {
       Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true });
     }

@@ -163,9 +163,11 @@ export function applyAppearance(prefs: Partial<AppearancePrefs>): void {
     root.dataset.glass = "true";
   } else {
     delete root.dataset.glass;
+    delete root.dataset.glassNative;
+    delete root.dataset.glassAmbient;
   }
 
-  const nextNativeKey = full.glass ? `on:${full.theme}` : "off";
+  const nextNativeKey = full.glass ? `on:${full.theme}` : `off:${full.theme}`;
   if (nextNativeKey !== lastNativeGlassKey) {
     lastNativeGlassKey = nextNativeKey;
     try {
@@ -174,9 +176,29 @@ export function applyAppearance(prefs: Partial<AppearancePrefs>): void {
           enabled: full.glass,
           theme: full.theme,
         }),
-      ).catch(() => undefined);
+      )
+        .then((nativeSupported) => {
+          if (!full.glass) return;
+          if (nativeSupported) {
+            root.dataset.glassNative = "true";
+            delete root.dataset.glassAmbient;
+          } else {
+            root.dataset.glassAmbient = "true";
+            delete root.dataset.glassNative;
+          }
+        })
+        .catch(() => {
+          if (full.glass) {
+            root.dataset.glassAmbient = "true";
+            delete root.dataset.glassNative;
+          }
+        });
     } catch {
-      // 浏览器预览或无原生桥接时自动降级为纯 CSS 液态玻璃
+      // 浏览器预览或无原生桥接时自动启用前端大气液态玻璃层
+      if (full.glass) {
+        root.dataset.glassAmbient = "true";
+        delete root.dataset.glassNative;
+      }
     }
   }
 

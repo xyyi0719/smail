@@ -515,21 +515,23 @@ select:focus-visible {
 }
 
 /* ---- 移动端自定义底部选择器 Sheet（替代 Android 原生丑陋 select 弹窗） ---- */
-@keyframes mob-select-fade {
+@keyframes mob-select-pop {
   from {
+    transform: translateY(-4px) scale(0.98);
     opacity: 0;
   }
   to {
+    transform: translateY(0) scale(1);
     opacity: 1;
   }
 }
-@keyframes mob-select-up {
+@keyframes mob-select-pop-top {
   from {
-    transform: translateY(28px);
-    opacity: 0.85;
+    transform: translateY(4px) scale(0.98);
+    opacity: 0;
   }
   to {
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
     opacity: 1;
   }
 }
@@ -539,90 +541,58 @@ select:focus-visible {
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 120;
+  z-index: 160;
   pointer-events: auto;
-  background: rgb(15 23 42 / 42%);
-  display: flex;
-  align-items: flex-end;
-  animation: mob-select-fade 0.14s ease-out;
+  background: transparent;
 }
-.mob-select-sheet {
-  width: 100%;
-  max-height: 72vh;
-  max-height: 72dvh;
-  display: flex;
-  flex-direction: column;
-  background: var(--surface-paper);
-  border-radius: 22px 22px 0 0;
-  padding: 10px 16px calc(18px + env(safe-area-inset-bottom, 0px));
-  box-shadow: 0 -8px 30px rgb(15 23 42 / 18%);
-  animation: mob-select-up 0.18s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.mob-select-handle {
-  flex: none;
-  width: 36px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--line-strong);
-  margin: 0 auto 10px;
-}
-.mob-select-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 4px 10px;
-  border-bottom: 1px solid var(--line);
-}
-.mob-select-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-.mob-select-close {
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--wash);
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.mob-select-list {
-  flex: 1 1 auto;
-  min-height: 0;
+.mob-select-popover {
+  position: fixed;
+  z-index: 161;
   overflow-y: auto;
-  padding-top: 8px;
+  -webkit-overflow-scrolling: touch;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow-float);
+  animation: mob-select-pop 0.13s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.mob-select-popover-top {
+  animation-name: mob-select-pop-top;
 }
 .mob-select-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  min-height: 48px;
-  padding: 10px 14px;
+  min-height: 34px;
+  padding: 7px 10px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 8px;
   background: transparent;
   color: var(--text-primary);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
 }
 .mob-select-option + .mob-select-option {
   margin-top: 2px;
 }
-.mob-select-option:active {
+.mob-select-option:hover:not(:disabled) {
   background: var(--wash);
+}
+.mob-select-option:active:not(:disabled) {
+  background: var(--wash-strong);
 }
 .mob-select-option-active {
   background: var(--brand-soft);
   color: var(--brand);
   font-weight: 600;
+}
+.mob-select-option-active:hover:not(:disabled) {
+  background: var(--brand-soft);
 }
 .mob-select-option:disabled {
   opacity: 0.45;
@@ -631,10 +601,25 @@ select:focus-visible {
 .mob-select-option-label {
   flex: 1 1 auto;
   min-width: 0;
-  line-height: 1.4;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mob-select-option-check {
   flex: none;
-  margin-left: 12px;
+  margin-left: 10px;
   color: var(--brand);
+}
+@media (max-width: 760px) {
+  .mob-select-popover {
+    border-radius: 14px;
+    padding: 6px;
+  }
+  .mob-select-option {
+    min-height: 40px;
+    padding: 9px 12px;
+    font-size: 14px;
+    border-radius: 9px;
+  }
 }

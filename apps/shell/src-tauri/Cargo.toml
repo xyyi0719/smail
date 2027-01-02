@@ -23,7 +23,7 @@ tauri-build = { version = "2", features = [] }
 # 只是把它打开。必须显式写上——`tauri.conf.json` 里有 `trayIcon` 时，
 # `tauri dev/build` 会顺手把它加进命令行，但 `cargo check` / `cargo test`
 # 不经过那一步（tauri-build 的清单校验刻意把 `tray-icon` 排除在外）。
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"

@@ -1805,14 +1805,13 @@
 .message-body-html thead,
 .message-body-html tfoot,
 .message-body-html tr,
-.message-body-html td,
-.message-body-html th,
 .message-body-html div {
   min-width: 0 !important;
   max-width: 100% !important;
 }
 .message-body-html td,
 .message-body-html th {
+  max-width: 100% !important;
   vertical-align: top;
 }
 .message-body-html table[border="1"] {
@@ -3233,7 +3232,8 @@
 }
 
 /* ===========================================================================
-   液态玻璃材质（Liquid Glass / Mica 风格，正文阅读纸面保持不透明高对比）
+   液态玻璃材质（全端适配：Windows Acrylic / macOS LiquidGlass / Linux & Android 大气折射层）
+   正文阅读纸面保持不透明高对比，确保长文阅读清晰度
    =========================================================================== */
 
 html[data-glass="true"],
@@ -3243,18 +3243,25 @@ html[data-glass="true"] body,
   background: transparent;
 }
 
+/* Linux / Android / 浏览器等无系统级透明窗口桥接的端：提供细腻的大气折射底层，让毛玻璃产生真实透光层次 */
+html[data-glass="true"][data-glass-ambient="true"],
+html[data-glass="true"][data-glass-ambient="true"] body {
+  background: var(--glass-ambient-bg);
+}
+
 :root[data-glass="true"] .sidebar {
   background: var(--glass-sidebar-bg);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
   border-right: 1px solid var(--glass-border);
-  box-shadow: inset 0 1px 0 var(--glass-specular);
+  box-shadow: inset 0 1px 0 var(--glass-specular), inset -1px 0 0 rgb(255 255 255 / 18%);
 }
 
 :root[data-glass="true"] .list {
   background: var(--glass-list-bg);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-right: 1px solid var(--glass-border);
 }
 
 /* 阅读正文纸面严格保持不透明，确保长文阅读对比度与可读性 */
@@ -3267,15 +3274,22 @@ html[data-glass="true"] body,
 :root[data-glass="true"] .add-modal,
 :root[data-glass="true"] .shortcuts-dialog,
 :root[data-glass="true"] .context-menu,
-:root[data-glass="true"] .mob-sheet {
+:root[data-glass="true"] .mob-sheet,
+:root[data-glass="true"] .mob-select-popover,
+:root[data-glass="true"] .tabbar,
+:root[data-glass="true"] .mob-detail-actions {
   background: var(--glass-float-bg);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(190%);
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
   border-color: var(--glass-border);
   box-shadow: inset 0 1px 0 var(--glass-specular), var(--glass-shadow);
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  html[data-glass="true"][data-glass-ambient="true"],
+  html[data-glass="true"][data-glass-ambient="true"] body {
+    background: var(--surface-canvas);
+  }
   :root[data-glass="true"] .sidebar {
     background: var(--surface-frame);
     backdrop-filter: none;
@@ -3291,7 +3305,10 @@ html[data-glass="true"] body,
   :root[data-glass="true"] .add-modal,
   :root[data-glass="true"] .shortcuts-dialog,
   :root[data-glass="true"] .context-menu,
-  :root[data-glass="true"] .mob-sheet {
+  :root[data-glass="true"] .mob-sheet,
+  :root[data-glass="true"] .mob-select-popover,
+  :root[data-glass="true"] .tabbar,
+  :root[data-glass="true"] .mob-detail-actions {
     background: var(--surface-elevated);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
