@@ -96,6 +96,9 @@ pub struct VaultPayload {
     /// 用户显式维护的备份分组目录（可选，兼容旧版无此字段的载荷）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<String>,
+    /// 跨端同步的应用设置快照（外观、阅读、通知、发信等非敏感偏好，兼容旧版无此字段的载荷）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_settings: Option<serde_json::Value>,
     /// 全部账户配置。
     pub accounts: Vec<VaultAccount>,
 }
@@ -128,6 +131,7 @@ impl VaultPayload {
             updated_at_ms: now_ms,
             device_id: device_id.into(),
             groups: Vec::new(),
+            app_settings: None,
             accounts,
         }
     }
@@ -162,8 +166,15 @@ impl VaultPayload {
             updated_at_ms: now_ms,
             device_id: device_id.into(),
             groups: clean_groups,
+            app_settings: None,
             accounts,
         }
+    }
+
+    /// 附加跨端应用设置快照（仅包含非敏感偏好）。
+    pub fn with_app_settings(mut self, app_settings: Option<serde_json::Value>) -> Self {
+        self.app_settings = app_settings;
+        self
     }
 
     /// 序列化成明文 JSON 字节。

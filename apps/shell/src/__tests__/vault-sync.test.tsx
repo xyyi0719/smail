@@ -69,15 +69,19 @@ describe("VaultSyncPanel 云端备份状态", () => {
       expect(screen.getByTestId("vault-status-pill")).toHaveTextContent("已备份到云端");
     });
 
-    expect(invokeMock).toHaveBeenCalledWith("vault_upload", {
-      params: {
-        baseUrl: "https://dav.jianguoyun.com/dav/",
-        username: "user@example.com",
-        appPassword: "app-secret-123",
-        remoteDir: "smail",
-      },
-      passphrase: "master-pass-xyz",
-    });
+    expect(invokeMock).toHaveBeenCalledWith(
+      "vault_upload",
+      expect.objectContaining({
+        params: {
+          baseUrl: "https://dav.jianguoyun.com/dav/",
+          username: "user@example.com",
+          appPassword: "app-secret-123",
+          remoteDir: "smail",
+        },
+        passphrase: "master-pass-xyz",
+        appSettings: expect.objectContaining({ version: 1 }),
+      }),
+    );
 
     expect(screen.getByTestId("vault-status-meta")).toHaveTextContent("已上传 2 个账户（2.0 KB）");
     expect(screen.getByTestId("vault-status-meta")).toHaveTextContent(
@@ -122,14 +126,20 @@ describe("VaultSyncPanel 云端备份状态", () => {
     render(<VaultSyncPanel />);
     expect(screen.getByTestId("vault-status-pill")).toHaveTextContent("已备份到云端");
 
-    // 直接点击「上传现有设置」免密上传（已连接状态下自动隐藏底部 WebDAV 配置表单）
+    // 直接点击「上传现有设置」弹出上传选择窗，再点「确认上传」免密上传（已连接状态下自动隐藏底部 WebDAV 配置表单）
     const quickBtn = await screen.findByTestId("vault-quick-upload");
     expect(screen.queryByTestId("vault-config-form")).toBeNull();
     await user.click(quickBtn);
+    await user.click(await screen.findByTestId("vault-upload-selected-btn"));
     await waitFor(() => {
       expect(screen.getByTestId("vault-status-meta")).toHaveTextContent("已上传 3 个账户（3.0 KB）");
     });
-    expect(invokeMock).toHaveBeenCalledWith("vault_quick_upload");
+    expect(invokeMock).toHaveBeenCalledWith(
+      "vault_quick_upload",
+      expect.objectContaining({
+        appSettings: expect.objectContaining({ version: 1 }),
+      }),
+    );
 
     // 点击「退出登录」后回到未备份、清除后端凭据并重新显示 WebDAV 配置表单
     await user.click(screen.getByRole("button", { name: "退出登录" }));
@@ -247,14 +257,20 @@ describe("VaultSyncPanel 云端备份状态", () => {
     const onImported = vi.fn();
     render(<VaultSyncPanel accounts={accounts} onImported={onImported} />);
 
-    // 1. 顶部可直接看到免密「从云端拉取设置」按钮，且下方按分组展示云端具体账号
-    expect(await screen.findByTestId("vault-quick-import")).toBeInTheDocument();
+    // 1. 一级备份页清爽不平铺分组清单；点击「从云端拉取设置」弹出拉取窗口，默认全选全部云端账号
+    expect(screen.queryByTestId("vault-pull-modal")).toBeNull();
+    expect(screen.queryByTestId("vault-upload-modal")).toBeNull();
+    const pullTrigger = await screen.findByTestId("vault-quick-import");
+    await user.click(pullTrigger);
+    expect(await screen.findByTestId("vault-pull-modal")).toBeInTheDocument();
     expect(await screen.findByTestId("vault-remote-group-工作")).toBeInTheDocument();
     expect(screen.getByText("other-device@126.com")).toBeInTheDocument();
 
-    // 默认自动勾选「云端新增」的 1 个账号，点击拉取选中账号
+    // 打开时默认全选（2 个），也可切「只选新增（1）」或直接确认拉取
     const pullSelectedBtn = screen.getByTestId("vault-pull-selected-btn");
-    expect(pullSelectedBtn).toHaveTextContent("拉取选中账号（1）");
+    expect(pullSelectedBtn).toHaveTextContent("确认拉取（2）");
+    await user.click(screen.getByRole("button", { name: "只选新增（1）" }));
+    expect(pullSelectedBtn).toHaveTextContent("确认拉取（1）");
     await user.click(pullSelectedBtn);
     await waitFor(() => {
       expect(invokeMock).toHaveBeenCalledWith("vault_quick_import", {
@@ -263,8 +279,10 @@ describe("VaultSyncPanel 云端备份状态", () => {
     });
     expect(onImported).toHaveBeenCalled();
 
-    // 2. 切到「本机账号 · 分组上传」，新建分组「个人」并把 test@qq.com 分配过去，仅勾选上传 test@qq.com
-    await user.click(screen.getByTestId("vault-tab-local"));
+    // 2. 点击「上传现有设置」弹出上传选择窗（默认全选 2 个本机账号），新建分组「个人」并把 test@qq.com 分配过去，取消勾选 work@163.com 仅上传 test@qq.com
+    await user.click(screen.getByTestId("vault-quick-upload"));
+    expect(await screen.findByTestId("vault-upload-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("vault-upload-selected-btn")).toHaveTextContent("确认上传（2）");
     await user.type(screen.getByTestId("vault-new-group-input"), "个人");
     await user.click(screen.getByTestId("vault-add-group-btn"));
     await user.selectOptions(screen.getByTestId("vault-assign-group-test@qq.com"), "个人");
@@ -275,19 +293,87 @@ describe("VaultSyncPanel 云端备份状态", () => {
     const workRow = within(localPane).getByText("work@163.com").closest("label")!;
     await user.click(workRow);
     const uploadSelectedBtn = screen.getByTestId("vault-upload-selected-btn");
-    expect(uploadSelectedBtn).toHaveTextContent("上传选中账号（1）");
+    expect(uploadSelectedBtn).toHaveTextContent("确认上传（1）");
     await user.click(uploadSelectedBtn);
 
     await waitFor(() => {
-      expect(invokeMock).toHaveBeenCalledWith("vault_sync_upload", {
-        selectedEmails: ["test@qq.com"],
-        accountGroups: {
-          "work@163.com": "工作",
-          "test@qq.com": "个人",
-        },
-        groups: ["工作", "个人"],
-        mergeRemote: true,
-      });
+      expect(invokeMock).toHaveBeenCalledWith(
+        "vault_sync_upload",
+        expect.objectContaining({
+          selectedEmails: ["test@qq.com"],
+          accountGroups: {
+            "work@163.com": "工作",
+            "test@qq.com": "个人",
+          },
+          groups: ["工作", "个人"],
+          mergeRemote: true,
+          appSettings: expect.objectContaining({ version: 1 }),
+        }),
+      );
+    });
+  });
+
+  it("跨端应用设置支持随云端拉取同步生效（含外观、远程图片开关与列表列宽）", async () => {
+    const user = userEvent.setup();
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "vault_connection_status") {
+        return {
+          connected: true,
+          persisted: true,
+          baseUrl: "https://dav.jianguoyun.com/dav/",
+          username: "user@example.com",
+          remoteDir: "smail",
+        };
+      }
+      if (cmd === "vault_preview_remote") {
+        return {
+          exists: true,
+          updatedAtMs: 1_700_000_000_000,
+          groups: [],
+          hasAppSettings: true,
+          accounts: [
+            {
+              email: "a@163.com",
+              provider: "netease_163",
+              displayName: null,
+              group: null,
+              existsLocally: false,
+            },
+          ],
+        };
+      }
+      if (cmd === "vault_quick_import") {
+        return {
+          imported: 1,
+          skippedExisting: [],
+          withoutCredential: [],
+          baseUrl: "https://dav.jianguoyun.com/dav/",
+          username: "user@example.com",
+          remoteDir: "smail",
+          groups: [],
+          accountGroups: {},
+          appSettings: {
+            version: 1,
+            appearance: { theme: "dark", glass: true },
+            readingPrefs: {
+              autoLoadRemoteImages: false,
+              listPaneWidth: 420,
+            },
+          },
+        };
+      }
+      return null;
+    });
+
+    render(<VaultSyncPanel />);
+    await user.click(await screen.findByTestId("vault-quick-import"));
+    await user.click(await screen.findByTestId("vault-pull-selected-btn"));
+
+    await waitFor(() => {
+      expect(window.localStorage.getItem("smail.autoLoadRemoteImages")).toBe("false");
+      expect(window.localStorage.getItem("smail.listPaneWidth")).toBe("420");
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      expect(document.documentElement.dataset.glass).toBe("true");
     });
   });
 });

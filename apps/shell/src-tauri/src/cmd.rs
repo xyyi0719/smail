@@ -1481,12 +1481,17 @@ pub async fn vault_upload(
     state: State<'_, AppState>,
     params: WebDavParams,
     passphrase: String,
+    app_settings: Option<serde_json::Value>,
 ) -> Result<VaultUploadResult, String> {
     let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
     let device_id = device_id_for(&state);
     let dav = params.into_config();
+    let options = crate::service::sync_vault::UploadOptions {
+        app_settings,
+        ..Default::default()
+    };
     let summary = service
-        .upload(&dav, &passphrase, &device_id, current_time_ms())
+        .upload_with_options(&dav, &passphrase, &device_id, current_time_ms(), options)
         .await
         .map_err(|e| user_error(&e))?;
     let persisted = store_verified_vault_session(&state, &dav, &passphrase).await;
@@ -1510,6 +1515,8 @@ pub struct VaultImportResult {
     pub groups: Vec<String>,
     /// 云端备份中各邮箱对应的分组名（小写邮箱 → 分组名）。
     pub account_groups: std::collections::HashMap<String, String>,
+    /// 云端备份中的跨端应用设置快照。
+    pub app_settings: Option<serde_json::Value>,
 }
 
 /// 分组与选择性上传结果。
@@ -1537,6 +1544,7 @@ pub struct VaultQuickImportResult {
     pub remote_dir: String,
     pub groups: Vec<String>,
     pub account_groups: std::collections::HashMap<String, String>,
+    pub app_settings: Option<serde_json::Value>,
 }
 
 /// 加载已保存的 WebDAV 会话（先读内存缓存，未命中再查系统钥匙串）。
@@ -1580,6 +1588,7 @@ pub async fn vault_import(
         persisted,
         groups: summary.groups,
         account_groups: summary.account_groups,
+        app_settings: summary.app_settings,
     })
 }
 
@@ -1639,6 +1648,7 @@ pub async fn vault_quick_import(
         remote_dir: session.remote_dir,
         groups: summary.groups,
         account_groups: summary.account_groups,
+        app_settings: summary.app_settings,
     })
 }
 
@@ -1646,6 +1656,7 @@ pub async fn vault_quick_import(
 ///
 /// 已登录时可省略 `params` 与 `passphrase` 直接免密上传。
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn vault_sync_upload(
     state: State<'_, AppState>,
     params: Option<WebDavParams>,
@@ -1654,6 +1665,7 @@ pub async fn vault_sync_upload(
     account_groups: Option<std::collections::HashMap<String, Option<String>>>,
     groups: Option<Vec<String>>,
     merge_remote: Option<bool>,
+    app_settings: Option<serde_json::Value>,
 ) -> Result<VaultSyncUploadResult, String> {
     let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
     let device_id = device_id_for(&state);
@@ -1662,6 +1674,7 @@ pub async fn vault_sync_upload(
         account_groups: account_groups.unwrap_or_default(),
         groups: groups.unwrap_or_default(),
         merge_remote: merge_remote.unwrap_or(true),
+        app_settings,
     };
 
     match (params, passphrase) {
@@ -1733,16 +1746,22 @@ pub async fn vault_connection_status(
 #[tauri::command]
 pub async fn vault_quick_upload(
     state: State<'_, AppState>,
+    app_settings: Option<serde_json::Value>,
 ) -> Result<VaultQuickUploadResult, String> {
     let session = resolve_saved_vault_session(&state).await?;
     let service = crate::service::sync_vault::SyncVaultService::new(state.accounts.clone());
     let device_id = device_id_for(&state);
+    let options = crate::service::sync_vault::UploadOptions {
+        app_settings,
+        ..Default::default()
+    };
     let summary = service
-        .upload(
+        .upload_with_options(
             &session.to_webdav_config(),
             &session.passphrase,
             &device_id,
             current_time_ms(),
+            options,
         )
         .await
         .map_err(|e| user_error(&e))?;

@@ -191,6 +191,8 @@ pub struct UploadOptions {
     pub groups: Vec<String>,
     /// 为 `true` 时保留云端已有且不在本次上传列表中的其他账号（多设备增量同步互不覆盖）。
     pub merge_remote: bool,
+    /// 可选的跨端应用设置快照（外观、阅读、通知、发信等非敏感偏好）。
+    pub app_settings: Option<serde_json::Value>,
 }
 
 /// 远端云端备份里单个账号的**脱敏预览**（绝不含授权码）。
@@ -212,6 +214,7 @@ pub struct VaultRemotePreview {
     pub updated_at_ms: Option<i64>,
     pub groups: Vec<String>,
     pub accounts: Vec<VaultRemoteAccountPreview>,
+    pub has_app_settings: bool,
 }
 
 /// 导入结果。
@@ -228,6 +231,8 @@ pub struct ImportSummary {
     pub groups: Vec<String>,
     /// 云端备份中各邮箱对应的分组名（小写邮箱 → 分组名）。
     pub account_groups: HashMap<String, String>,
+    /// 云端备份中的跨端应用设置快照（旧版备份为 `None`）。
+    pub app_settings: Option<serde_json::Value>,
 }
 
 /// 同步服务。
@@ -274,6 +279,7 @@ impl SyncVaultService {
                 updated_at_ms: None,
                 groups: Vec::new(),
                 accounts: Vec::new(),
+                has_app_settings: false,
             });
         };
 
@@ -304,6 +310,7 @@ impl SyncVaultService {
             updated_at_ms: Some(payload.updated_at_ms),
             groups,
             accounts,
+            has_app_settings: payload.app_settings.is_some(),
         })
     }
 
@@ -370,11 +377,15 @@ impl SyncVaultService {
         let uploaded_count = selected_vault_accounts.len();
         let mut merged_groups = options.groups.clone();
         let mut final_accounts: Vec<VaultAccount> = Vec::new();
+        let mut final_app_settings = options.app_settings.clone();
 
         // 合并云端已有账号：保留另一台设备上传过但本次未勾选覆盖的账号，防止多设备互相冲掉。
         if options.merge_remote
             && let Ok(Some(remote_payload)) = self.fetch_remote_payload(dav, passphrase).await
         {
+            if final_app_settings.is_none() {
+                final_app_settings = remote_payload.app_settings;
+            }
             for g in remote_payload.groups {
                 let trimmed = g.trim();
                 if !trimmed.is_empty() && !merged_groups.iter().any(|x| x == trimmed) {
@@ -399,7 +410,8 @@ impl SyncVaultService {
         final_accounts.extend(selected_vault_accounts);
 
         let payload =
-            VaultPayload::with_groups(final_accounts.clone(), merged_groups, now_ms, device_id);
+            VaultPayload::with_groups(final_accounts.clone(), merged_groups, now_ms, device_id)
+                .with_app_settings(final_app_settings);
         let ciphertext = smail_vault::seal_payload(
             &payload,
             passphrase.as_bytes(),
@@ -565,6 +577,7 @@ impl SyncVaultService {
             without_credential,
             groups,
             account_groups,
+            app_settings: payload.app_settings,
         })
     }
 }
