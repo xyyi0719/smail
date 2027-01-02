@@ -279,10 +279,12 @@ describe("VaultSyncPanel 云端备份状态", () => {
     });
     expect(onImported).toHaveBeenCalled();
 
-    // 2. 点击「上传现有设置」弹出上传选择窗（默认全选 2 个本机账号），新建分组「个人」并把 test@qq.com 分配过去，取消勾选 work@163.com 仅上传 test@qq.com
+    // 2. 点击「上传现有设置」弹出上传选择窗（默认全选 2 个本机账号且默认收起新建分组输入框），点击「+ 新建分组」再新建分组「个人」
     await user.click(screen.getByTestId("vault-quick-upload"));
     expect(await screen.findByTestId("vault-upload-modal")).toBeInTheDocument();
     expect(screen.getByTestId("vault-upload-selected-btn")).toHaveTextContent("确认上传（2）");
+    expect(screen.queryByTestId("vault-new-group-input")).toBeNull();
+    await user.click(screen.getByTestId("vault-toggle-new-group-btn"));
     await user.type(screen.getByTestId("vault-new-group-input"), "个人");
     await user.click(screen.getByTestId("vault-add-group-btn"));
     await user.selectOptions(screen.getByTestId("vault-assign-group-test@qq.com"), "个人");

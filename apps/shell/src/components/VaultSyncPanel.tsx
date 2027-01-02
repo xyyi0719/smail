@@ -248,6 +248,7 @@ export default function VaultSyncPanel({
     loadLocalVaultGroups(),
   );
   const [newGroupInput, setNewGroupInput] = useState("");
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const groupInputRef = useRef<HTMLInputElement | null>(null);
   const modalBodyRef = useRef<HTMLDivElement | null>(null);
   const [syncDialogMode, setSyncDialogMode] = useState<"upload" | "pull" | null>(null);
@@ -259,6 +260,9 @@ export default function VaultSyncPanel({
   );
   const [selectedRemoteEmails, setSelectedRemoteEmails] = useState<string[]>([]);
   const [includeAppSettings, setIncludeAppSettings] = useState(true);
+  const isMobileOs =
+    typeof navigator !== "undefined" &&
+    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
   const setMessage = (next: { kind: "ok" | "warn" | "err"; text: string } | null) => {
     if (next) {
       showToast({
@@ -557,8 +561,10 @@ export default function VaultSyncPanel({
   }, [conn?.connected]);
 
   const openUploadDialog = () => {
-    // 每次打开上传弹窗默认全选所有本机账号，并静默同步远端分组名方便直接选用
+    // 每次打开上传弹窗默认全选所有本机账号，收起新建分组输入框，并静默同步远端分组名
     setSelectedLocalEmails(accounts.map((a) => a.email.toLowerCase()));
+    setCreatingGroup(false);
+    setNewGroupInput("");
     setSyncDialogMode("upload");
     if (conn?.connected && !remotePreview && !remoteLoading) {
       void fetchRemotePreview({ silent: true });
@@ -606,6 +612,7 @@ export default function VaultSyncPanel({
       groups: [...prev.groups, raw],
     }));
     setNewGroupInput("");
+    setCreatingGroup(false);
     if (modalBodyRef.current) {
       modalBodyRef.current.scrollTop = 0;
     }
@@ -1340,46 +1347,80 @@ export default function VaultSyncPanel({
                 <>
                   <div className="vault-modal-body" ref={modalBodyRef} data-testid="vault-local-pane">
                     <div className="vault-group-bar">
-                      <div className="vault-group-create-row">
-                        <input
-                          ref={groupInputRef}
-                          type="text"
-                          className="settings-input vault-group-input"
-                          aria-label="新建备份分组"
-                          data-testid="vault-new-group-input"
-                          placeholder="新建分组（可选，如 工作 / 个人）"
-                          value={newGroupInput}
-                          onChange={(e) => setNewGroupInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                              e.preventDefault();
-                              handleAddGroup();
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="vault-secondary-btn vault-add-group-btn"
-                          data-testid="vault-add-group-btn"
-                          onClick={handleAddGroup}
-                        >
-                          <Plus size={14} aria-hidden="true" />
-                          新建分组
-                        </button>
+                      <div className="vault-selection-bar">
+                        <span className="vault-selection-summary tabular">
+                          {accounts.length > 0
+                            ? `已选 ${selectedLocalEmails.length} / ${accounts.length} 个`
+                            : "本机暂无账号"}
+                        </span>
+                        <div className="vault-selection-ops">
+                          {!creatingGroup && (
+                            <button
+                              type="button"
+                              className="vault-link-btn"
+                              data-testid="vault-toggle-new-group-btn"
+                              onClick={() => {
+                                setCreatingGroup(true);
+                                window.setTimeout(() => groupInputRef.current?.focus(), 0);
+                              }}
+                            >
+                              + 新建分组
+                            </button>
+                          )}
+                          {accounts.length > 0 && (
+                            <button
+                              type="button"
+                              className="vault-link-btn"
+                              onClick={() =>
+                                setSelectedLocalEmails(allLocalSelected ? [] : allLocalEmails)
+                              }
+                            >
+                              {allLocalSelected ? "清空选择" : "全选"}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      {accounts.length > 0 && (
-                        <div className="vault-selection-bar">
-                          <span className="vault-selection-summary tabular">
-                            已选 {selectedLocalEmails.length} / {accounts.length} 个
-                          </span>
+                      {creatingGroup && (
+                        <div className="vault-group-create-row">
+                          <input
+                            ref={groupInputRef}
+                            type="text"
+                            className="settings-input vault-group-input"
+                            aria-label="新建备份分组"
+                            data-testid="vault-new-group-input"
+                            placeholder="输入分组名（如 工作 / 个人）"
+                            value={newGroupInput}
+                            onChange={(e) => setNewGroupInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                                handleAddGroup();
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setCreatingGroup(false);
+                                setNewGroupInput("");
+                              }
+                            }}
+                          />
                           <button
                             type="button"
-                            className="vault-link-btn"
-                            onClick={() =>
-                              setSelectedLocalEmails(allLocalSelected ? [] : allLocalEmails)
-                            }
+                            className="vault-secondary-btn vault-add-group-btn"
+                            data-testid="vault-add-group-btn"
+                            onClick={handleAddGroup}
                           >
-                            {allLocalSelected ? "清空选择" : "全选"}
+                            <Plus size={14} aria-hidden="true" />
+                            确定
+                          </button>
+                          <button
+                            type="button"
+                            className="vault-secondary-btn vault-add-group-btn"
+                            onClick={() => {
+                              setCreatingGroup(false);
+                              setNewGroupInput("");
+                            }}
+                          >
+                            取消
                           </button>
                         </div>
                       )}
@@ -1665,7 +1706,8 @@ export default function VaultSyncPanel({
       </form>
       )}
 
-      {/* #36 历史邮件 EML / MBOX 导入与导出 */}
+      {/* #36 历史邮件 EML / MBOX 导入与导出（桌面端专属；移动端聚焦云端同步） */}
+      {!isMobileOs && (
       <div className="settings-block" data-testid="mail-migration-section">
         <h4 className="settings-group-label">历史邮件迁移（EML / MBOX）</h4>
         <section className="settings-group">
@@ -1797,6 +1839,7 @@ export default function VaultSyncPanel({
           </div>
         </section>
       </div>
+      )}
 
     </div>
   );

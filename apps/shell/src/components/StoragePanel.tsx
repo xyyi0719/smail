@@ -69,6 +69,9 @@ export default function StoragePanel({
   const [aiUsage, setAiUsage] = useState<AiUsageStatsDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [clearing, setClearing] = useState<"avatars" | "attachments" | "ai" | null>(null);
+  const isMobileOs =
+    typeof navigator !== "undefined" &&
+    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
 
   const setNote = (text: string | null, kind: "ok" | "error" = "ok") => {
     if (text) {
@@ -284,7 +287,8 @@ export default function StoragePanel({
         </section>
       </div>
 
-      {/* 3. AI 用量统计 */}
+      {/* 3. AI 用量统计（桌面端专属） */}
+      {!isMobileOs && (
       <div className="settings-block">
         <h4 className="settings-group-label">AI 本机调用统计</h4>
         <section className="settings-group" data-testid="storage-ai-usage">
@@ -335,6 +339,7 @@ export default function StoragePanel({
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

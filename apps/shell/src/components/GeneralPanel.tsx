@@ -441,21 +441,23 @@ export default function GeneralPanel({
             </select>
           </div>
 
-          <div className="settings-action-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">列表密度</div>
+          {!isMobileOs && (
+            <div className="settings-action-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">列表密度</div>
+              </div>
+              <select
+                className="settings-select"
+                aria-label="列表密度"
+                data-testid="list-density-select"
+                value={appearance.density}
+                onChange={(e) => updateAppearance("density", e.target.value as ListDensity)}
+              >
+                <option value="comfortable">舒适</option>
+                <option value="compact">紧凑</option>
+              </select>
             </div>
-            <select
-              className="settings-select"
-              aria-label="列表密度"
-              data-testid="list-density-select"
-              value={appearance.density}
-              onChange={(e) => updateAppearance("density", e.target.value as ListDensity)}
-            >
-              <option value="comfortable">舒适</option>
-              <option value="compact">紧凑</option>
-            </select>
-          </div>
+          )}
 
           <div className="settings-action-row">
             <div className="settings-row-copy">
@@ -545,25 +547,27 @@ export default function GeneralPanel({
             </button>
           </div>
 
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">切换账号时自动关闭已打开的邮件</div>
-              <div className="settings-row-desc">关闭后切号仍保留当前正文，方便对照查看。</div>
+          {!isMobileOs && (
+            <div className="settings-switch-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">切换账号时自动关闭已打开的邮件</div>
+                <div className="settings-row-desc">关闭后切号仍保留当前正文，方便对照查看。</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoCloseOnSwitch}
+                aria-label="切换账号时自动关闭已打开的邮件"
+                data-testid="auto-close-account-switch"
+                className={
+                  autoCloseOnSwitch ? "settings-switch settings-switch-on" : "settings-switch"
+                }
+                onClick={handleToggleAutoCloseOnSwitch}
+              >
+                <span className="settings-switch-thumb" aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoCloseOnSwitch}
-              aria-label="切换账号时自动关闭已打开的邮件"
-              data-testid="auto-close-account-switch"
-              className={
-                autoCloseOnSwitch ? "settings-switch settings-switch-on" : "settings-switch"
-              }
-              onClick={handleToggleAutoCloseOnSwitch}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
-          </div>
+          )}
         </section>
       </div>
 
@@ -587,7 +591,9 @@ export default function GeneralPanel({
               <option value="unified">所有收件箱</option>
               <option value="account_inbox">指定账号收件箱</option>
               <option value="todo">今日待办</option>
-              {aiAvailable && <option value="briefing">今日简报（AI）</option>}
+              {!isMobileOs && aiAvailable && (
+                <option value="briefing">今日简报（AI）</option>
+              )}
             </select>
           </div>
 
@@ -671,29 +677,31 @@ export default function GeneralPanel({
             </select>
           </div>
 
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">菜单栏 / 灵动岛实时收发状态</div>
-              <div className="settings-row-desc">仅显示收发进度与数量，不暴露邮件主题与发件人。</div>
+          {!isMobileOs && (
+            <div className="settings-switch-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">菜单栏 / 灵动岛实时收发状态</div>
+                <div className="settings-row-desc">仅显示收发进度与数量，不暴露邮件主题与发件人。</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={desktopPrefs.liveActivityEnabled}
+                aria-label="菜单栏与灵动岛实时收发状态"
+                data-testid="live-activity-switch"
+                className={
+                  desktopPrefs.liveActivityEnabled
+                    ? "settings-switch settings-switch-on"
+                    : "settings-switch"
+                }
+                onClick={() =>
+                  updateDesktopPref("liveActivityEnabled", !desktopPrefs.liveActivityEnabled)
+                }
+              >
+                <span className="settings-switch-thumb" aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={desktopPrefs.liveActivityEnabled}
-              aria-label="菜单栏与灵动岛实时收发状态"
-              data-testid="live-activity-switch"
-              className={
-                desktopPrefs.liveActivityEnabled
-                  ? "settings-switch settings-switch-on"
-                  : "settings-switch"
-              }
-              onClick={() =>
-                updateDesktopPref("liveActivityEnabled", !desktopPrefs.liveActivityEnabled)
-              }
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
-          </div>
+          )}
         </section>
       </div>
 
@@ -797,34 +805,36 @@ export default function GeneralPanel({
         </section>
       </div>
 
-      <div className="settings-block">
-        <h4 className="settings-group-label">快捷键</h4>
-        <section className="settings-group">
-          <div className="settings-switch-row">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">长按修饰键显示快捷键速查</div>
-              <div className="settings-row-desc">
-                {mac
-                  ? "默认关闭，避免与 macOS 系统长按 ⌘ 快捷键浮层重叠。"
-                  : "长按左 Alt 键 0.45 秒呼出；按 ? 也可随时查看。"}
+      {!isMobileOs && (
+        <div className="settings-block">
+          <h4 className="settings-group-label">快捷键</h4>
+          <section className="settings-group">
+            <div className="settings-switch-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">长按修饰键显示快捷键速查</div>
+                <div className="settings-row-desc">
+                  {mac
+                    ? "默认关闭，避免与 macOS 系统长按 ⌘ 快捷键浮层重叠。"
+                    : "长按左 Alt 键 0.45 秒呼出；按 ? 也可随时查看。"}
+                </div>
               </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={holdShortcutEnabled}
+                aria-label="长按修饰键显示快捷键速查"
+                data-testid="hold-shortcut-switch"
+                className={
+                  holdShortcutEnabled ? "settings-switch settings-switch-on" : "settings-switch"
+                }
+                onClick={handleToggleHoldShortcut}
+              >
+                <span className="settings-switch-thumb" aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={holdShortcutEnabled}
-              aria-label="长按修饰键显示快捷键速查"
-              data-testid="hold-shortcut-switch"
-              className={
-                holdShortcutEnabled ? "settings-switch settings-switch-on" : "settings-switch"
-              }
-              onClick={handleToggleHoldShortcut}
-            >
-              <span className="settings-switch-thumb" aria-hidden="true" />
-            </button>
-          </div>
-        </section>
-      </div>
+          </section>
+        </div>
+      )}
 
       <div className="settings-block">
         <h4 className="settings-group-label">发件人头像</h4>

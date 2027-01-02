@@ -66,7 +66,7 @@ const TABS: Array<{
   {
     id: "general",
     label: "通用",
-    subtitle: "外观主题、启动页、窗口行为、应用锁、实时状态与阅读偏好",
+    subtitle: "外观主题、启动页、应用锁与阅读偏好",
     keywords:
       "通用 外观 主题 深色 浅色 字体 密度 延迟发送 撤回 头像 logo 启动页 托盘 退出 开机自启 时间格式 隐私 应用锁 锁定 touch id 灵动岛 菜单栏",
     icon: SlidersHorizontal,
@@ -277,6 +277,25 @@ export default function SettingsModal({
   feedback,
 }: Props) {
   const platform = detectPlatform();
+  const isMobileOs =
+    typeof navigator !== "undefined" &&
+    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
+  const effectiveTabs = isMobileOs
+    ? TABS.filter((t) => t.id !== "ai").map((t) =>
+        t.id === "backup"
+          ? {
+              ...t,
+              label: "备份与同步",
+              subtitle: "通过 WebDAV 端到端加密同步账户、设置与联系人",
+            }
+          : t.id === "storage"
+            ? {
+                ...t,
+                subtitle: "查看邮箱服务器容量与本机缓存占用",
+              }
+            : t,
+      )
+    : TABS;
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [navFilter, setNavFilter] = useState("");
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -394,7 +413,7 @@ export default function SettingsModal({
   }, [open, tab]);
 
   const visibleTabs = navFilter.trim()
-    ? TABS.filter((item) => {
+    ? effectiveTabs.filter((item) => {
         const q = navFilter.trim().toLowerCase();
         return (
           item.label.toLowerCase().includes(q) ||
@@ -402,9 +421,9 @@ export default function SettingsModal({
           item.keywords.toLowerCase().includes(q)
         );
       })
-    : TABS;
+    : effectiveTabs;
 
-  const currentTab = TABS.find((item) => item.id === tab) ?? TABS[0]!;
+  const currentTab = effectiveTabs.find((item) => item.id === tab) ?? effectiveTabs[0]!;
 
   const switchTab = (nextId: SettingsTab, direction?: "left" | "right") => {
     setMobileGridOpen(false);
@@ -525,7 +544,7 @@ export default function SettingsModal({
                   setNavFilter(q);
                   const trimmed = q.trim().toLowerCase();
                   if (trimmed) {
-                    const matched = TABS.filter(
+                    const matched = effectiveTabs.filter(
                       (item) =>
                         item.label.toLowerCase().includes(trimmed) ||
                         item.subtitle.toLowerCase().includes(trimmed) ||
@@ -734,13 +753,15 @@ export default function SettingsModal({
               </div>
             ) : (
               MOBILE_MENU_GROUPS.map((group) => {
+                const groupTitle =
+                  isMobileOs && group.title === "外观与智能" ? "外观与提醒" : group.title;
                 const items = group.ids
                   .map((id) => visibleTabs.find((t) => t.id === id))
                   .filter((item): item is (typeof TABS)[number] => Boolean(item));
                 if (items.length === 0) return null;
                 return (
                   <section key={group.title} className="settings-mob-menu-section">
-                    <h4 className="settings-group-label">{group.title}</h4>
+                    <h4 className="settings-group-label">{groupTitle}</h4>
                     <div className="settings-group">
                       {items.map((item) => {
                         const Icon = item.icon;

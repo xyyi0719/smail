@@ -167,6 +167,9 @@ export default function AiSettingsPanel({
     loadBriefingPrefs(),
   );
   const [clis, setClis] = useState<DetectedAiCli[]>([]);
+  const isMobileOs =
+    typeof navigator !== "undefined" &&
+    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
 
   useEffect(
     () =>
@@ -787,7 +790,8 @@ export default function AiSettingsPanel({
 
   return (
     <div className="settings-stack" data-testid="ai-settings-panel">
-      {/* 总开关一：本地 MCP 服务（独立于 AI，置于最前） */}
+      {/* 总开关一：本地 MCP 服务（桌面端专属；移动端沙箱不支持本地桌面 IDE 接入） */}
+      {!isMobileOs && (
       <div className="settings-block" data-testid="ai-section-mcp">
         <div className="ais-section-head">
           <div className="ais-section-title-wrap">
@@ -1032,6 +1036,7 @@ export default function AiSettingsPanel({
           )}
         </section>
       </div>
+      )}
 
       {/* 总开关二：AI 助手、今日简报与模型来源（独立于 MCP） */}
       <div className="settings-block">
@@ -1090,24 +1095,26 @@ export default function AiSettingsPanel({
                   {renderOverviewStatus()}
                 </div>
               </div>
-              <div className="ais-overview-source-ctrl">
-                <select
-                  className="settings-select"
-                  aria-label="AI 服务来源"
-                  data-testid="ai-provider-select"
-                  value={view.provider}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void persist(
-                      { provider: e.target.value as AiProviderKind },
-                      { syncDrafts: false },
-                    )
-                  }
-                >
-                  <option value="local_cli">本机 Agent CLI</option>
-                  <option value="custom_api">自定义 API</option>
-                </select>
-              </div>
+              {!isMobileOs && (
+                <div className="ais-overview-source-ctrl">
+                  <select
+                    className="settings-select"
+                    aria-label="AI 服务来源"
+                    data-testid="ai-provider-select"
+                    value={view.provider}
+                    disabled={busy}
+                    onChange={(e) =>
+                      void persist(
+                        { provider: e.target.value as AiProviderKind },
+                        { syncDrafts: false },
+                      )
+                    }
+                  >
+                    <option value="local_cli">本机 Agent CLI</option>
+                    <option value="custom_api">自定义 API</option>
+                  </select>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -1186,7 +1193,8 @@ export default function AiSettingsPanel({
               )}
             </section>
           </div>
-          {/* 分组一：本机 Agent */}
+          {/* 分组一：本机 Agent（桌面端专属） */}
+          {!isMobileOs && (
           <div className="settings-block" data-testid="ai-section-agents">
             <div className="ais-section-head">
               <div className="ais-section-title-wrap">
@@ -1400,6 +1408,7 @@ export default function AiSettingsPanel({
               </div>
             </section>
           </div>
+          )}
 
           {/* 分组二：服务商 / 自定义 API */}
           <div className="settings-block" data-testid="ai-section-provider">

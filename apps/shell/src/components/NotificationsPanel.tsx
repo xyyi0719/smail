@@ -47,6 +47,9 @@ export default function NotificationsPanel({
   const [simAccountId, setSimAccountId] = useState(accounts[0]?.id ?? "");
   const [simSender, setSimSender] = useState("boss@company.com");
   const [simHour, setSimHour] = useState(23);
+  const isMobileOs =
+    typeof navigator !== "undefined" &&
+    /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
 
   const refreshPermissionStatus = useCallback(async () => {
     setCheckingPermission(true);
@@ -287,20 +290,22 @@ export default function NotificationsPanel({
                       <option value="vip_only">仅 VIP</option>
                       <option value="muted">关闭提醒</option>
                     </select>
-                    <select
-                      className="settings-select"
-                      aria-label={`${acc.email} 角标规则`}
-                      value={pref.badge}
-                      onChange={(e) =>
-                        setAccountPref(acc.id, {
-                          badge: e.target.value as BadgeCountMode,
-                        })
-                      }
-                    >
-                      <option value="all_unread">角标：全部未读</option>
-                      <option value="important_unread">角标：重要未读</option>
-                      <option value="off">角标：关闭</option>
-                    </select>
+                    {!isMobileOs && (
+                      <select
+                        className="settings-select"
+                        aria-label={`${acc.email} 角标规则`}
+                        value={pref.badge}
+                        onChange={(e) =>
+                          setAccountPref(acc.id, {
+                            badge: e.target.value as BadgeCountMode,
+                          })
+                        }
+                      >
+                        <option value="all_unread">角标：全部未读</option>
+                        <option value="important_unread">角标：重要未读</option>
+                        <option value="off">角标：关闭</option>
+                      </select>
+                    )}
                   </div>
                 </div>
               );
@@ -469,53 +474,55 @@ export default function NotificationsPanel({
         </section>
       </div>
 
-      <div className="settings-block">
-        <h4 className="settings-group-label">样信提醒预览</h4>
-        <section className="settings-group">
-          <div className="settings-action-row settings-action-row-stack">
-            <div className="settings-row-copy">
-              <div className="settings-row-title">
-                <Bell size={14} aria-hidden="true" /> 模拟验证为什么会响 / 不会响
+      {!isMobileOs && (
+        <div className="settings-block">
+          <h4 className="settings-group-label">样信提醒预览</h4>
+          <section className="settings-group">
+            <div className="settings-action-row settings-action-row-stack">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">
+                  <Bell size={14} aria-hidden="true" /> 模拟验证为什么会响 / 不会响
+                </div>
+                <div className="ai-inline-row">
+                  {accounts.length > 0 && (
+                    <select
+                      className="settings-select"
+                      aria-label="样信账号"
+                      value={simAccountId || accounts[0]!.id}
+                      onChange={(e) => setSimAccountId(e.target.value)}
+                    >
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.email}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <input
+                    type="email"
+                    className="settings-input"
+                    aria-label="样信发件人"
+                    value={simSender}
+                    onChange={(e) => setSimSender(e.target.value)}
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    className="settings-input settings-input-compact"
+                    aria-label="样信小时"
+                    value={simHour}
+                    onChange={(e) => setSimHour(Number(e.target.value) % 24)}
+                  />
+                </div>
+                <p className="briefing-notice" data-testid="notify-sim-result">
+                  {simResult.notify ? "会提醒" : "不提醒"}：{simResult.reason}
+                </p>
               </div>
-              <div className="ai-inline-row">
-                {accounts.length > 0 && (
-                  <select
-                    className="settings-select"
-                    aria-label="样信账号"
-                    value={simAccountId || accounts[0]!.id}
-                    onChange={(e) => setSimAccountId(e.target.value)}
-                  >
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.email}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                <input
-                  type="email"
-                  className="settings-input"
-                  aria-label="样信发件人"
-                  value={simSender}
-                  onChange={(e) => setSimSender(e.target.value)}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  max={23}
-                  className="settings-input settings-input-compact"
-                  aria-label="样信小时"
-                  value={simHour}
-                  onChange={(e) => setSimHour(Number(e.target.value) % 24)}
-                />
-              </div>
-              <p className="briefing-notice" data-testid="notify-sim-result">
-                {simResult.notify ? "会提醒" : "不提醒"}：{simResult.reason}
-              </p>
             </div>
-          </div>
-        </section>
-      </div>
+          </section>
+        </div>
+      )}
         </>
       )}
     </div>
