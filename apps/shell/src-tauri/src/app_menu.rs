@@ -3,6 +3,7 @@
 //! 根据应用语言（`zh-CN` / `zh-TW` / `en` / `system`）构建并热刷新原生顶部菜单，
 //! 覆盖 macOS 顶部菜单栏与 Windows / Linux 应用菜单，并将动作桥接至前端事件或后台调度器。
 
+#[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
@@ -177,9 +178,22 @@ pub fn strings_for(locale: AppLocale) -> MenuStrings {
     }
 }
 
-/// 按指定语言构建应用顶部菜单。
+/// 按指定语言构建 macOS 全局顶部菜单。
+#[cfg(target_os = "macos")]
 pub fn build_menu<R: Runtime>(app: &AppHandle<R>, locale: AppLocale) -> tauri::Result<Menu<R>> {
     let s = strings_for(locale);
+
+    let app_submenu = SubmenuBuilder::new(app, "Smail")
+        .text(MENU_ABOUT, s.about)
+        .separator()
+        .text(MENU_SETTINGS, s.settings)
+        .separator()
+        .item(&PredefinedMenuItem::hide(app, None)?)
+        .item(&PredefinedMenuItem::hide_others(app, None)?)
+        .item(&PredefinedMenuItem::show_all(app, None)?)
+        .separator()
+        .item(&PredefinedMenuItem::quit(app, Some(s.quit))?)
+        .build()?;
 
     let file_menu = SubmenuBuilder::new(app, s.file)
         .text(MENU_COMPOSE, s.compose)
@@ -215,49 +229,10 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, locale: AppLocale) -> tauri::R
         .text(MENU_ABOUT, s.about)
         .build()?;
 
-    let mut root = MenuBuilder::new(app);
-
-    #[cfg(target_os = "macos")]
-    {
-        let app_submenu = SubmenuBuilder::new(app, "Smail")
-            .text(MENU_ABOUT, s.about)
-            .separator()
-            .text(MENU_SETTINGS, s.settings)
-            .separator()
-            .item(&PredefinedMenuItem::hide(app, None)?)
-            .item(&PredefinedMenuItem::hide_others(app, None)?)
-            .item(&PredefinedMenuItem::show_all(app, None)?)
-            .separator()
-            .item(&PredefinedMenuItem::quit(app, Some(s.quit))?)
-            .build()?;
-        root = root.item(&app_submenu);
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (s.quit, MENU_SETTINGS);
-        let app_file_menu = SubmenuBuilder::new(app, s.file)
-            .text(MENU_COMPOSE, s.compose)
-            .text(MENU_SYNC, s.sync_now)
-            .separator()
-            .text(MENU_SETTINGS, s.settings)
-            .separator()
-            .item(&PredefinedMenuItem::close_window(
-                app,
-                Some(s.close_window),
-            )?)
-            .item(&PredefinedMenuItem::quit(app, Some(s.quit))?)
-            .build()?;
-        let _ = file_menu;
-        root = root.item(&app_file_menu);
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        root = root.item(&file_menu);
-    }
-
-    root.item(&edit_menu)
+    MenuBuilder::new(app)
+        .item(&app_submenu)
+        .item(&file_menu)
+        .item(&edit_menu)
         .item(&view_menu)
         .item(&window_menu)
         .item(&help_menu)
@@ -265,9 +240,15 @@ pub fn build_menu<R: Runtime>(app: &AppHandle<R>, locale: AppLocale) -> tauri::R
 }
 
 /// 安装或热刷新原生菜单，并同步刷新托盘语言。
+///
+/// 仅在 macOS 上挂载系统全局顶部菜单栏；Windows / Linux 保持无顶栏极简窗口，
+/// 避免透明窗口下 GTK / Win32 窗内菜单条出现黑条或割裂观感。
 pub fn apply_locale<R: Runtime>(app: &AppHandle<R>, locale: AppLocale) -> tauri::Result<()> {
-    let menu = build_menu(app, locale)?;
-    app.set_menu(menu)?;
+    #[cfg(target_os = "macos")]
+    {
+        let menu = build_menu(app, locale)?;
+        app.set_menu(menu)?;
+    }
     crate::tray::refresh_locale(app, locale);
     Ok(())
 }
