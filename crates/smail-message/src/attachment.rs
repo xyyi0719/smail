@@ -49,18 +49,15 @@ pub struct AttachmentMeta {
     pub transfer_encoding: Option<String>,
 }
 
-/// 把 MIME 树里的路径拼成 IMAP 的 `BODY[<部件号>]` 里的那个号。
+/// 把 MIME 树里的路径拼成 IMAP 的 `BODY[<部件号>]` 里的那个号（严格遵循 RFC 3501 §6.4.5）。
 ///
-/// 空路径 = 整封就是一个部件 → `TEXT`；非空路径前面补上顶层 `multipart` 的 `1`。
-/// 路径里的 `0` 是 `message/rfc822` 那层的占位，原样保留（见 `mime::EMBEDDED_MESSAGE`）。
-///
-/// **不能用 `0` 当顶层号**：`BODY.PEEK[0]` 只返回结构，不返回正文。
+/// 空路径 = 整封就是一个单部件 → `"1"`；
+/// 非空路径直接按 `.` 拼接（顶层 `multipart/*` 自身不占号，其子部件就是 `"1"`、`"2"`、`"3"`）。
 fn to_part_number(path: &[usize]) -> String {
     if path.is_empty() {
         return crate::mime::TOP_LEVEL_PART.to_string();
     }
-    std::iter::once(1)
-        .chain(path.iter().copied())
+    path.iter()
         .map(|piece| piece.to_string())
         .collect::<Vec<_>>()
         .join(".")
@@ -566,8 +563,8 @@ mod tests {
             ("Content-ID", " <part1@example.com> "),
         ]);
 
-        // `top_is_single_part = false`：这封邮件有不止一个部件，
-        // 所以路径要保留、拼成 `1.2`（顶层 multipart 自己占 1 号）。
+        // `top_is_single_part = false`：按 RFC 3501 §6.4.5，顶层 multipart 不占号，
+        // 路径 `[2]` 直接对应 IMAP `BODY[2]`。
         let meta = attachment_meta(
             &h,
             Some(&[2]),
@@ -578,7 +575,7 @@ mod tests {
         )
         .expect("是附件");
 
-        assert_eq!(meta.part_number, "1.2");
+        assert_eq!(meta.part_number, "2");
         assert_eq!(meta.filename.as_deref(), Some("a.pdf"));
         assert_eq!(meta.content_type, "application/pdf");
         assert_eq!(meta.size, 1024);
@@ -597,11 +594,9 @@ mod tests {
 
         let meta = attachment_meta(&h, None, false, "application/pdf", 10, None).expect("是附件");
 
-        // 整封就是一个部件：IMAP 里是 1 号，记作 `TEXT`。
-        // **不能**记成 `0`——`BODY.PEEK[0]` 只返回结构，不返回正文。
-        eprintln!("DBG meta={meta:?} const={}", crate::mime::TOP_LEVEL_PART);
+        // 整封就是一个部件：按 RFC 3501 §6.4.5 固定记作 `"1"`。
         assert_eq!(meta.part_number, crate::mime::TOP_LEVEL_PART);
-        assert_eq!(meta.part_number, "TEXT");
+        assert_eq!(meta.part_number, "1");
         assert_ne!(meta.part_number, "0");
     }
 

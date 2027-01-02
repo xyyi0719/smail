@@ -289,6 +289,19 @@ export function createBackend(options: BackendOptions = {}): Backend {
       dataDir: null,
     }),
     list_folders: () => backend.folders.map((folder) => ({ ...folder })),
+    list_folder_counts: (args) => {
+      const acc = String(args.accountId ?? "");
+      const map: Record<string, { total: number; unread: number }> = {};
+      for (const m of backend.messages) {
+        if (!acc || m.accountId === acc) {
+          const entry = map[m.folderId] ?? { total: 0, unread: 0 };
+          entry.total += 1;
+          if ((m.flags & 1) === 0) entry.unread += 1;
+          map[m.folderId] = entry;
+        }
+      }
+      return map;
+    },
     list_unified_inbox: () =>
       backend.messages
         .filter((message) => {

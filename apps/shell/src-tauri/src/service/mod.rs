@@ -36,7 +36,7 @@ pub use avatar::AvatarStore;
 pub use compose::{ComposeService, DraftDto, DraftInput, SendResult, SendResultState};
 pub use credential::CredentialService;
 pub use dkim::{DkimConfigDto, DkimService};
-pub use message::{FolderDto, MessageFlag, MessageService, SearchHitDto};
+pub use message::{FolderCountDto, FolderDto, MessageFlag, MessageService, SearchHitDto};
 pub use proxy::{ProxyStore, ProxyTestResult};
 pub use sent_copy::{SentCopyOutcome, SentCopyService};
 pub use sync::SyncService;

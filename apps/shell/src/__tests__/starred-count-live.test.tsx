@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBackend } from "../test/backend";
 import { makeAccount, makeFolder, makeMessage } from "../test/fixtures";
@@ -23,7 +23,8 @@ function getStarredNavButton() {
 function getStarredBadgeText(): string | null {
   const btn = getStarredNavButton();
   const badge = btn.querySelector(".folder-link-count");
-  return badge?.textContent ?? null;
+  const text = badge?.textContent ?? null;
+  return text ? text.replace(/\s*未读$/, "") : null;
 }
 
 describe("星标邮件实时计数更新（Issue #44）", () => {
@@ -135,7 +136,9 @@ describe("星标邮件实时计数更新（Issue #44）", () => {
 
     expect(getStarredBadgeText()).toBe("2");
 
-    await user.click(screen.getAllByRole("button", { name: "删除此邮件" })[0]!);
+    fireEvent.contextMenu(screen.getAllByTestId("message-item")[0]!.closest(".message-row")!);
+    await settle();
+    await user.click(screen.getByRole("menuitem", { name: /^删除/ }));
     await settle();
 
     expect(getStarredBadgeText()).toBe("1");
@@ -241,7 +244,8 @@ describe("星标邮件实时计数更新（Issue #44）", () => {
 
     const getNavBadge = (pattern: RegExp) => {
       const nav = screen.getByRole("navigation", { name: "文件夹" });
-      return within(nav).getByRole("button", { name: pattern }).querySelector(".folder-link-count")?.textContent ?? null;
+      const text = within(nav).getByRole("button", { name: pattern }).querySelector(".folder-link-count")?.textContent ?? null;
+      return text ? text.replace(/\s*未读$/, "") : null;
     };
 
     expect(getNavBadge(/^收件箱/)).toBe("2");
@@ -254,7 +258,9 @@ describe("星标邮件实时计数更新（Issue #44）", () => {
     expect(getNavBadge(/^星标邮件/)).toBe("1");
 
     // 在星标视图删除这封星标邮件 → 收件箱更新为 1，星标气泡消失
-    await user.click(screen.getByRole("button", { name: "删除此邮件" }));
+    fireEvent.contextMenu(screen.getByTestId("message-item").closest(".message-row")!);
+    await settle();
+    await user.click(screen.getByRole("menuitem", { name: /^删除/ }));
     await settle();
     expect(getNavBadge(/^收件箱/)).toBe("1");
     expect(getNavBadge(/^星标邮件/)).toBeNull();

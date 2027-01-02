@@ -9,7 +9,9 @@
 //!   `inline` 但没有名字的不进；
 //! * 部件号与 IMAP 的 `BODY[n]` 编号一致（下载时要用）。
 
-use smail_message::{MAX_ATTACHMENT_PARTS, parse_message};
+use smail_message::{
+    MAX_ATTACHMENT_PARTS, extract_attachment_bytes, normalize_legacy_part_number, parse_message,
+};
 
 /// 把若干行拼成 CRLF 结尾的邮件字节。
 fn mail(lines: &[&str]) -> Vec<u8> {
@@ -18,13 +20,12 @@ fn mail(lines: &[&str]) -> Vec<u8> {
 
 #[test]
 fn nested_multipart_yields_numbered_attachments() {
-    // 顶层 multipart/mixed 自己**占 1 号**（IMAP 的规则），它的子部件是 1.1–1.3：
-    //   1     multipart/mixed
-    //   1.1     multipart/alternative
-    //   1.1.1     text/plain
-    //   1.1.2     text/html
-    //   1.2     application/pdf（附件）
-    //   1.3     image/png（内联图）
+    // 顶层 multipart/mixed 按 RFC 3501 §6.4.5 自身不占号，直接子部件是 1–3：
+    //   1       multipart/alternative
+    //   1.1       text/plain
+    //   1.2       text/html
+    //   2       application/pdf（附件）
+    //   3       image/png（内联图）
     let raw = mail(&[
         "Subject: 带附件的邮件",
         "From: sender@example.com",
@@ -67,7 +68,7 @@ fn nested_multipart_yields_numbered_attachments() {
     assert_eq!(parsed.attachments.len(), 2, "{:#?}", parsed.attachments);
 
     let pdf = &parsed.attachments[0];
-    assert_eq!(pdf.part_number, "1.2");
+    assert_eq!(pdf.part_number, "2");
     assert_eq!(pdf.filename.as_deref(), Some("合同.pdf"));
     assert_eq!(pdf.content_type, "application/pdf");
     assert_eq!(pdf.size, 9, "解码后是 `%PDF-1.4\\n` 共 9 字节");
@@ -75,7 +76,7 @@ fn nested_multipart_yields_numbered_attachments() {
     assert_eq!(pdf.content_id, None);
 
     let logo = &parsed.attachments[1];
-    assert_eq!(logo.part_number, "1.3");
+    assert_eq!(logo.part_number, "3");
     assert!(logo.is_inline);
     assert_eq!(logo.content_id.as_deref(), Some("logo@example.com"));
     assert_eq!(logo.content_type, "image/png");
@@ -106,7 +107,7 @@ fn quoted_printable_attachment_is_measured_after_decoding() {
 
     assert_eq!(parsed.attachments.len(), 1);
     let log = &parsed.attachments[0];
-    assert_eq!(log.part_number, "1.2");
+    assert_eq!(log.part_number, "2");
     assert_eq!(log.filename.as_deref(), Some("日志.txt"), "RFC 2047 名字");
     // QP 里 `=`+CRLF 是软换行，去掉后是「日志 第一 =一行」（等号前那个空格是硬空格，
     // 不在行尾，所以不会被编码）；UTF-8 汉字各 3 字节，共 6 个汉字 = 18 字节，+3 = 21。
@@ -180,19 +181,18 @@ fn top_level_attachment_is_numbered_text() {
     let parsed = parse_message(&raw).expect("应当能解析");
 
     assert_eq!(parsed.attachments.len(), 1);
-    assert_eq!(parsed.attachments[0].part_number, "TEXT");
+    assert_eq!(parsed.attachments[0].part_number, "1");
     assert_eq!(parsed.attachments[0].filename.as_deref(), Some("data.bin"));
     assert_eq!(parsed.attachments[0].size, 9);
 }
 
 #[test]
 fn a_forwarded_message_is_numbered_through_its_zero_layer() {
-    // message/rfc822 在服务器上的号是「父号.0」；内嵌邮件自己的顶层 multipart
-    // **不再加**那层 1，所以里面第 2 段直接是 `1.2.0.2`：
-    //   1                          multipart/mixed（顶层）
-    //   1.1                        text/plain
-    //   1.2.0                      message/rfc822 里的那封内嵌邮件
-    //   1.2.0.1 / 1.2.0.2          └ 内嵌邮件的正文 + 附件（那层 multipart 不占号）
+    // 按 RFC 3501 §6.4.5：顶层 multipart/mixed 的子部件是 1 和 2；
+    // 第 2 段 message/rfc822 内的 multipart/mixed 子部件是 2.1 和 2.2：
+    //   1           text/plain
+    //   2           message/rfc822
+    //   2.1 / 2.2   └ 内嵌邮件的正文 + 附件
     let raw = mail(&[
         "Content-Type: multipart/mixed; boundary=\"outer\"",
         "",
@@ -224,7 +224,7 @@ fn a_forwarded_message_is_numbered_through_its_zero_layer() {
     let parsed = parse_message(&raw).expect("应当能解析");
 
     assert_eq!(parsed.attachments.len(), 1, "{:#?}", parsed.attachments);
-    assert_eq!(parsed.attachments[0].part_number, "1.2.0.2");
+    assert_eq!(parsed.attachments[0].part_number, "2.2");
     assert_eq!(parsed.attachments[0].filename.as_deref(), Some("内嵌.pdf"));
 }
 
@@ -259,4 +259,45 @@ fn a_message_without_attachments_has_an_empty_list() {
 
     assert!(parsed.attachments.is_empty());
     assert!(!parsed.has_attachment);
+}
+
+#[test]
+fn legacy_part_number_normalizes_and_fallback_extracts_attachment_bytes() {
+    assert_eq!(normalize_legacy_part_number("1.2").as_deref(), Some("2"));
+    assert_eq!(
+        normalize_legacy_part_number("1.2.0.2").as_deref(),
+        Some("2.2")
+    );
+    assert_eq!(normalize_legacy_part_number("TEXT").as_deref(), Some("1"));
+    assert_eq!(normalize_legacy_part_number("2"), None);
+
+    let raw = mail(&[
+        "Subject: 附件兜底测试",
+        "Content-Type: multipart/mixed; boundary=\"mix\"",
+        "",
+        "--mix",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        "正文内容",
+        "--mix",
+        "Content-Type: application/pdf",
+        "Content-Disposition: attachment; filename=\"report.pdf\"",
+        "Content-Transfer-Encoding: base64",
+        "",
+        "JVBERi0xLjQK",
+        "--mix--",
+        "",
+    ]);
+
+    // 即使旧库里存的是错误部件号 "1.2"，兜底提取也能准确还原解码后的 PDF 字节
+    let extracted = extract_attachment_bytes(
+        &raw,
+        Some("1.2"),
+        None,
+        Some("report.pdf"),
+        Some("application/pdf"),
+        Some(9),
+    )
+    .expect("应从整封原文中提取出附件字节");
+    assert_eq!(extracted, b"%PDF-1.4\n");
 }

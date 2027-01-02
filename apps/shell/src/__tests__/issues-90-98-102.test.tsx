@@ -590,7 +590,6 @@ describe("Issue #102：设置 → 通用中的长按修饰键速查开关", () =
     const { unmount } = render(<GeneralPanel />);
     const macSwitch = screen.getByTestId("hold-shortcut-switch");
     expect(macSwitch).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByText(/避免与 macOS 系统长按 ⌘ 快捷键浮层重叠/)).toBeInTheDocument();
 
     fireEvent.click(macSwitch);
     expect(macSwitch).toHaveAttribute("aria-checked", "true");
@@ -606,7 +605,6 @@ describe("Issue #102：设置 → 通用中的长按修饰键速查开关", () =
     render(<GeneralPanel />);
     const winSwitch = screen.getByTestId("hold-shortcut-switch");
     expect(winSwitch).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByText(/长按左 Alt 键/)).toBeInTheDocument();
 
     // 显式关闭后保持关闭
     act(() => {

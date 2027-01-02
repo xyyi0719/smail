@@ -256,6 +256,38 @@ impl AttachmentService {
         })
     }
 
+    /// 把已经完成 MIME 解码的附件原始字节直接落盘并计算 SHA-256（整封邮件兜底提取用）。
+    pub fn store_decoded(
+        &self,
+        message_id: &str,
+        attachment: &Attachment,
+        decoded: &[u8],
+    ) -> AppResult<AttachmentDownload> {
+        let limit = limit_for(attachment);
+        let written = write_decoded(
+            decoded,
+            "binary",
+            &self.root,
+            message_id,
+            &attachment.id,
+            limit,
+        )?;
+
+        finalize(&written)?;
+
+        let name = safe_file_name(attachment.filename.as_deref().unwrap_or("attachment.bin"));
+        write_sidecar(&self.root, message_id, &attachment.id, &name)?;
+
+        Ok(AttachmentDownload {
+            attachment_id: attachment.id.clone(),
+            path: written.final_path.to_string_lossy().to_string(),
+            name,
+            size: written.size,
+            sha256: written.sha256,
+            cached: false,
+        })
+    }
+
     /// 记库：`local_path` / `sha256` / `size` / `fetched` / `downloaded_at`。
     pub async fn mark(&self, message_id: &str, download: &AttachmentDownload) -> AppResult<()> {
         attachment_dao::mark_downloaded(

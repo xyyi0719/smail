@@ -101,9 +101,9 @@ const TABS: Array<{
   },
   {
     id: "backup",
-    label: "备份与迁移",
-    subtitle: "WebDAV 同步与邮件迁移",
-    keywords: "备份 迁移 webdav 坚果云 同步 加密 eml mbox 导入 导出 归档 历史邮件",
+    label: "同步",
+    subtitle: "WebDAV 端到端加密同步",
+    keywords: "同步 备份 webdav 坚果云 加密 账号 设置 多端",
     icon: CloudUpload,
   },
   {
@@ -286,7 +286,7 @@ export default function SettingsModal({
         t.id === "backup"
           ? {
               ...t,
-              label: "备份与同步",
+              label: "同步",
               subtitle: "WebDAV 加密同步",
             }
           : t.id === "storage"

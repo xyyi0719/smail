@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setAutoCloseOnAccountSwitchEnabled } from "../readingPrefs";
 import { createBackend } from "../test/backend";
@@ -30,7 +30,8 @@ function createDeferred<T>() {
 function getFolderBadge(name: RegExp): string | null {
   const nav = screen.getByRole("navigation", { name: "文件夹" });
   const btn = within(nav).getByRole("button", { name });
-  return btn.querySelector(".folder-link-count")?.textContent ?? null;
+  const text = btn.querySelector(".folder-link-count")?.textContent ?? null;
+  return text ? text.replace(/\s*未读$/, "") : null;
 }
 
 describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件夹清空阅读区", () => {
@@ -179,6 +180,9 @@ describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件�
         backend.calls.push({ cmd, args: args ?? {} });
         return (id === "acc-b" ? foldersB : foldersA).map((f) => ({ ...f }));
       }
+      if (cmd === "list_folder_counts" && args?.accountId === "acc-b") {
+        throw new Error("defer via list_messages");
+      }
       if (cmd === "list_messages" && args?.accountId === "acc-b") {
         backend.calls.push({ cmd, args: args ?? {} });
         return bListDeferred.promise;
@@ -231,7 +235,9 @@ describe("Issue #53 与 #66：侧栏数量气泡保留与同账号切空文件�
     expect(getFolderBadge(/^星标邮件/)).toBe("1");
 
     // 删除 1 封邮件后，收件箱计数立即变为 2
-    await user.click(screen.getAllByRole("button", { name: "删除此邮件" })[0]!);
+    fireEvent.contextMenu(screen.getAllByTestId("message-item")[0]!.closest(".message-row")!);
+    await settle();
+    await user.click(screen.getByRole("menuitem", { name: /^删除/ }));
     await settle();
     expect(getFolderBadge(/^收件箱/)).toBe("2");
 

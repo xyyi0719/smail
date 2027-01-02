@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Archive, Check, Flag, Mail, MailOpen, Paperclip, Star, Trash2 } from "./icons";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Flag, Paperclip, Star } from "./icons";
 import { getResolvedLocale, loadAppearance, subscribeAppearance } from "../appearance";
 import { getFlagTexts } from "../i18n";
 import { subscribeDesktopPrefs } from "../preferences";
@@ -112,6 +112,59 @@ function MessageList({
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const narrow = useNarrow();
   const selecting = (selectedIds?.size ?? 0) > 0 || selectionMode;
+  const activeIndex = useMemo(() => {
+    if (selectedId === null && selectedUid === null) return -1;
+    return ordered.findIndex((m) =>
+      selectedId !== null ? m.id === selectedId : m.uid === selectedUid,
+    );
+  }, [ordered, selectedId, selectedUid]);
+  const [visibleRange, setVisibleRange] = useState<{
+    firstVisible: number;
+    lastVisible: number;
+    viewportHeight: number;
+  }>({ firstVisible: 0, lastVisible: Number.MAX_SAFE_INTEGER, viewportHeight: 0 });
+  const visibleRangeRef = useRef(visibleRange);
+  visibleRangeRef.current = visibleRange;
+  const [scrollRequestKey, setScrollRequestKey] = useState(0);
+  const prevActiveKeyRef = useRef<string | null>(null);
+
+  const handleVisibleRangeChange = useCallback(
+    (range: { firstVisible: number; lastVisible: number; viewportHeight: number }) => {
+      setVisibleRange((prev) =>
+        prev.firstVisible === range.firstVisible &&
+        prev.lastVisible === range.lastVisible &&
+        prev.viewportHeight === range.viewportHeight
+          ? prev
+          : range,
+      );
+    },
+    [],
+  );
+
+  // 当切换阅读目标（例如点击「原信」、搜索跳转、快捷键上下切换）且目标不在视野内时自动定位滚动过去。
+  useEffect(() => {
+    const nextKey =
+      activeIndex >= 0 ? (selectedId ?? (selectedUid !== null ? String(selectedUid) : null)) : null;
+    if (nextKey && nextKey !== prevActiveKeyRef.current) {
+      const range = visibleRangeRef.current;
+      if (
+        range.viewportHeight > 0 &&
+        (activeIndex < range.firstVisible || activeIndex > range.lastVisible)
+      ) {
+        setScrollRequestKey((k) => k + 1);
+      }
+    }
+    prevActiveKeyRef.current = nextKey;
+  }, [activeIndex, selectedId, selectedUid]);
+
+  const activeDirection: "up" | "down" | null =
+    !narrow && activeIndex >= 0 && visibleRange.viewportHeight > 0
+      ? activeIndex < visibleRange.firstVisible
+        ? "up"
+        : activeIndex > visibleRange.lastVisible
+          ? "down"
+          : null
+      : null;
 
   if (ordered.length === 0) {
     if (filter !== "all") {
@@ -273,82 +326,6 @@ function MessageList({
             )}
             <span className="row-date">{rowTime}</span>
           </div>
-
-          {!narrow && (
-            <div className="row-hover-actions">
-              {onQuickArchive && (
-                <button
-                  type="button"
-                  className="row-quick-btn"
-                  title="归档（e）"
-                  aria-label="归档此邮件"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void onQuickArchive(message);
-                  }}
-                >
-                  <Archive size={14} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-              )}
-              {onQuickDelete && (
-                <button
-                  type="button"
-                  className="row-quick-btn row-quick-btn-danger"
-                  title="删除（#）"
-                  aria-label="删除此邮件"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void onQuickDelete(message);
-                  }}
-                >
-                  <Trash2 size={14} strokeWidth={1.9} aria-hidden="true" />
-                </button>
-              )}
-              {onQuickToggleSeen && (
-                <button
-                  type="button"
-                  className="row-quick-btn"
-                  title={unread ? "标为已读（u）" : "标为未读（u）"}
-                  aria-label={unread ? "标为已读" : "标为未读"}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    void onQuickToggleSeen(message);
-                  }}
-                >
-                  {unread ? (
-                    <MailOpen size={14} strokeWidth={1.9} aria-hidden="true" />
-                  ) : (
-                    <Mail size={14} strokeWidth={1.9} aria-hidden="true" />
-                  )}
-                </button>
-              )}
-              <button
-                type="button"
-                className={
-                  starred
-                    ? appearance.flagStyle === "flag"
-                      ? "row-quick-btn tool-btn-star-on row-flag-on"
-                      : "row-quick-btn tool-btn-star-on"
-                    : "row-quick-btn"
-                }
-                title={starred ? `${flagTexts.removeLabel}（s）` : `${flagTexts.addLabel}（s）`}
-                aria-label={starred ? `${flagTexts.removeLabel}（快捷）` : `${flagTexts.addLabel}（快捷）`}
-                aria-pressed={starred}
-                disabled={pendingId === message.id}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void toggleStar(message);
-                }}
-              >
-                <FlagIcon
-                  size={14}
-                  strokeWidth={1.9}
-                  aria-hidden="true"
-                  fill={starred ? "currentColor" : "none"}
-                />
-              </button>
-            </div>
-          )}
         </div>
       </div>
     );
@@ -370,7 +347,25 @@ function MessageList({
         className="message-list"
         testId="message-list"
         rowHeight={narrow ? MOBILE_ROW_HEIGHT : ROW_HEIGHT}
+        scrollToIndex={activeIndex >= 0 ? activeIndex : null}
+        scrollRequestKey={scrollRequestKey}
+        onVisibleRangeChange={handleVisibleRangeChange}
       />
+      {activeDirection && (
+        <button
+          type="button"
+          className={
+            activeDirection === "up"
+              ? "list-locate-pill list-locate-pill-top"
+              : "list-locate-pill list-locate-pill-bottom"
+          }
+          data-testid="locate-active-message"
+          aria-label="定位到当前阅读的邮件"
+          onClick={() => setScrollRequestKey((k) => k + 1)}
+        >
+          <span>{activeDirection === "up" ? "↑ 定位当前邮件" : "↓ 定位当前邮件"}</span>
+        </button>
+      )}
       {!narrow && liveContextMenu && (
         <MessageContextMenu
           state={liveContextMenu}

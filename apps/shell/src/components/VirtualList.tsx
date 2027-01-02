@@ -42,6 +42,16 @@ export interface VirtualListProps<T> {
   className?: string;
   /** 给测试用的标识。 */
   testId?: string;
+  /** 需要主动滚动定位到的行下标（配合 `scrollRequestKey` 触发）。 */
+  scrollToIndex?: number | null;
+  /** 每次递增都会触发一次定位滚动（同一行滚走后再次点击也能触发）。 */
+  scrollRequestKey?: number;
+  /** 当前视口内完整可见的行范围回调（用于判断当前阅读项是否滚出视野）。 */
+  onVisibleRangeChange?: (range: {
+    firstVisible: number;
+    lastVisible: number;
+    viewportHeight: number;
+  }) => void;
 }
 
 /**
@@ -58,13 +68,32 @@ export default function VirtualList<T>({
   className,
   testId,
   rowHeight = ROW_HEIGHT,
+  scrollToIndex = null,
+  scrollRequestKey = 0,
+  onVisibleRangeChange,
 }: VirtualListProps<T>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const rangeCallbackRef = useRef(onVisibleRangeChange);
+  rangeCallbackRef.current = onVisibleRangeChange;
   // 只在可见起始行 `startRow` 真正变化时触发 React 重渲染（同一行内滚动 0 次重渲染），
   // 并用 requestAnimationFrame 合并高刷屏下的连续滚动事件。
   const [startRow, setStartRow] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
+
+  const emitVisibleRange = useCallback(
+    (scrollTop: number, height: number) => {
+      if (!rangeCallbackRef.current) return;
+      if (height <= 0) {
+        rangeCallbackRef.current({ firstVisible: 0, lastVisible: Number.MAX_SAFE_INTEGER, viewportHeight: 0 });
+        return;
+      }
+      const firstVisible = Math.floor(scrollTop / rowHeight);
+      const lastVisible = Math.max(firstVisible, Math.floor((scrollTop + height - 1) / rowHeight));
+      rangeCallbackRef.current({ firstVisible, lastVisible, viewportHeight: height });
+    },
+    [rowHeight],
+  );
 
   const measure = useCallback(() => {
     const node = containerRef.current;
@@ -72,7 +101,8 @@ export default function VirtualList<T>({
       return;
     }
     setViewportHeight(node.clientHeight);
-  }, []);
+    emitVisibleRange(node.scrollTop, node.clientHeight);
+  }, [emitVisibleRange]);
 
   // 首帧就量一次：`useLayoutEffect` 保证在浏览器绘制之前拿到高度，
   // 不会先渲染 0 行再闪一下。
@@ -86,6 +116,26 @@ export default function VirtualList<T>({
   }, [measure]);
 
   useEffect(() => {
+    if (scrollToIndex === null || scrollToIndex < 0 || scrollRequestKey <= 0) return;
+    const node = containerRef.current;
+    if (!node) return;
+    const height = node.clientHeight || viewportHeight;
+    const maxScrollTop = Math.max(0, items.length * rowHeight - height);
+    const targetTop = Math.max(
+      0,
+      Math.min(maxScrollTop, Math.round(scrollToIndex * rowHeight - Math.max(0, height - rowHeight) / 2)),
+    );
+    if (typeof node.scrollTo === "function") {
+      node.scrollTo({ top: targetTop, behavior: "smooth" });
+    } else {
+      node.scrollTop = targetTop;
+    }
+    const nextStart = Math.max(0, Math.floor(targetTop / rowHeight) - OVERSCAN);
+    setStartRow((prev) => (prev === nextStart ? prev : nextStart));
+    emitVisibleRange(targetTop, height);
+  }, [scrollToIndex, scrollRequestKey, items.length, rowHeight, viewportHeight, emitVisibleRange]);
+
+  useEffect(() => {
     return () => {
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
@@ -95,11 +145,14 @@ export default function VirtualList<T>({
 
   const handleScroll = useCallback(
     (event: React.UIEvent<HTMLDivElement>) => {
-      const top = event.currentTarget.scrollTop;
+      const node = event.currentTarget;
+      const top = node.scrollTop;
+      const height = node.clientHeight;
       const syncStart = () => {
         rafRef.current = null;
         const nextStart = Math.max(0, Math.floor(top / rowHeight) - OVERSCAN);
         setStartRow((prev) => (prev === nextStart ? prev : nextStart));
+        emitVisibleRange(top, height);
       };
       if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
         if (rafRef.current !== null) {
@@ -110,7 +163,7 @@ export default function VirtualList<T>({
         syncStart();
       }
     },
-    [rowHeight],
+    [rowHeight, emitVisibleRange],
   );
 
   const total = items.length;

@@ -552,6 +552,9 @@ function App() {
   const [folderCountsByAccount, setFolderCountsByAccount] = useState<
     Record<string, Record<string, number>>
   >({});
+  const [folderTotalsByAccount, setFolderTotalsByAccount] = useState<
+    Record<string, Record<string, number>>
+  >({});
   const [folderRolesByAccount, setFolderRolesByAccount] = useState<
     Record<string, FolderRoleOverrides>
   >({});
@@ -602,6 +605,8 @@ function App() {
   const folderCountSeqRef = useRef<Record<string, number>>({});
   const folderCountsByAccountRef = useRef<Record<string, Record<string, number>>>({});
   folderCountsByAccountRef.current = folderCountsByAccount;
+  const folderTotalsByAccountRef = useRef<Record<string, Record<string, number>>>({});
+  folderTotalsByAccountRef.current = folderTotalsByAccount;
   const foldersByAccountRef = useRef<Record<string, Folder[]>>({});
   foldersByAccountRef.current = foldersByAccount;
   const messageRef = useRef<Message | null>(null);
@@ -642,24 +647,48 @@ function App() {
   }, []);
 
   const recordFolderCount = useCallback(
-    (targetAccountId: string, targetFolderId: string, count: number, seq?: number) => {
+    (
+      targetAccountId: string,
+      targetFolderId: string,
+      unreadCount: number,
+      seq?: number,
+      totalCount?: number,
+    ) => {
       if (!targetAccountId || !targetFolderId) return;
       const key = `${targetAccountId}\0${targetFolderId}`;
       if (seq !== undefined && folderCountSeqRef.current[key] !== seq) return;
       const current = folderCountsByAccountRef.current[targetAccountId];
-      if (current && current[targetFolderId] === count) return;
-      folderCountsByAccountRef.current = {
-        ...folderCountsByAccountRef.current,
-        [targetAccountId]: { ...(current ?? {}), [targetFolderId]: count },
-      };
-      setFolderCountsByAccount((prev) => {
-        const prevAcc = prev[targetAccountId];
-        if (prevAcc && prevAcc[targetFolderId] === count) return prev;
-        return {
-          ...prev,
-          [targetAccountId]: { ...(prevAcc ?? {}), [targetFolderId]: count },
+      if (!current || current[targetFolderId] !== unreadCount) {
+        folderCountsByAccountRef.current = {
+          ...folderCountsByAccountRef.current,
+          [targetAccountId]: { ...(current ?? {}), [targetFolderId]: unreadCount },
         };
-      });
+        setFolderCountsByAccount((prev) => {
+          const prevAcc = prev[targetAccountId];
+          if (prevAcc && prevAcc[targetFolderId] === unreadCount) return prev;
+          return {
+            ...prev,
+            [targetAccountId]: { ...(prevAcc ?? {}), [targetFolderId]: unreadCount },
+          };
+        });
+      }
+      if (totalCount !== undefined) {
+        const currentTotal = folderTotalsByAccountRef.current[targetAccountId];
+        if (!currentTotal || currentTotal[targetFolderId] !== totalCount) {
+          folderTotalsByAccountRef.current = {
+            ...folderTotalsByAccountRef.current,
+            [targetAccountId]: { ...(currentTotal ?? {}), [targetFolderId]: totalCount },
+          };
+          setFolderTotalsByAccount((prev) => {
+            const prevAcc = prev[targetAccountId];
+            if (prevAcc && prevAcc[targetFolderId] === totalCount) return prev;
+            return {
+              ...prev,
+              [targetAccountId]: { ...(prevAcc ?? {}), [targetFolderId]: totalCount },
+            };
+          });
+        }
+      }
     },
     [],
   );
@@ -682,12 +711,81 @@ function App() {
         if (expectedEpoch !== undefined && accountEpochRef.current !== expectedEpoch) {
           return;
         }
-        recordFolderCount(targetAccountId, targetFolderId, items.length, seq);
+        recordFolderCount(
+          targetAccountId,
+          targetFolderId,
+          items.filter((m) => isUnread(m)).length,
+          seq,
+          items.length,
+        );
       } catch {
         // 后台文件夹计数刷新失败不打断主流程
       }
     },
     [nextFolderCountSeq, recordFolderCount],
+  );
+
+  const refreshAllFolderCounts = useCallback(
+    async (targetAccountId: string, folderList?: Folder[], expectedEpoch?: number) => {
+      if (!targetAccountId) return;
+      try {
+        const raw = await invoke<
+          Record<string, { total: number; unread: number } | number> | null
+        >("list_folder_counts", {
+          accountId: targetAccountId,
+        });
+        if (expectedEpoch !== undefined && accountEpochRef.current !== expectedEpoch) {
+          return;
+        }
+        if (raw && typeof raw === "object") {
+          const nextUnread: Record<string, number> = {
+            ...(folderCountsByAccountRef.current[targetAccountId] ?? {}),
+          };
+          const nextTotals: Record<string, number> = {
+            ...(folderTotalsByAccountRef.current[targetAccountId] ?? {}),
+          };
+          const knownFolders = folderList ?? foldersByAccountRef.current[targetAccountId] ?? [];
+          for (const f of knownFolders) {
+            nextUnread[f.id] = 0;
+            nextTotals[f.id] = 0;
+          }
+          for (const [fid, val] of Object.entries(raw)) {
+            if (typeof val === "number") {
+              nextUnread[fid] = Number(val ?? 0);
+              nextTotals[fid] = Number(val ?? 0);
+            } else if (val && typeof val === "object") {
+              nextUnread[fid] = Number(val.unread ?? 0);
+              nextTotals[fid] = Number(val.total ?? 0);
+            }
+          }
+          folderCountsByAccountRef.current = {
+            ...folderCountsByAccountRef.current,
+            [targetAccountId]: nextUnread,
+          };
+          folderTotalsByAccountRef.current = {
+            ...folderTotalsByAccountRef.current,
+            [targetAccountId]: nextTotals,
+          };
+          setFolderCountsByAccount((prev) => ({
+            ...prev,
+            [targetAccountId]: nextUnread,
+          }));
+          setFolderTotalsByAccount((prev) => ({
+            ...prev,
+            [targetAccountId]: nextTotals,
+          }));
+          return;
+        }
+      } catch {
+        // 旧版/测试后端未实现 list_folder_counts 时平滑降级为逐文件夹查询
+      }
+      const knownFolders = folderList ?? foldersByAccountRef.current[targetAccountId] ?? [];
+      for (const folder of knownFolders) {
+        if (defaultFolderRank(folder) === 1) continue;
+        void refreshFolderCount(targetAccountId, folder.id, expectedEpoch);
+      }
+    },
+    [refreshFolderCount],
   );
 
   const messageMatchesList = useCallback((target: Message, list: Message[]) => {
@@ -776,6 +874,17 @@ function App() {
     return next;
   }, [accountId, folderCountsByAccount, starredItemId, starredCount]);
 
+  const accountTotalCount = useMemo(() => {
+    if (!accountId) return undefined;
+    const perFolder = folderTotalsByAccount[accountId];
+    if (!perFolder) return undefined;
+    let total = 0;
+    for (const count of Object.values(perFolder)) {
+      if (Number.isFinite(count) && count > 0) total += count;
+    }
+    return total;
+  }, [accountId, folderTotalsByAccount]);
+
   const activeFolderRoles = useMemo(
     () => (accountId ? (folderRolesByAccount[accountId] ?? loadFolderRoleOverrides(accountId)) : {}),
     [accountId, folderRolesByAccount],
@@ -856,7 +965,7 @@ function App() {
         starredCountSeqRef.current === seq &&
         activeScopeRef.current.accountId === targetAccountId
       ) {
-        setStarredCount(items.length);
+        setStarredCount(items.filter((m) => isUnread(m)).length);
       }
     } catch {
       // 星标计数刷新失败不打断主流程
@@ -876,7 +985,7 @@ function App() {
         unifiedCountSeqRef.current === seq &&
         (accountsRef.current?.length ?? 0) >= 2
       ) {
-        setUnifiedInboxCount(items.length);
+        setUnifiedInboxCount(items.filter((m) => isUnread(m)).length);
       }
     } catch {
       // 后台所有收件箱计数刷新失败不打断主流程
@@ -901,7 +1010,7 @@ function App() {
           unifiedCountSeqRef.current === seq &&
           (accountsRef.current?.length ?? 0) >= 2
         ) {
-          setUnifiedInboxCount(next.length);
+          setUnifiedInboxCount(next.filter((m) => isUnread(m)).length);
         }
         if (!activeScopeRef.current.unifiedInboxView) return null;
         setMessages(next);
@@ -922,7 +1031,7 @@ function App() {
         }
         setMessages(next);
         if (starredCountSeqRef.current === countSeq) {
-          setStarredCount(next.length);
+          setStarredCount(next.filter((m) => isUnread(m)).length);
         }
         return next;
       }
@@ -942,7 +1051,13 @@ function App() {
         return null;
       }
       setMessages(next);
-      recordFolderCount(targetAccountId, targetFolderId, next.length, seq);
+      recordFolderCount(
+        targetAccountId,
+        targetFolderId,
+        next.filter((m) => isUnread(m)).length,
+        seq,
+        next.length,
+      );
       return next;
     },
     [starredView, unifiedInboxView, nextFolderCountSeq, recordFolderCount],
@@ -1225,7 +1340,7 @@ function App() {
               unifiedCountSeqRef.current === seq &&
               (accountsRef.current?.length ?? 0) >= 2
             ) {
-              setUnifiedInboxCount(items.length);
+              setUnifiedInboxCount(items.filter((m) => isUnread(m)).length);
             }
             if (activeScopeRef.current.unifiedInboxView) {
               setMessages(items);
@@ -1260,7 +1375,7 @@ function App() {
                 ) {
                   setMessages(items);
                   if (starredCountSeqRef.current === countSeq) {
-                    setStarredCount(items.length);
+                    setStarredCount(items.filter((m) => isUnread(m)).length);
                   }
                 }
               })
@@ -1282,7 +1397,13 @@ function App() {
               folderId: targetFolderId,
             })
               .then((items) => {
-                recordFolderCount(accId, targetFolderId, items.length, seq);
+                recordFolderCount(
+                  accId,
+                  targetFolderId,
+                  items.filter((m) => isUnread(m)).length,
+                  seq,
+                  items.length,
+                );
                 if (
                   accountEpochRef.current === epoch &&
                   activeScopeRef.current.accountId === accId &&
@@ -1295,13 +1416,10 @@ function App() {
               })
               .catch(() => undefined);
             void refreshStarredCount(accId);
-            const accFolders = foldersByAccountRef.current[accId] ?? [];
-            const inbox = accFolders.find((f) => defaultFolderRank(f) === 0);
-            if (inbox && inbox.id !== targetFolderId) {
-              void refreshFolderCount(accId, inbox.id);
-            }
+            void refreshAllFolderCounts(accId);
           } else {
             void refreshStarredCount(accId);
+            void refreshAllFolderCounts(accId);
           }
         }
       }
@@ -1317,6 +1435,7 @@ function App() {
     refreshStarredCount,
     refreshUnifiedInboxCount,
     refreshFolderCount,
+    refreshAllFolderCounts,
     nextFolderCountSeq,
     recordFolderCount,
     recordLastSyncAt,
@@ -1356,23 +1475,8 @@ function App() {
         setFolders(nextFolders);
         setFoldersAccountId(accountId);
         setFoldersByAccount((prev) => ({ ...prev, [accountId]: nextFolders }));
-        const scope = activeScopeRef.current;
-        const inSpecialView = scope.starredView || scope.unifiedInboxView;
-        const effectiveFolderId =
-          scope.folderId && nextFolders.some((f) => f.id === scope.folderId)
-            ? scope.folderId
-            : (nextFolders.find(
-                (f) => f.name.includes("收件") || f.name.toLowerCase() === "inbox",
-              )?.id ?? nextFolders[0]?.id ?? null);
-        // 统一刷新系统文件夹与全部自定义文件夹计数，避免点击文件夹后数字才突然出现/消失。
-        for (const folder of nextFolders) {
-          const rank = defaultFolderRank(folder);
-          if (rank === 1) continue;
-          if (!inSpecialView && folder.id === effectiveFolderId && pendingOpenRef.current === null) {
-            continue;
-          }
-          void refreshFolderCount(accountId, folder.id, epoch);
-        }
+        // 一次性聚合刷新该账号下所有系统与自定义文件夹计数，保证始终稳定可见、不再点开才出现或切走消失。
+        void refreshAllFolderCounts(accountId, nextFolders, epoch);
       })
       .catch((e) => {
         if (!cancelled) setError(String(e));
@@ -1380,7 +1484,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [accountId, refreshStarredCount, refreshFolderCount, clearOpenMessage]);
+  }, [accountId, refreshStarredCount, refreshAllFolderCounts, clearOpenMessage]);
 
   // #48：当关闭「切账号自动关闭正文」导致阅读区保留了另一账号邮件时，确保能拿到该邮件所属账号的文件夹列表。
   const openMessageAccountId = message?.accountId ?? null;
@@ -1421,7 +1525,7 @@ function App() {
             unifiedCountSeqRef.current === seq &&
             (accountsRef.current?.length ?? 0) >= 2
           ) {
-            setUnifiedInboxCount(items.length);
+            setUnifiedInboxCount(items.filter((m) => isUnread(m)).length);
           }
           if (cancelled || !activeScopeRef.current.unifiedInboxView) return;
           setMessages(items);
@@ -1470,7 +1574,7 @@ function App() {
           ) {
             setMessages(items);
             if (starredCountSeqRef.current === countSeq) {
-              setStarredCount(items.length);
+              setStarredCount(items.filter((m) => isUnread(m)).length);
             }
             const current = messageRef.current;
             if (
@@ -1511,6 +1615,14 @@ function App() {
     const seq = nextFolderCountSeq(accountId, folderId);
     void invoke<Message[]>("list_messages", { accountId, folderId })
       .then((items) => {
+        // 无论是否切走，真实查回的文件夹计数始终有效，避免切走文件夹时计数被丢弃或失步。
+        recordFolderCount(
+          accountId,
+          folderId,
+          items.filter((m) => isUnread(m)).length,
+          seq,
+          items.length,
+        );
         if (
           cancelled ||
           accountEpochRef.current !== epoch ||
@@ -1522,7 +1634,6 @@ function App() {
           return;
         }
         setMessages(items);
-        recordFolderCount(accountId, folderId, items.length, seq);
         const current = messageRef.current;
         if (
           current &&
@@ -1697,7 +1808,7 @@ function App() {
             unifiedCountSeqRef.current === seq &&
             (accountsRef.current?.length ?? 0) >= 2
           ) {
-            setUnifiedInboxCount(items.length);
+            setUnifiedInboxCount(items.filter((m) => isUnread(m)).length);
           }
           if (activeScopeRef.current.unifiedInboxView) {
             setMessages(items);
@@ -1722,7 +1833,7 @@ function App() {
             ) {
               setMessages(items);
               if (starredCountSeqRef.current === countSeq) {
-                setStarredCount(items.length);
+                setStarredCount(items.filter((m) => isUnread(m)).length);
               }
             }
             if (inbox) {
@@ -1745,7 +1856,13 @@ function App() {
               !activeScopeRef.current.unifiedInboxView
             ) {
               setMessages(items);
-              recordFolderCount(currentAccountId, currentFolderId, items.length, seq);
+              recordFolderCount(
+                currentAccountId,
+                currentFolderId,
+                items.filter((m) => isUnread(m)).length,
+                seq,
+                items.length,
+              );
             }
             void refreshStarredCount(currentAccountId);
             if (inbox && inbox.id !== currentFolderId) {
@@ -1828,7 +1945,7 @@ function App() {
                 unifiedCountSeqRef.current === seq &&
                 (accountsRef.current?.length ?? 0) >= 2
               ) {
-                setUnifiedInboxCount(items.length);
+                setUnifiedInboxCount(items.filter((m) => isUnread(m)).length);
               }
               if (activeScopeRef.current.unifiedInboxView) {
                 setMessages(items);
@@ -1997,11 +2114,31 @@ function App() {
       }
 
       if (flag === "flagged" && activeScopeRef.current.accountId === target.accountId) {
-        if (isStarred(target) !== value) {
+        if (isStarred(target) !== value && isUnread(target)) {
           starredCountSeqRef.current += 1;
           setStarredCount((prev) => Math.max(0, prev + (value ? 1 : -1)));
         }
         void refreshStarredCount(target.accountId);
+      }
+      if (flag === "seen" && isUnread(target) === value) {
+        const delta = value ? -1 : 1;
+        const prevFolderUnread =
+          folderCountsByAccountRef.current[target.accountId]?.[target.folderId];
+        if (prevFolderUnread !== undefined) {
+          recordFolderCount(
+            target.accountId,
+            target.folderId,
+            Math.max(0, prevFolderUnread + delta),
+          );
+        }
+        if (isStarred(target) && activeScopeRef.current.accountId === target.accountId) {
+          starredCountSeqRef.current += 1;
+          setStarredCount((prev) => Math.max(0, prev + delta));
+          void refreshStarredCount(target.accountId);
+        }
+        if ((accountsRef.current?.length ?? 0) >= 2) {
+          void refreshUnifiedInboxCount();
+        }
       }
 
       try {
@@ -3782,6 +3919,7 @@ function App() {
               <FolderNav
                 title={accountTitle}
                 subtitle=""
+                accountTotalCount={accountTotalCount}
                 folders={folders}
                 selectedId={folderId}
                 starredActive={starredView}

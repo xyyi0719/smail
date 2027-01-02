@@ -211,6 +211,146 @@ pub fn parse_message(raw: &[u8]) -> Result<ParsedMessage, MessageError> {
     Ok(parsed)
 }
 
+/// 将旧版错误落库的附件部件号归一为 RFC 3501 标准部件号：
+/// - `"TEXT"` -> `"1"`
+/// - 去掉旧版错误前缀 `"1."`（如 `"1.2"` -> `"2"`）以及内嵌 `message/rfc822` 的 `.0.`（如 `"1.2.0.2"` -> `"2.2"`）。
+///
+/// 若输入本身已是标准形态或与归一结果相同，则返回 `None`。
+pub fn normalize_legacy_part_number(part: &str) -> Option<String> {
+    let trimmed = part.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.eq_ignore_ascii_case("TEXT") {
+        return Some("1".to_string());
+    }
+    let mut segments: Vec<&str> = trimmed
+        .split('.')
+        .filter(|seg| !seg.is_empty() && *seg != "0")
+        .collect();
+    if segments.len() >= 2 && segments[0] == "1" {
+        segments.remove(0);
+    }
+    if segments.is_empty()
+        || !segments
+            .iter()
+            .all(|seg| seg.chars().all(|ch| ch.is_ascii_digit()))
+    {
+        return None;
+    }
+    let normalized = segments.join(".");
+    if normalized == trimmed {
+        None
+    } else {
+        Some(normalized)
+    }
+}
+
+/// 从整封原始邮件字节中定位并提取目标附件的**已解码**字节。
+///
+/// 用于 IMAP `BODY.PEEK[<part>]` 返回 `NIL`、旧库部件号错位、或服务端对非标 MIME 编号
+/// 与本地解析不一致时的兜底下载，保证只要整封邮件仍在服务器上，附件就能完整取回。
+pub fn extract_attachment_bytes(
+    raw: &[u8],
+    part_number: Option<&str>,
+    content_id: Option<&str>,
+    filename: Option<&str>,
+    content_type: Option<&str>,
+    expected_size: Option<i64>,
+) -> Option<Vec<u8>> {
+    let (headers, body) = split_head_body(raw);
+    let numbered = split_parts_with_paths(&headers, &body);
+
+    let mut candidates: Vec<(AttachmentMeta, &[u8])> = Vec::new();
+    for (path, part) in &numbered {
+        if candidates.len() >= MAX_ATTACHMENT_PARTS {
+            break;
+        }
+        let top_is_single_part = numbered.len() == 1 && path.is_empty();
+        let size = i64::try_from(part.content.len()).unwrap_or(i64::MAX);
+        if let Some(meta) = attachment_meta(
+            &part.headers,
+            Some(path.as_slice()),
+            top_is_single_part,
+            &part.content_type.mime_type,
+            size,
+            part.transfer_encoding.as_deref(),
+        ) {
+            candidates.push((meta, part.content.as_slice()));
+        }
+    }
+
+    // 1. 精确部件号或旧版归一后的部件号匹配
+    if let Some(want_part) = part_number.map(str::trim).filter(|p| !p.is_empty()) {
+        let legacy = normalize_legacy_part_number(want_part);
+        if let Some((_, bytes)) = candidates.iter().find(|(meta, _)| {
+            meta.part_number == want_part || legacy.as_deref() == Some(meta.part_number.as_str())
+        }) {
+            return Some((*bytes).to_vec());
+        }
+    }
+
+    // 2. Content-ID 精确匹配
+    if let Some(want_cid) = content_id
+        .map(|cid| cid.trim().trim_start_matches('<').trim_end_matches('>'))
+        .filter(|cid| !cid.is_empty())
+        && let Some((_, bytes)) = candidates.iter().find(|(meta, _)| {
+            meta.content_id
+                .as_deref()
+                .is_some_and(|cid| cid.eq_ignore_ascii_case(want_cid))
+        })
+    {
+        return Some((*bytes).to_vec());
+    }
+
+    // 3. 文件名 + 大小精确匹配
+    if let Some(want_name) = filename.map(str::trim).filter(|n| !n.is_empty()) {
+        if let Some(want_size) = expected_size.filter(|&s| s >= 0)
+            && let Some((_, bytes)) = candidates.iter().find(|(meta, _)| {
+                meta.size == want_size
+                    && meta
+                        .filename
+                        .as_deref()
+                        .is_some_and(|name| name.eq_ignore_ascii_case(want_name))
+            })
+        {
+            return Some((*bytes).to_vec());
+        }
+        // 4. 仅文件名匹配
+        if let Some((_, bytes)) = candidates.iter().find(|(meta, _)| {
+            meta.filename
+                .as_deref()
+                .is_some_and(|name| name.eq_ignore_ascii_case(want_name))
+        }) {
+            return Some((*bytes).to_vec());
+        }
+    }
+
+    // 5. MIME 类型 + 大小匹配
+    if let (Some(want_ct), Some(want_size)) = (
+        content_type.map(str::trim).filter(|ct| !ct.is_empty()),
+        expected_size.filter(|&s| s >= 0),
+    ) && let Some((_, bytes)) = candidates
+        .iter()
+        .find(|(meta, _)| meta.size == want_size && meta.content_type.eq_ignore_ascii_case(want_ct))
+    {
+        return Some((*bytes).to_vec());
+    }
+
+    // 6. 兜底扫描所有叶子部件（兼容无 Content-Disposition 但按文件名/类型落库的非标附件）
+    if let Some(want_name) = filename.map(str::trim).filter(|n| !n.is_empty()) {
+        for (_, part) in &numbered {
+            if let Some(name) = crate::attachment::filename_from_headers(&part.headers)
+                && name.eq_ignore_ascii_case(want_name)
+            {
+                return Some(part.content.clone());
+            }
+        }
+    }
+
+    None
+}
+
 /// 从 MIME 叶子部件中收集带 `Content-ID` 的安全内联位图（自动拒绝 SVG、空字节与超限图）。
 fn collect_inline_images(
     numbered: &[(Vec<usize>, Part)],

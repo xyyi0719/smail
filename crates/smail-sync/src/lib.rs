@@ -52,7 +52,7 @@ pub use actor::{
     AccountConnector, AccountEvent, Clock, ConnectFuture, EventSink, NoopSink, RetryPolicy,
     Scheduler, WakeReason, is_background_mode, set_background_mode, system_clock,
 };
-pub use body::{fetch_attachment_part, fetch_body, read_body};
+pub use body::{fetch_attachment_part, fetch_body, fetch_raw_message, read_body};
 pub use boot::boot_id;
 pub use diff::{UidDiff, UidSet, diff_uids};
 pub use epoch::{EpochTransition, PendingOperationBinding, StoredEpoch, plan_epoch_transition};

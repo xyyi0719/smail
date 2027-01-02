@@ -248,6 +248,34 @@ pub async fn fetch_attachment_part_with_options(
     Ok(fetched.into_iter().find_map(|fetched| fetched.body))
 }
 
+/// 拉取整封原始邮件字节（`UID FETCH <uid> (UID BODY.PEEK[])`），供附件按部件号取回失败时兜底解析。
+///
+/// 幂等：`PEEK` 不改变 `\Seen`。
+pub async fn fetch_raw_message(
+    session: &mut Session,
+    remote_name: &str,
+    uid: i64,
+) -> AppResult<Option<Vec<u8>>> {
+    let options = SyncOptions::default();
+    smail_protocol_imap::examine_checked_with_timeout(
+        session,
+        remote_name,
+        options.command_timeout,
+    )
+    .await
+    .map_err(map_protocol_error)?;
+
+    let command = format!("UID FETCH {uid} (UID BODY.PEEK[])");
+    let outcome = run_checked_with_timeout_for(session, &command, options.command_timeout)
+        .await
+        .map_err(map_protocol_error)?;
+
+    let CommandOutcome::Fetches(fetched) = outcome else {
+        return Ok(None);
+    };
+    Ok(fetched.into_iter().find_map(|fetched| fetched.body))
+}
+
 /// 部件号只允许 `1`、`1.2`、`3.1.1` 这种。
 ///
 /// **这不是洁癖**：部件号要拼进 IMAP 命令里，放行任意字符串就等于

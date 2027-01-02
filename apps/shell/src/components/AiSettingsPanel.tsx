@@ -817,12 +817,7 @@ export default function AiSettingsPanel({
           <div className="settings-switch-row" data-testid="mcp-master-toggle">
             <div className="settings-row-copy">
               <div className="settings-row-title">
-                开启本地 MCP 服务（仅 127.0.0.1 本机访问）
-              </div>
-              <div className="settings-row-desc">
-                {view.mcpRunning
-                  ? "允许授权后的本机工具查信、读信与写草稿；发信仍需人工确认。"
-                  : "已关闭：未监听端口，外部工具无法访问，不影响下方 AI 助手。"}
+                开启本地 MCP 服务（仅 127.0.0.1）
               </div>
               {view.mcpRunning && view.mcpEndpoint && (
                 <div className="ais-endpoint-row" data-testid="mcp-endpoint-label">
@@ -1041,11 +1036,6 @@ export default function AiSettingsPanel({
           <div className="settings-switch-row" data-testid="ai-master-toggle">
             <div className="settings-row-copy">
               <div className="settings-row-title">启用 AI 助手、今日简报与辅助分类</div>
-              <div className="settings-row-desc">
-                {view.enabled
-                  ? "今日简报、AI 侧栏与智能分类共用下方默认来源。"
-                  : "已关闭：隐藏全部 AI 功能并停止请求，不影响上方 MCP 与普通收发。"}
-              </div>
             </div>
             <button
               type="button"
@@ -1124,10 +1114,7 @@ export default function AiSettingsPanel({
             <section className="settings-group">
               <div className="settings-switch-row">
                 <div className="settings-row-copy">
-                  <div className="settings-row-title">自动汇总今日简报并置顶收件箱</div>
-                  <div className="settings-row-desc">
-                    同步后自动更新，仅读取本地邮件，不修改已读状态。
-                  </div>
+                  <div className="settings-row-title">自动汇总并置顶收件箱</div>
                 </div>
                 <button
                   type="button"
@@ -1418,10 +1405,6 @@ export default function AiSettingsPanel({
             </div>
 
             <section className="settings-group">
-              <div className="ais-card-intro">
-                支持 OpenAI 兼容接口（如 OpenAI、DeepSeek、Ollama、OneAPI）。修改服务地址时会自动清除旧密钥，防止发往新地址。
-              </div>
-
               <div className="ais-form-rows">
                 <div className="ais-form-row">
                   <label className="ais-form-label" htmlFor="ais-base-url">

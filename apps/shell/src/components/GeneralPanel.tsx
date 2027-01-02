@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Lock, Trash2 } from "./icons";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
+import { FolderInput, Lock, Trash2 } from "./icons";
 import type { Account } from "../types";
 import { dismissToast, showToast } from "../toast";
 import {
@@ -97,6 +98,12 @@ export default function GeneralPanel({
     isAutoLoadRemoteImagesEnabled(),
   );
   const [clearing, setClearing] = useState(false);
+  const [downloadDirInfo, setDownloadDirInfo] = useState<{
+    dir: string;
+    defaultDir: string;
+    isCustom: boolean;
+  } | null>(null);
+  const [changingDir, setChangingDir] = useState(false);
   const isMobileOs =
     typeof navigator !== "undefined" &&
     /android|iphone|ipad|ipod/i.test(navigator.userAgent || "");
@@ -120,10 +127,21 @@ export default function GeneralPanel({
         }
       })
       .catch(() => undefined);
+    if (!isMobileOs) {
+      void Promise.resolve(
+        invoke<{ dir: string; defaultDir: string; isCustom: boolean }>("get_attachment_download_dir"),
+      )
+        .then((v) => {
+          if (!disposed && v && typeof v.dir === "string") {
+            setDownloadDirInfo(v);
+          }
+        })
+        .catch(() => undefined);
+    }
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [isMobileOs]);
 
   useEffect(() => subscribeAiMaster(() => setAiAvailable(isAiMasterEnabled())), []);
 
@@ -136,6 +154,45 @@ export default function GeneralPanel({
     saveDesktopPrefs(next);
     if (key === "closeBehavior") {
       void invoke("set_close_behavior", { behavior: value }).catch(() => undefined);
+    }
+  };
+
+  const handleChooseDownloadDir = async () => {
+    setChangingDir(true);
+    try {
+      const picked = await openFileDialog({
+        directory: true,
+        multiple: false,
+        title: "选择附件默认下载目录",
+        defaultPath: downloadDirInfo?.dir || undefined,
+      });
+      if (!picked || Array.isArray(picked)) return;
+      const updated = await invoke<{ dir: string; defaultDir: string; isCustom: boolean }>(
+        "set_attachment_download_dir",
+        { dir: picked },
+      );
+      setDownloadDirInfo(updated);
+      setFeedback({ kind: "ok", text: `已将附件默认下载位置更改为：${updated.dir}` });
+    } catch (e) {
+      setFeedback({ kind: "err", text: String(e) });
+    } finally {
+      setChangingDir(false);
+    }
+  };
+
+  const handleResetDownloadDir = async () => {
+    setChangingDir(true);
+    try {
+      const updated = await invoke<{ dir: string; defaultDir: string; isCustom: boolean }>(
+        "set_attachment_download_dir",
+        { dir: null },
+      );
+      setDownloadDirInfo(updated);
+      setFeedback({ kind: "ok", text: `已恢复默认附件下载位置：${updated.dir}` });
+    } catch (e) {
+      setFeedback({ kind: "err", text: String(e) });
+    } finally {
+      setChangingDir(false);
     }
   };
 
@@ -414,6 +471,49 @@ export default function GeneralPanel({
               <option value="12h">12 小时制（下午 2:30）</option>
             </select>
           </div>
+
+          {!isMobileOs && (
+            <div className="settings-action-row" data-testid="attachment-download-dir-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">附件默认下载位置</div>
+                <div
+                  className="settings-kv-mono"
+                  style={{
+                    fontSize: 12,
+                    color: "var(--text-secondary)",
+                    marginTop: 2,
+                    wordBreak: "break-all",
+                  }}
+                  data-testid="attachment-download-dir-value"
+                >
+                  {downloadDirInfo?.dir ?? "系统下载目录 / Smail"}
+                </div>
+              </div>
+              <div className="storage-inline-val">
+                <button
+                  type="button"
+                  className="vault-secondary-btn storage-clear-btn"
+                  data-testid="change-download-dir-btn"
+                  disabled={changingDir}
+                  onClick={() => void handleChooseDownloadDir()}
+                >
+                  <FolderInput size={13} strokeWidth={1.9} aria-hidden="true" />
+                  更改目录
+                </button>
+                {downloadDirInfo?.isCustom && (
+                  <button
+                    type="button"
+                    className="vault-secondary-btn storage-clear-btn"
+                    data-testid="reset-download-dir-btn"
+                    disabled={changingDir}
+                    onClick={() => void handleResetDownloadDir()}
+                  >
+                    恢复默认
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
 
           {!isMobileOs && (
             <div className="settings-switch-row">
@@ -803,11 +903,6 @@ export default function GeneralPanel({
             <div className="settings-switch-row">
               <div className="settings-row-copy">
                 <div className="settings-row-title">长按修饰键显示快捷键速查</div>
-                <div className="settings-row-desc">
-                  {mac
-                    ? "默认关闭，避免与 macOS 系统长按 ⌘ 快捷键浮层重叠。"
-                    : "长按左 Alt 键 0.45 秒呼出；按 ? 也可随时查看。"}
-                </div>
               </div>
               <button
                 type="button"

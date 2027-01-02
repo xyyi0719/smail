@@ -289,13 +289,12 @@ BBB\r\n\
 }
 
 #[test]
-fn a_plain_single_part_message_is_still_text() {
-    // 另一头不能被修坏：整封就是一个部件时，仍然记 `TEXT`
-    // （`BODY.PEEK[0]` 只返回结构，用 `1` 又会与「顶层 multipart 占 1 号」混淆）。
+fn a_plain_single_part_message_is_part_one() {
+    // 单部件非 multipart 邮件按 RFC 3501 §6.4.5 固定记作 `"1"`。
     let raw = b"Content-Type: application/pdf\r\n\
 Content-Disposition: attachment; filename=\"only.pdf\"\r\n\r\n\
 AAA\r\n";
     let parsed = parse_message(raw).expect("单部件邮件必须能解析");
     assert_eq!(parsed.attachments.len(), 1);
-    assert_eq!(parsed.attachments[0].part_number, "TEXT");
+    assert_eq!(parsed.attachments[0].part_number, "1");
 }

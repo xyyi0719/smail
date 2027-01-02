@@ -2945,16 +2945,16 @@ mod tests {
         let input = concat!(
             r#"<table width="100%"><tr><td>"#,
             r#"<table width="780"><tr><td style="width:780px;min-width:780px">"#,
-            r#"<h2>活动通知</h2>"#,
+            r#"<h2>示例标题</h2>"#,
             r#"<p>正文内容</p>"#,
-            r#"<p style="text-align:right"><a href="https://example.com">查看活动</a></p>"#,
+            r#"<p style="text-align:right"><a href="https://example.com">示例链接</a></p>"#,
             r#"</td></tr></table>"#,
             r#"</td></tr></table>"#,
         );
         let res = sanitize_html_for_display(input, false);
         assert!(res.html.contains(r#"width="780""#), "{}", res.html);
         assert!(res.html.contains("min-width:780px"), "{}", res.html);
-        assert!(res.html.contains("查看活动"), "{}", res.html);
+        assert!(res.html.contains("示例链接"), "{}", res.html);
     }
 
     #[test]
@@ -2968,8 +2968,8 @@ mod tests {
             r##"</head><body bgcolor="#ffffff">"##,
             r#"<!--[if mso | IE]><style>.mso-only{color:red}</style><![endif]-->"#,
             r#"<div class="ntes-edm-desktop desktop-row">"#,
-            r#"  <p>您的账号刚刚登录</p>"#,
-            r#"  <a class="edm-btn-webmail" href="https://reg.163.com/sec">查看安全活动</a>"#,
+            r#"  <p>示例通知正文</p>"#,
+            r#"  <a class="edm-btn-webmail" href="https://example.com/sec">查看详情</a>"#,
             r#"</div>"#,
             r#"<div class="ntes-edm-mobile" style="display:none"><p>移动端副本</p></div>"#,
             r#"</body></html>"#,
@@ -3056,8 +3056,8 @@ mod tests {
     #[test]
     fn display_mode_preserves_safe_font_tag_and_font_family() {
         let input = concat!(
-            r#"<p style="font-family:'KaiTi', serif; font-size:18px">祝工作顺利</p>"#,
-            r##"<font color="#666666" face="Microsoft YaHei" size="2">项目管理部</font>"##,
+            r#"<p style="font-family:'KaiTi', serif; font-size:18px">示例段落文本</p>"#,
+            r##"<font color="#666666" face="Microsoft YaHei" size="2">示例字体标签</font>"##,
             r#"<p style="font-family:url(https://evil.example/f.woff)">危险字体</p>"#,
         );
         let res = sanitize_html_for_display(input, false);
@@ -3068,7 +3068,7 @@ mod tests {
         );
         assert!(
             res.html.contains(
-                r##"<font color="#666666" face="Microsoft YaHei" size="2">项目管理部</font>"##
+                r##"<font color="#666666" face="Microsoft YaHei" size="2">示例字体标签</font>"##
             ),
             "{}",
             res.html
@@ -3102,7 +3102,7 @@ mod tests {
             r#"<style>@media all and (max-width: 480px){*[class].ib_t{min-width:100%!important}}.d_mb_show{display:none}</style>"#,
             r##"<body dir="ltr" bgcolor="#ffffff">"##,
             r#"<table align="center" width="394px"><tr>"#,
-            "<td style=\"font-family:Brand Sans, Helvetica,\n    Arial, sans-serif;font-size:38px;\">最新动态通知</td>",
+            "<td style=\"font-family:Brand Sans, Helvetica,\n    Arial, sans-serif;font-size:38px;\">示例标题</td>",
             r#"<td valign="top" style="float:right;"><div style="height:44px;width:44px;border-radius:50%;background:url(https://cdn.example/avatar.jpg) no-repeat center / cover;"></div></td>"#,
             r#"</tr></table>"#,
             r#"<div style="position:relative;height:44px;text-align:center"><img width="44px" height="44px" src="https://cdn.example/avatar.jpg" style="border:0;border-radius:50%;object-fit:cover;top:0;z-index:1;"></div>"#,

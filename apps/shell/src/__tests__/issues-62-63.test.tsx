@@ -74,8 +74,8 @@ describe("Issue #62：点击收件箱增量刷新与移除收信大按钮", () =
     await user.click(messageRow);
     expect(await screen.findByRole("heading", { name: msg.subject! })).toBeTruthy();
 
-    // 先看到数字 1
-    expect(within(inboxBtn).getByLabelText("1 封")).toBeTruthy();
+    // 先看到数字 1 未读
+    expect(within(inboxBtn).getByLabelText("1 未读")).toBeTruthy();
 
     // 第一次点击收件箱：发起同步，显示旋转图标且保留计数数字不消失
     await user.click(inboxBtn);
@@ -83,7 +83,7 @@ describe("Issue #62：点击收件箱增量刷新与移除收信大按钮", () =
       expect(backend.callsTo("sync_account")).toHaveLength(1);
     });
     expect(within(inboxBtn).getByLabelText("同步中")).toBeTruthy();
-    expect(within(inboxBtn).getByLabelText("1 封")).toBeTruthy();
+    expect(within(inboxBtn).getByLabelText("1 未读")).toBeTruthy();
 
     // 同步中再次点击收件箱：应被合并，不重复发起 sync_account
     await user.click(inboxBtn);
@@ -95,7 +95,7 @@ describe("Issue #62：点击收件箱增量刷新与移除收信大按钮", () =
     });
     await waitFor(() => {
       expect(within(inboxBtn).queryByLabelText("同步中")).toBeNull();
-      expect(within(inboxBtn).getByLabelText("1 封")).toBeTruthy();
+      expect(within(inboxBtn).getByLabelText("1 未读")).toBeTruthy();
     });
     expect(screen.getByRole("heading", { name: msg.subject! })).toBeTruthy();
 

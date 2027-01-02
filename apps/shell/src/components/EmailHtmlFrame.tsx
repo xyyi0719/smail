@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useRef } from "react";
 
+export interface FrameContextMenuPayload {
+  x: number;
+  y: number;
+  linkHref: string | null;
+  selectedText: string;
+  selectAll: () => void;
+}
+
 interface EmailHtmlFrameProps {
   /** 后端消毒后的富文本 HTML（可含消毒 `<style>` 与安全布局属性）。 */
   html: string;
@@ -7,8 +15,10 @@ interface EmailHtmlFrameProps {
   allowRemoteImages: boolean;
   /** 当前应用是否处于深色主题。 */
   darkMode: boolean;
-  /** 拦截正文链接点击，交由系统浏览器打开。 */
+  /** 拦截正文链接点击，交由系统浏览器打开（失败自动复制兜底）。 */
   onOpenUrl: (url: string) => void;
+  /** 拦截正文右键，弹出应用自定义菜单（替代浏览器默认前进/后退菜单）。 */
+  onContextMenu?: (payload: FrameContextMenuPayload) => void;
 }
 
 /**
@@ -99,11 +109,14 @@ export function EmailHtmlFrame({
   allowRemoteImages,
   darkMode,
   onOpenUrl,
+  onContextMenu,
 }: EmailHtmlFrameProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const onOpenUrlRef = useRef(onOpenUrl);
   onOpenUrlRef.current = onOpenUrl;
+  const onContextMenuRef = useRef(onContextMenu);
+  onContextMenuRef.current = onContextMenu;
 
   const { srcDoc, paperCanvas } = useMemo(
     () => buildEmailSrcDoc(html, allowRemoteImages, darkMode),
@@ -173,9 +186,16 @@ export function EmailHtmlFrame({
       const doc = iframe.contentDocument;
       if (!doc) return;
 
+      const resolveAnchor = (rawTarget: EventTarget | null): HTMLAnchorElement | null => {
+        if (!rawTarget || typeof rawTarget !== "object") return null;
+        // 跨 iframe realm 时 `instanceof Element` 会失效，用属性特征安全兼容 Element 与 Text 节点。
+        const node = rawTarget as { closest?: (sel: string) => Element | null; parentElement?: Element | null };
+        const el = typeof node.closest === "function" ? node : node.parentElement;
+        return (el?.closest?.("a") as HTMLAnchorElement | null) ?? null;
+      };
+
       const onDocClick = (event: MouseEvent) => {
-        const target = event.target as HTMLElement | null;
-        const anchor = target?.closest?.("a");
+        const anchor = resolveAnchor(event.target);
         if (!anchor) return;
         const href = anchor.getAttribute("href");
         if (!href) return;
@@ -186,11 +206,37 @@ export function EmailHtmlFrame({
         onOpenUrlRef.current(trimmed);
       };
 
+      const onDocContextMenu = (event: MouseEvent) => {
+        if (!onContextMenuRef.current) return;
+        event.preventDefault();
+        const rect = iframe.getBoundingClientRect();
+        const anchor = resolveAnchor(event.target);
+        const rawHref = anchor?.getAttribute("href")?.trim() ?? null;
+        const linkHref = rawHref && /^(https?:|mailto:)/i.test(rawHref) ? rawHref : null;
+        const selectedText = doc.getSelection()?.toString().trim() ?? "";
+        onContextMenuRef.current({
+          x: rect.left + event.clientX,
+          y: rect.top + event.clientY,
+          linkHref,
+          selectedText,
+          selectAll: () => {
+            const rootEl = doc.getElementById("smail-root");
+            const sel = doc.getSelection();
+            if (!rootEl || !sel) return;
+            const range = doc.createRange();
+            range.selectNodeContents(rootEl);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          },
+        });
+      };
+
       const onDocSubmit = (event: Event) => {
         event.preventDefault();
       };
 
       doc.addEventListener("click", onDocClick);
+      doc.addEventListener("contextmenu", onDocContextMenu);
       doc.addEventListener("submit", onDocSubmit);
 
       const imgs = Array.from(doc.querySelectorAll("img"));
@@ -208,6 +254,7 @@ export function EmailHtmlFrame({
 
       cleanupDoc = () => {
         doc.removeEventListener("click", onDocClick);
+        doc.removeEventListener("contextmenu", onDocContextMenu);
         doc.removeEventListener("submit", onDocSubmit);
         for (const img of imgs) {
           img.removeEventListener("load", scheduleSync);

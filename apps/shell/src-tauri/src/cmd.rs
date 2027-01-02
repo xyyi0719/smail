@@ -299,6 +299,18 @@ pub async fn list_folders(
         .map_err(|e| user_error(&e))
 }
 
+#[tauri::command]
+pub async fn list_folder_counts(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<std::collections::HashMap<String, crate::service::FolderCountDto>, String> {
+    state
+        .messages
+        .list_folder_counts(&account_id)
+        .await
+        .map_err(|e| user_error(&e))
+}
+
 /// 列出某账户跨全部文件夹的星标邮件（含本地尚未推上服务器的星标意图）。
 #[tauri::command]
 pub async fn list_starred_messages(
@@ -744,22 +756,77 @@ pub async fn download_attachment(
         .map_err(|e| user_error(&e))?;
 
     let remote_name = folder.raw_name.clone();
-    let mut download =
-        state
-            .attachments
-            .download_with(
-                &message,
-                &attachment_id,
-                &remote_name,
-                |_, remote, uid, part| {
-                    let remote = remote.clone();
-                    async move {
-                        smail_sync::fetch_attachment_part(&mut session, &remote, uid, &part).await
-                    }
-                },
-            )
-            .await
-            .map_err(|e| user_error(&e))?;
+    // 1) 主路径：按库里记录的部件号定向 `BODY.PEEK[<part>]` 流式拉取。
+    let primary = state
+        .attachments
+        .download_with(
+            &message,
+            &attachment_id,
+            &remote_name,
+            |_, remote, uid, part| {
+                let remote = remote.clone();
+                let session = &mut session;
+                async move { smail_sync::fetch_attachment_part(session, &remote, uid, &part).await }
+            },
+        )
+        .await;
+
+    let mut download = match primary {
+        Ok(done) => done,
+        Err(primary_err)
+            if matches!(
+                primary_err,
+                AppError::NotFound(_) | AppError::Invalid(_) | AppError::Storage(_)
+            ) =>
+        {
+            // 2) 兼容旧库部件号错位（旧版把顶层 multipart 错记为 `1.x`，或 `TEXT` / `.0.`）：
+            //    尝试按 RFC 3501 归一后的部件号定向重拉。
+            let mut recovered: Option<AttachmentDownload> = None;
+            if let Some(alt_part) = attachment
+                .part_key
+                .as_deref()
+                .and_then(smail_message::normalize_legacy_part_number)
+                && let Ok(Some(raw_part)) =
+                    smail_sync::fetch_attachment_part(&mut session, &remote_name, uid, &alt_part)
+                        .await
+                && let Ok(done) = state.attachments.store(&message.id, &attachment, &raw_part)
+            {
+                let _ = state.attachments.mark(&message.id, &done).await;
+                recovered = Some(done);
+            }
+
+            if let Some(done) = recovered {
+                done
+            } else {
+                // 3) 通用兜底：服务端对非标 MIME 的部件编号仍不一致时，拉取整封原文
+                //    并在本地 MIME 树按部件号/Content-ID/文件名提取真实附件字节。
+                let raw_mail = smail_sync::fetch_raw_message(&mut session, &remote_name, uid)
+                    .await
+                    .map_err(|e| user_error(&e))?
+                    .ok_or_else(|| user_error(&primary_err))?;
+                let decoded = smail_message::extract_attachment_bytes(
+                    &raw_mail,
+                    attachment.part_key.as_deref(),
+                    attachment.content_id.as_deref(),
+                    attachment.filename.as_deref(),
+                    attachment.mime.as_deref(),
+                    attachment.size,
+                )
+                .ok_or_else(|| user_error(&primary_err))?;
+                let done = state
+                    .attachments
+                    .store_decoded(&message.id, &attachment, &decoded)
+                    .map_err(|e| user_error(&e))?;
+                state
+                    .attachments
+                    .mark(&message.id, &done)
+                    .await
+                    .map_err(|e| user_error(&e))?;
+                done
+            }
+        }
+        Err(other) => return Err(user_error(&other)),
+    };
 
     if mirror_to_user_dir
         && let Ok(exported) = export_attachment_to_download_dir(

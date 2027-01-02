@@ -100,26 +100,26 @@ describe("侧栏语义气泡与移动端文件夹本地化（#45）", () => {
 
     expect(inboxBtn).toHaveAttribute("data-badge-tone", "inbox");
     expect(inboxBtn).toHaveAttribute("data-has-count", "true");
-    expect(inboxBtn).toHaveAttribute("title", "收件箱（128，点击刷新，按住拖动可调整顺序）");
+    expect(inboxBtn).toHaveAttribute("title", "收件箱（128 未读，点击刷新，按住拖动可调整顺序）");
     const inboxBadge = inboxBtn?.querySelector(".folder-link-count");
     expect(inboxBadge).toHaveAttribute("data-badge-tone", "inbox");
-    expect(inboxBadge).toHaveAttribute("aria-label", "128 封");
-    expect(inboxBadge).toHaveTextContent("99+");
+    expect(inboxBadge).toHaveAttribute("aria-label", "128 未读");
+    expect(inboxBadge).toHaveTextContent("99+ 未读");
 
     expect(starredBtn).toHaveAttribute("data-badge-tone", "starred");
     const starredBadge = starredBtn?.querySelector(".folder-link-count");
     expect(starredBadge).toHaveAttribute("data-badge-tone", "starred");
-    expect(starredBadge).toHaveTextContent("3");
+    expect(starredBadge).toHaveTextContent("3 未读");
 
     expect(outboxBtn).toHaveAttribute("data-badge-tone", "alert");
     const outboxBadge = outboxBtn?.querySelector(".folder-link-count");
     expect(outboxBadge).toHaveAttribute("data-badge-tone", "alert");
-    expect(outboxBadge).toHaveTextContent("1");
+    expect(outboxBadge).toHaveTextContent("1 未读");
 
     expect(draftBtn).toHaveAttribute("data-badge-tone", "neutral");
     const draftBadge = draftBtn?.querySelector(".folder-link-count");
     expect(draftBadge).toHaveAttribute("data-badge-tone", "neutral");
-    expect(draftBadge).toHaveTextContent("4");
+    expect(draftBadge).toHaveTextContent("4 未读");
 
     expect(sentBtn).toHaveAttribute("data-badge-tone", "neutral");
     expect(sentBtn).not.toHaveAttribute("data-has-count");

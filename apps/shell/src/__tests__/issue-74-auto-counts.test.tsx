@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FolderNav from "../components/FolderNav";
 import { createBackend } from "../test/backend";
@@ -30,7 +30,8 @@ function createDeferred<T>() {
 function getNavBadge(pattern: RegExp): string | null {
   const nav = screen.getByRole("navigation", { name: "文件夹" });
   const btn = within(nav).getByRole("button", { name: pattern });
-  return btn.querySelector(".folder-link-count")?.textContent ?? null;
+  const text = btn.querySelector(".folder-link-count")?.textContent ?? null;
+  return text ? text.replace(/\s*未读$/, "") : null;
 }
 
 function mockNarrowViewport(narrow: boolean) {
@@ -107,6 +108,9 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
 
     const baseImpl = backend.impl;
     backend.impl = async (cmd, args) => {
+      if (cmd === "list_folder_counts") {
+        throw new Error("fallback to per-folder list_messages");
+      }
       if (cmd === "list_folders") {
         backend.calls.push({ cmd, args: args ?? {} });
         const id = String(args?.accountId ?? "");
@@ -168,6 +172,9 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
 
     const baseImpl = backend.impl;
     backend.impl = async (cmd, args) => {
+      if (cmd === "list_folder_counts") {
+        throw new Error("fallback to per-folder list_messages");
+      }
       if (cmd === "list_folders") {
         backend.calls.push({ cmd, args: args ?? {} });
         const id = String(args?.accountId ?? "");
@@ -233,6 +240,9 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
     const desktopBackend = makeTwoAccountBackend();
     const baseDesktopImpl = desktopBackend.impl;
     desktopBackend.impl = async (cmd, args) => {
+      if (cmd === "list_folder_counts") {
+        throw new Error("fallback to per-folder list_messages");
+      }
       if (cmd === "list_folders") {
         desktopBackend.calls.push({ cmd, args: args ?? {} });
         return (args?.accountId === "acc-b" ? foldersB : foldersA).map((f) => ({ ...f }));
@@ -246,14 +256,16 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
     const unifiedBtn = screen.getByTestId("unified-inbox-btn");
     expect(unifiedBtn).toHaveAttribute("data-badge-tone", "inbox");
     expect(unifiedBtn).toHaveAttribute("data-has-count", "true");
-    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（5，点击刷新）");
-    expect(unifiedBtn.querySelector(".folder-link-count-inbox")?.textContent).toBe("5");
-    expect(unifiedBtn.querySelector(".folder-link-count-inbox")).toHaveAttribute("aria-label", "5 封");
+    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（5 未读，点击刷新）");
+    expect(unifiedBtn.querySelector(".folder-link-count-inbox")?.textContent).toBe("5 未读");
+    expect(unifiedBtn.querySelector(".folder-link-count-inbox")).toHaveAttribute("aria-label", "5 未读");
 
-    await user.click(screen.getAllByRole("button", { name: "删除此邮件" })[0]!);
+    fireEvent.contextMenu(screen.getAllByTestId("message-item")[0]!.closest(".message-row")!);
     await settle();
-    expect(unifiedBtn.querySelector(".folder-link-count-inbox")?.textContent).toBe("4");
-    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（4，点击刷新）");
+    await user.click(screen.getByRole("menuitem", { name: /^删除/ }));
+    await settle();
+    expect(unifiedBtn.querySelector(".folder-link-count-inbox")?.textContent).toBe("4 未读");
+    expect(unifiedBtn).toHaveAttribute("title", "所有账号的收件箱汇总（4 未读，点击刷新）");
 
     cleanup();
 
@@ -262,6 +274,9 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
     const mobileBackend = makeTwoAccountBackend();
     const baseMobileImpl = mobileBackend.impl;
     mobileBackend.impl = async (cmd, args) => {
+      if (cmd === "list_folder_counts") {
+        throw new Error("fallback to per-folder list_messages");
+      }
       if (cmd === "list_folders") {
         mobileBackend.calls.push({ cmd, args: args ?? {} });
         return (args?.accountId === "acc-b" ? foldersB : foldersA).map((f) => ({ ...f }));
@@ -338,6 +353,9 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
 
     const baseImpl = backend.impl;
     backend.impl = async (cmd, args) => {
+      if (cmd === "list_folder_counts") {
+        throw new Error("fallback to per-folder list_messages");
+      }
       if (cmd === "list_folders") {
         backend.calls.push({ cmd, args: args ?? {} });
         return (args?.accountId === "acc-b" ? foldersB : foldersA).map((f) => ({ ...f }));
@@ -385,6 +403,9 @@ describe("Issue #74：自动加载计数、所有收件箱计数与星标切号�
 
     const baseImpl = backend.impl;
     backend.impl = async (cmd, args) => {
+      if (cmd === "list_folder_counts") {
+        throw new Error("fallback to per-folder list_messages");
+      }
       if (cmd === "list_folders") {
         backend.calls.push({ cmd, args: args ?? {} });
         return (args?.accountId === "acc-b" ? foldersB : foldersA).map((f) => ({ ...f }));

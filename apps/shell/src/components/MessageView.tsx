@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
   ExternalLink,
   Flag,
@@ -26,7 +27,7 @@ import {
   Trash2,
 } from "./icons";
 import AttachmentPanel from "./AttachmentPanel";
-import EmailHtmlFrame from "./EmailHtmlFrame";
+import EmailHtmlFrame, { type FrameContextMenuPayload } from "./EmailHtmlFrame";
 import MoveFolderMenu from "./MoveFolderMenu";
 import { Skeleton } from "./ui/skeleton";
 import { formatChineseDetailTime, formatRowTime, pickTime } from "../time";
@@ -118,7 +119,34 @@ function MessageView({
   );
   const [remoteImagesAllowed, setRemoteImagesAllowed] = useState(false);
   const [loadingImages, setLoadingImages] = useState(false);
+  const [readerCtxMenu, setReaderCtxMenu] = useState<FrameContextMenuPayload | null>(null);
+  const readerCtxMenuRef = useRef<HTMLDivElement | null>(null);
   const narrow = useNarrow();
+
+  useEffect(() => {
+    if (!readerCtxMenu) return;
+    const onMouseDown = (event: MouseEvent) => {
+      if (readerCtxMenuRef.current?.contains(event.target as Node)) return;
+      setReaderCtxMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setReaderCtxMenu(null);
+      }
+    };
+    const onDismiss = () => setReaderCtxMenu(null);
+    window.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onDismiss, true);
+    window.addEventListener("resize", onDismiss);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onDismiss, true);
+      window.removeEventListener("resize", onDismiss);
+    };
+  }, [readerCtxMenu]);
 
   useEffect(
     () =>
@@ -220,8 +248,50 @@ function MessageView({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches);
 
+  const copyTextSafe = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // 回退到 execCommand
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
   const handleOpenExternalUrl = (href: string) => {
-    void openUrl(href).catch(() => undefined);
+    void openUrl(href).catch(async () => {
+      const copied = await copyTextSafe(href);
+      onNotice?.(
+        copied
+          ? "无法直接打开外部浏览器，已将链接复制到剪贴板"
+          : "无法直接打开外部链接，请右键复制链接地址",
+      );
+    });
+  };
+
+  const openReaderContextMenu = (payload: FrameContextMenuPayload) => {
+    const menuW = 190;
+    const menuH = 260;
+    setReaderCtxMenu({
+      ...payload,
+      x: Math.min(Math.max(8, payload.x), Math.max(8, window.innerWidth - menuW)),
+      y: Math.min(Math.max(8, payload.y), Math.max(8, window.innerHeight - menuH)),
+    });
   };
 
   const handleArchiveClick = (isMobile: boolean) => {
@@ -260,7 +330,33 @@ function MessageView({
   const moveTargets = folders.filter((folder) => folder.id !== folderId);
 
   return (
-    <article className="reader">
+    <article
+      className="reader"
+      onContextMenu={(event) => {
+        if (narrow) return;
+        event.preventDefault();
+        const target = event.target as HTMLElement | null;
+        const anchor = target?.closest?.("a");
+        const rawHref = anchor?.getAttribute("href")?.trim() ?? null;
+        const linkHref = rawHref && /^(https?:|mailto:)/i.test(rawHref) ? rawHref : null;
+        const selectedText = window.getSelection()?.toString().trim() ?? "";
+        openReaderContextMenu({
+          x: event.clientX,
+          y: event.clientY,
+          linkHref,
+          selectedText,
+          selectAll: () => {
+            const plainEl = document.querySelector(".message-body");
+            const sel = window.getSelection();
+            if (!plainEl || !sel) return;
+            const range = document.createRange();
+            range.selectNodeContents(plainEl);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          },
+        });
+      }}
+    >
       {/* ---- 移动端专属顶部圆钮栏 + 更多菜单 ---- */}
       {narrow && (
         <>
@@ -447,29 +543,29 @@ function MessageView({
         </>
       )}
 
-      {/* ---- 桌面端顶部操作工具条 ---- */}
+      {/* ---- 桌面端顶部操作工具条（图标 + 常驻紧凑中文标签，长短一致且免悬停） ---- */}
       <div className="reader-toolbar">
         <button
           type="button"
-          className="tool-btn reader-back"
+          className="tool-btn reader-tool-btn reader-back"
           aria-label="返回列表"
-          data-tip="返回列表"
           title="返回列表"
           onClick={onBack}
         >
-          <ArrowLeft size={17} strokeWidth={1.9} />
+          <ArrowLeft size={16} strokeWidth={1.9} />
+          <span className="reader-tool-label">返回</span>
         </button>
 
         {onArchive && (
           <button
             type="button"
-            className="tool-btn"
-            data-tip={canDirectArchive ? "归档（e）" : "归档"}
+            className="tool-btn reader-tool-btn"
             title={canDirectArchive ? "归档（e）" : "归档（选择目标文件夹）"}
             aria-label="归档"
             onClick={() => handleArchiveClick(false)}
           >
-            <Archive size={17} strokeWidth={1.9} />
+            <Archive size={16} strokeWidth={1.9} />
+            <span className="reader-tool-label">归档</span>
           </button>
         )}
 
@@ -477,25 +573,25 @@ function MessageView({
           ? onNotJunk && (
               <button
                 type="button"
-                className="tool-btn"
-                data-tip="不是垃圾邮件"
+                className="tool-btn reader-tool-btn"
                 title="不是垃圾邮件（移回收件箱）"
                 aria-label="移回收件箱"
                 onClick={() => void onNotJunk(message)}
               >
-                <ShieldCheck size={17} strokeWidth={1.9} />
+                <ShieldCheck size={16} strokeWidth={1.9} />
+                <span className="reader-tool-label">非垃圾</span>
               </button>
             )
           : onMarkJunk && (
               <button
                 type="button"
-                className="tool-btn"
-                data-tip="移到垃圾箱"
+                className="tool-btn reader-tool-btn"
                 title="移到垃圾箱"
                 aria-label="移到垃圾箱"
                 onClick={() => void onMarkJunk(message)}
               >
-                <ShieldAlert size={17} strokeWidth={1.9} />
+                <ShieldAlert size={16} strokeWidth={1.9} />
+                <span className="reader-tool-label">垃圾</span>
               </button>
             )}
 
@@ -503,14 +599,14 @@ function MessageView({
           <div className="move-menu-anchor">
             <button
               type="button"
-              className="tool-btn"
-              data-tip="移动到文件夹"
+              className="tool-btn reader-tool-btn"
               title="移动到文件夹"
               aria-label="移动到"
               aria-expanded={moveOpen}
               onClick={() => setMoveOpen((prev) => !prev)}
             >
-              <FolderInput size={17} strokeWidth={1.9} />
+              <FolderInput size={16} strokeWidth={1.9} />
+              <span className="reader-tool-label">移动</span>
             </button>
             {moveOpen && (
               <MoveFolderMenu
@@ -525,13 +621,13 @@ function MessageView({
 
         <button
           type="button"
-          className="tool-btn"
-          data-tip={unread ? "标记为已读（u）" : "标记为未读（u）"}
+          className="tool-btn reader-tool-btn"
           title={unread ? "标记为已读（u）" : "标记为未读（u）"}
           aria-label={unread ? "标记为已读" : "标记为未读"}
           onClick={() => void onToggleSeen(message)}
         >
-          {unread ? <MailOpen size={17} strokeWidth={1.9} /> : <Mail size={17} strokeWidth={1.9} />}
+          {unread ? <MailOpen size={16} strokeWidth={1.9} /> : <Mail size={16} strokeWidth={1.9} />}
+          <span className="reader-tool-label">{unread ? "标已读" : "标未读"}</span>
         </button>
 
         {onToggleStar && (
@@ -540,17 +636,19 @@ function MessageView({
             className={
               starred
                 ? appearance.flagStyle === "flag"
-                  ? "tool-btn tool-btn-star-on row-flag-on"
-                  : "tool-btn tool-btn-star-on"
-                : "tool-btn"
+                  ? "tool-btn reader-tool-btn tool-btn-star-on row-flag-on"
+                  : "tool-btn reader-tool-btn tool-btn-star-on"
+                : "tool-btn reader-tool-btn"
             }
-            data-tip={starred ? `${flagTexts.removeLabel}（s）` : `${flagTexts.addLabel}（s）`}
             title={starred ? `${flagTexts.removeLabel}（s）` : `${flagTexts.addLabel}（s）`}
             aria-label={starred ? flagTexts.removeLabel : flagTexts.addLabel}
             aria-pressed={starred}
             onClick={onToggleStar}
           >
-            <FlagIcon size={17} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
+            <FlagIcon size={16} strokeWidth={1.9} fill={starred ? "currentColor" : "none"} />
+            <span className="reader-tool-label">
+              {appearance.flagStyle === "flag" ? "旗标" : "星标"}
+            </span>
           </button>
         )}
 
@@ -559,71 +657,74 @@ function MessageView({
             <span className="reader-toolbar-sep" aria-hidden="true" />
             <button
               type="button"
-              className="tool-btn"
-              data-tip="回复（r）"
+              className="tool-btn reader-tool-btn"
               title="回复（r）"
               aria-label="回复此邮件"
               onClick={() => onReply("reply", body)}
             >
-              <Reply size={17} strokeWidth={1.9} />
+              <Reply size={16} strokeWidth={1.9} />
+              <span className="reader-tool-label">回复</span>
             </button>
             <button
               type="button"
-              className="tool-btn"
-              data-tip="回复全部（a）"
+              className="tool-btn reader-tool-btn"
               title="回复全部（a）"
               aria-label="全部回复此邮件"
               onClick={() => onReply("reply_all", body)}
             >
-              <ReplyAll size={17} strokeWidth={1.9} />
+              <ReplyAll size={16} strokeWidth={1.9} />
+              <span className="reader-tool-label">回复全部</span>
             </button>
             <button
               type="button"
-              className="tool-btn"
-              data-tip="转发（f）"
+              className="tool-btn reader-tool-btn"
               title="转发（f）"
               aria-label="转发此邮件"
               onClick={() => onReply("forward", body)}
             >
-              <Forward size={17} strokeWidth={1.9} />
+              <Forward size={16} strokeWidth={1.9} />
+              <span className="reader-tool-label">转发</span>
             </button>
           </>
         )}
 
         {onAddTodo && (
-          <button
-            type="button"
-            className="tool-btn"
-            data-tip="加入待办"
-            title="加入待办"
-            aria-label="加入待办"
-            onClick={() => onAddTodo(message)}
-          >
-            <ListTodo size={17} strokeWidth={1.9} />
-          </button>
+          <>
+            <span className="reader-toolbar-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="tool-btn reader-tool-btn"
+              title="加入待办"
+              aria-label="加入待办"
+              onClick={() => onAddTodo(message)}
+            >
+              <ListTodo size={16} strokeWidth={1.9} />
+              <span className="reader-tool-label">待办</span>
+            </button>
+          </>
         )}
 
         <button
           type="button"
-          className="tool-btn"
-          data-tip="导出 .eml"
+          className="tool-btn reader-tool-btn"
           title="导出 .eml 原文"
           aria-label="导出邮件"
           onClick={() => void handleExportEml()}
         >
-          <Download size={17} strokeWidth={1.9} />
+          <Download size={16} strokeWidth={1.9} />
+          <span className="reader-tool-label">导出</span>
         </button>
 
         {onDelete && (
           <button
             type="button"
-            className="tool-btn tool-btn-danger reader-toolbar-end"
-            data-tip="删除（#）"
+            className="tool-btn reader-tool-btn tool-btn-danger reader-toolbar-end"
             title="删除（#）"
             aria-label="删除"
             onClick={() => void onDelete(message)}
           >
-            <Trash2 size={17} strokeWidth={1.9} />
+            <Trash2 size={16} strokeWidth={1.9} />
+            <span className="reader-tool-label">删除</span>
           </button>
         )}
       </div>
@@ -767,6 +868,7 @@ function MessageView({
               allowRemoteImages={autoLoadRemoteImages || remoteImagesAllowed}
               darkMode={isDarkTheme}
               onOpenUrl={handleOpenExternalUrl}
+              onContextMenu={narrow ? undefined : openReaderContextMenu}
             />
           )}
 
@@ -821,6 +923,122 @@ function MessageView({
             <Forward size={18} strokeWidth={1.9} aria-hidden="true" />
             <span>转发</span>
           </button>
+        </div>
+      )}
+      {/* ---- 桌面端阅读区自定义右键菜单（替代系统默认前进/后退菜单） ---- */}
+      {!narrow && readerCtxMenu && (
+        <div
+          ref={readerCtxMenuRef}
+          className="ctx-menu reader-ctx-menu"
+          role="menu"
+          aria-label="邮件正文快捷菜单"
+          data-testid="reader-context-menu"
+          style={{ left: readerCtxMenu.x, top: readerCtxMenu.y }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {readerCtxMenu.linkHref && (
+            <>
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  const href = readerCtxMenu.linkHref!;
+                  setReaderCtxMenu(null);
+                  handleOpenExternalUrl(href);
+                }}
+              >
+                <ExternalLink size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>打开链接</span>
+              </button>
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  const href = readerCtxMenu.linkHref!;
+                  setReaderCtxMenu(null);
+                  void copyTextSafe(href).then((ok) => {
+                    onNotice?.(ok ? "已复制链接地址" : "复制链接失败");
+                  });
+                }}
+              >
+                <Copy size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>复制链接地址</span>
+              </button>
+              <div className="ctx-menu-sep" />
+            </>
+          )}
+          {readerCtxMenu.selectedText && (
+            <button
+              type="button"
+              className="ctx-menu-item"
+              role="menuitem"
+              onClick={() => {
+                const text = readerCtxMenu.selectedText;
+                setReaderCtxMenu(null);
+                void copyTextSafe(text).then((ok) => {
+                  onNotice?.(ok ? "已复制选中内容" : "复制失败");
+                });
+              }}
+            >
+              <Copy size={14} strokeWidth={1.9} aria-hidden="true" />
+              <span>复制</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="ctx-menu-item"
+            role="menuitem"
+            onClick={() => {
+              const fn = readerCtxMenu.selectAll;
+              setReaderCtxMenu(null);
+              fn();
+            }}
+          >
+            <span>全选正文</span>
+          </button>
+          {onReply && (
+            <>
+              <div className="ctx-menu-sep" />
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setReaderCtxMenu(null);
+                  onReply("reply", body);
+                }}
+              >
+                <Reply size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>回复</span>
+              </button>
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setReaderCtxMenu(null);
+                  onReply("reply_all", body);
+                }}
+              >
+                <ReplyAll size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>回复全部</span>
+              </button>
+              <button
+                type="button"
+                className="ctx-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setReaderCtxMenu(null);
+                  onReply("forward", body);
+                }}
+              >
+                <Forward size={14} strokeWidth={1.9} aria-hidden="true" />
+                <span>转发</span>
+              </button>
+            </>
+          )}
         </div>
       )}
     </article>

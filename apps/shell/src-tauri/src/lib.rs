@@ -139,6 +139,7 @@ pub fn run() {
             cmd::update_account_sync_interval,
             cmd::sync_account,
             cmd::list_folders,
+            cmd::list_folder_counts,
             cmd::list_messages,
             cmd::list_starred_messages,
             cmd::search_messages,

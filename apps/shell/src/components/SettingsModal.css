@@ -3336,6 +3336,21 @@
   color: var(--text-tertiary);
   user-select: none;
 }
+.notify-account-row {
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.notify-account-controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 164px;
+}
+.notify-account-controls .settings-select {
+  width: 100%;
+}
 .att-center-actions {
   flex: none;
   display: inline-flex;

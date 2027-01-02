@@ -154,16 +154,16 @@ pub fn split_parts(headers: &HeaderMap, body: &[u8]) -> Vec<Part> {
 /// 所以**这里的编号必须与服务器一致**。
 ///
 /// 三条容易写错的地方：
-/// * 顶层的那个 `multipart` 自己**占 1 号**，它的子部件是 `1.1`、`1.2`……
-///   于是「顶层 multipart 里的第二个附件」是 `1.2`，不是 `2`；
+/// * 顶层的 `multipart/*` 自身**不占号**（RFC 3501 §6.4.5），它的直接子部件是
+///   `1`、`2`、`3`……于是「顶层 `multipart/mixed` 里的第二个附件」是 `2`，
+///   而不是 `1.2`；只有当第 1 个子部件本身还是 `multipart/*` 时，它的子部件才是 `1.1`、`1.2`；
 /// * 「`multipart` 但拆不出任何段」（没有 boundary、或 boundary 对不上）
-///   在 IMAP 里仍然是 1 号部件——它自身就是整个正文，没有子段；
-/// * `message/rfc822` 那一层**不占号**（RFC 3501 §6.4.5 只说 `multipart` 与
-///   `message/rfc822` 以外的层不计数；两头的 `multipart` 照常计数）。
+///   在 IMAP 里仍然是 `1` 号部件——它自身就是整个正文，没有子段；
+/// * `message/rfc822` 内的 `multipart/*` 同样不额外插一层号（RFC 3501 §6.4.5）：
+///   第 2 段是 `message/rfc822{multipart/mixed{text, pdf}}` 时，内嵌附件是 `2.2`（不是 `2.0.2`）。
 ///
-/// 顶层**非** `multipart` 的邮件（整封就是一段，ScannedAttachment / 服务器直接返回
-/// 解码后的正文时很常见）在 IMAP 里既能用 `1` 取，也能用 `TEXT` 取；
-/// 这里给的是空路径，最终由 `TOP_LEVEL_PART` 记作 `TEXT`。
+/// 顶层**非** `multipart` 的单部件邮件在 IMAP 里部件号固定为 `1`（RFC 3501 §6.4.5）；
+/// 这里给的是空路径，最终由 `TOP_LEVEL_PART` 记作 `"1"`。
 pub fn split_parts_with_paths(headers: &HeaderMap, body: &[u8]) -> Vec<(Vec<usize>, Part)> {
     // 只收**叶子**：容器层的路径由 `collect_leaves` 顺手跳过。
     let mut leaves = Vec::new();
@@ -198,10 +198,9 @@ fn collect_leaves(
 
     if is_uncounted(headers) {
         // `message/rfc822`：内容是一整封邮件，拆开继续往里走。
-        // 这一层在服务器上的号是 `<前面的号>.0`，所以路径里压一个 `0` 占位；
-        // 进来的那封邮件多包一层 `multipart` 时，服务器**不再加**自己的 `1`
-        // （`BODY[1.2.0.2]` 而不是 `BODY[1.2.0.1.2]`），所以先压 `0`、
-        // 再把这封邮件的顶层容器那层剥掉。
+        // 按 RFC 3501 §6.4.5：若内嵌邮件本身是 `multipart/*`，其子部件直接接在父号后面
+        // （如第 2 段的 `message/rfc822` 里第 2 个子部件是 `BODY[2.2]`，不插 `.0.`）；
+        // 若内嵌邮件是单部件，则直接复用父路径。
         let (inner_headers, inner_body) = split_head_body(body);
         let inner_type = parse_content_type(inner_headers.get("Content-Type"));
         let multibody = match inner_type.boundary.as_deref() {
@@ -209,16 +208,13 @@ fn collect_leaves(
             _ => Vec::new(),
         };
         if multibody.is_empty() {
-            // 内嵌邮件本身就是单个部件：它就是 `<父号>.0`。
             collect_leaves(&inner_headers, &inner_body, path, out);
         } else {
-            path.push(EMBEDDED_MESSAGE_NUMBER);
             for (index, (child_headers, child_body)) in multibody.into_iter().enumerate() {
                 path.push(index + 1);
                 collect_leaves(&child_headers, &child_body, path, out);
                 path.pop();
             }
-            path.pop();
         }
         return;
     }
@@ -226,27 +222,14 @@ fn collect_leaves(
     out.push((path.clone(), make_part(headers, body, &content_type)));
 }
 
-/// 部件号里「整封邮件就是这一个部件」的记号（IMAP 的 `TEXT`）。
+/// 部件号里「整封邮件就是这一个部件」的记号（RFC 3501 §6.4.5 规定单部件邮件为 `"1"`）。
 ///
-/// **不能用 `0`**：`BODY.PEEK[0]` 在 IMAP 里只返回 `BODYSTRUCTURE` 而不返回正文
-/// （0 是「只要结构」的法定写法），用它去取附件会永远取不回来。
-pub const TOP_LEVEL_PART: &str = "TEXT";
+/// **不能用 `0`**：`BODY.PEEK[0]` 在 IMAP 里不是合法正文部件号；
+/// 也不能用 `"TEXT"`，因为 `BODY.PEEK[1]` 同时满足数字部件号校验与所有主流 IMAP 服务端。
+pub const TOP_LEVEL_PART: &str = "1";
 
-/// 部件号里「`message/rfc822` 里那封内嵌邮件自身」的占位。
-///
-/// 内嵌邮件**自己不占号**，但它的正文（`.` 右边的那个 `0`）服务器给的是
-/// `BODY[<前面的号>.0]`；再往里数子部件时，`BODYSTRUCTURE` 里的第 k 段
-/// 对应 `BODY[<前面的号>.k]`，也就是回到父层的号上继续数。
-/// 例子：`multipart/mixed` 第 2 段是 `message/rfc822{#2.1 = multipart/alternative{
-/// #2.1.1 = text/plain, #2.1.2 = multipart/mixed{#2.1.2.1 …}}}` 时，
-/// 最里层第 1 段是 `BODY[2.1.2.1]`。
-///
-/// 本模块的路径不带这一层（见 [`is_uncounted`]），拼字符串时由
-/// [`crate::attachment::attachment_meta`] 补上这个 `0`。
+/// 保留常量以兼容外部引用；RFC 3501 §6.4.5 下 `message/rfc822` 子部件不再插入 `.0.`。
 pub const EMBEDDED_MESSAGE: &str = "0";
-
-/// [`EMBEDDED_MESSAGE`] 的数字形式（路径里存的是数字）。
-const EMBEDDED_MESSAGE_NUMBER: usize = 0;
 
 /// 这一层在 IMAP 的部件号里占不占号。
 ///

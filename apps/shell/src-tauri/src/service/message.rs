@@ -54,6 +54,14 @@ pub struct SearchHitDto {
     pub snippet: String,
 }
 
+/// 单个文件夹的总邮件数与未读数。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderCountDto {
+    pub total: i64,
+    pub unread: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderDto {
@@ -333,6 +341,40 @@ impl MessageService {
     pub async fn list_folders(&self, account_id: &str) -> AppResult<Vec<FolderDto>> {
         let folders = folder_dao::list_folders(&self.pool, account_id).await?;
         Ok(folders.iter().map(FolderDto::from_domain).collect())
+    }
+
+    /// 一次性按 `folder_id` 聚合统计某账号下全部文件夹的总邮件数与未读数（单条索引 SQL）。
+    pub async fn list_folder_counts(
+        &self,
+        account_id: &str,
+    ) -> AppResult<std::collections::HashMap<String, FolderCountDto>> {
+        use sqlx::Row;
+        let rows = sqlx::query(
+            r#"
+            SELECT
+                folder_id,
+                COUNT(*) AS total_cnt,
+                COALESCE(SUM(CASE WHEN (flags & 1) = 0 THEN 1 ELSE 0 END), 0) AS unread_cnt
+            FROM message
+            WHERE account_id = ?
+            GROUP BY folder_id
+            "#,
+        )
+        .bind(account_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| smail_core::AppError::Storage(format!("list_folder_counts: {e}")))?;
+
+        let mut counts = std::collections::HashMap::with_capacity(rows.len());
+        for row in rows {
+            let folder_id: String = row.try_get("folder_id").unwrap_or_default();
+            let total: i64 = row.try_get("total_cnt").unwrap_or(0);
+            let unread: i64 = row.try_get("unread_cnt").unwrap_or(0);
+            if !folder_id.is_empty() {
+                counts.insert(folder_id, FolderCountDto { total, unread });
+            }
+        }
+        Ok(counts)
     }
 
     /// 取某文件夹的**领域模型**（含 epoch 与线路上的原样名）。

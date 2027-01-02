@@ -36,8 +36,8 @@ pub mod transfer;
 
 pub use attachment::{AttachmentMeta, attachment_meta, filename_from_headers};
 pub use body::{
-    MAX_ATTACHMENT_PARTS, MessageError, ParsedHeaders, ParsedMessage, parse_addresses,
-    parse_headers, parse_message,
+    MAX_ATTACHMENT_PARTS, MessageError, ParsedHeaders, ParsedMessage, extract_attachment_bytes,
+    normalize_legacy_part_number, parse_addresses, parse_headers, parse_message,
 };
 pub use charset::{decode, decode_lossy, encoding_for_label, guess_encoding, normalize_label};
 pub use compose::{

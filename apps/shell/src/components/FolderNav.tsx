@@ -81,6 +81,21 @@ interface PointerDragState {
   active: boolean;
   targetBucket: NavFolderBucket | null;
   targetId: string | undefined;
+  insertAfter: boolean;
+  ghostLeft: number;
+  ghostWidth: number;
+  ghostOffsetY: number;
+  previewOrder: FolderOrderState | null;
+}
+
+interface DragGhostVisual {
+  sourceId: string;
+  left: number;
+  top: number;
+  width: number;
+  label: string;
+  count?: number;
+  tone: BadgeTone;
 }
 
 /**
@@ -92,6 +107,7 @@ interface PointerDragState {
 export default function FolderNav({
   title,
   subtitle,
+  accountTotalCount,
   folders,
   selectedId,
   starredActive = false,
@@ -129,6 +145,7 @@ export default function FolderNav({
 }: {
   title: string;
   subtitle: string;
+  accountTotalCount?: number;
   folders: Folder[];
   selectedId: string | null;
   starredActive?: boolean;
@@ -184,7 +201,8 @@ export default function FolderNav({
   const effectiveRoles = folderRoles ?? localRoles;
   const [otherOpen, setOtherOpen] = useState<boolean>(() => loadMyFoldersOpen(accountId));
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  const [dragPreviewOrder, setDragPreviewOrder] = useState<FolderOrderState | null>(null);
+  const [dragGhost, setDragGhost] = useState<DragGhostVisual | null>(null);
   const [dropOtherHeader, setDropOtherHeader] = useState(false);
   const [folderMenu, setFolderMenu] = useState<{
     folder: Folder;
@@ -229,9 +247,10 @@ export default function FolderNav({
     setOtherOpen(loadMyFoldersOpen(accountId));
   }, [accountId]);
 
+  const effectiveOrder = dragPreviewOrder ?? savedOrder;
   const layout = useMemo(
-    () => buildFolderLayout(folders, savedOrder, accountId, effectiveRoles),
-    [folders, savedOrder, accountId, effectiveRoles],
+    () => buildFolderLayout(folders, effectiveOrder, accountId, effectiveRoles),
+    [folders, effectiveOrder, accountId, effectiveRoles],
   );
   const myFolderTree = useMemo(
     () => buildMyFolderTree(layout.other, counts),
@@ -270,7 +289,7 @@ export default function FolderNav({
     }
   }, [activeInOther]);
 
-  // 指针拖拽排序：替代原生 HTML5 draggable，彻底规避 Linux WebKitGTK 拖拽残影糊屏问题。
+  // 指针拖拽排序：实时重排列表并显示完整悬浮拖拽副本，上下拖动时所见即所得，同时彻底规避 WebKitGTK 原生拖拽残影。
   useEffect(() => {
     const onPointerMove = (event: globalThis.PointerEvent) => {
       const drag = dragRef.current;
@@ -281,38 +300,71 @@ export default function FolderNav({
         }
         drag.active = true;
         setDraggingId(drag.sourceId);
+        const allItems = [...layoutRef.current.primary, ...layoutRef.current.other];
+        const srcItem = allItems.find((it) => it.id === drag.sourceId);
+        if (srcItem) {
+          const itemLabel = srcItem.kind === "starred" ? flagTexts.folderLabel : srcItem.label;
+          setDragGhost({
+            sourceId: drag.sourceId,
+            left: drag.ghostLeft,
+            top: event.clientY - drag.ghostOffsetY,
+            width: drag.ghostWidth,
+            label: itemLabel,
+            count: counts?.[srcItem.id],
+            tone: badgeToneForItem(srcItem, accountIdRef.current, effectiveRoles),
+          });
+        }
+      } else {
+        setDragGhost((prev) =>
+          prev ? { ...prev, top: event.clientY - drag.ghostOffsetY } : prev,
+        );
       }
 
       const el = document
         .elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLElement>("[data-folder-drop]");
       if (!el) {
-        drag.targetBucket = null;
-        drag.targetId = undefined;
-        setDropTargetId(null);
         setDropOtherHeader(false);
         return;
       }
 
       const dropKind = el.dataset.folderDrop;
       if (dropKind === "other-header") {
-        drag.targetBucket = "other";
-        drag.targetId = undefined;
-        setDropTargetId(null);
         setDropOtherHeader(true);
+        if (drag.targetBucket !== "other" || drag.targetId !== undefined) {
+          drag.targetBucket = "other";
+          drag.targetId = undefined;
+          drag.insertAfter = false;
+          const next = moveNavItem(layoutRef.current, drag.sourceId, "other");
+          drag.previewOrder = next;
+          setDragPreviewOrder(next);
+          setOtherOpen(true);
+        }
       } else if (dropKind === "item") {
         const targetId = el.dataset.folderId;
         const bucket = el.dataset.folderBucket as NavFolderBucket | undefined;
+        setDropOtherHeader(false);
         if (targetId && bucket && targetId !== drag.sourceId) {
-          drag.targetBucket = bucket;
-          drag.targetId = targetId;
-          setDropOtherHeader(false);
-          setDropTargetId(targetId);
-        } else {
-          drag.targetBucket = null;
-          drag.targetId = undefined;
-          setDropTargetId(null);
-          setDropOtherHeader(false);
+          const rect = el.getBoundingClientRect();
+          const insertAfter = event.clientY > rect.top + rect.height / 2;
+          if (
+            drag.targetBucket !== bucket ||
+            drag.targetId !== targetId ||
+            drag.insertAfter !== insertAfter
+          ) {
+            drag.targetBucket = bucket;
+            drag.targetId = targetId;
+            drag.insertAfter = insertAfter;
+            const next = moveNavItem(
+              layoutRef.current,
+              drag.sourceId,
+              bucket,
+              targetId,
+              insertAfter,
+            );
+            drag.previewOrder = next;
+            setDragPreviewOrder(next);
+          }
         }
       }
     };
@@ -326,15 +378,9 @@ export default function FolderNav({
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 0);
-        if (commit && drag.targetBucket) {
-          const next = moveNavItem(
-            layoutRef.current,
-            drag.sourceId,
-            drag.targetBucket,
-            drag.targetId,
-          );
-          setSavedOrder(next);
-          if (accountIdRef.current) saveFolderOrder(accountIdRef.current, next);
+        if (commit && drag.previewOrder) {
+          setSavedOrder(drag.previewOrder);
+          if (accountIdRef.current) saveFolderOrder(accountIdRef.current, drag.previewOrder);
           if (drag.targetBucket === "other") {
             setOtherOpen(true);
             if (accountIdRef.current) saveMyFoldersOpen(accountIdRef.current, true);
@@ -342,28 +388,37 @@ export default function FolderNav({
         }
       }
       setDraggingId(null);
-      setDropTargetId(null);
+      setDragPreviewOrder(null);
+      setDragGhost(null);
       setDropOtherHeader(false);
     };
 
     const onPointerUp = () => finishDrag(true);
     const onPointerCancel = () => finishDrag(false);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && dragRef.current?.active) {
+        finishDrag(false);
+      }
+    };
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     window.addEventListener("pointercancel", onPointerCancel);
+    window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
       window.removeEventListener("pointercancel", onPointerCancel);
+      window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
+  }, [counts, effectiveRoles, flagTexts.folderLabel]);
 
   const handleItemPointerDown = (
     event: ReactPointerEvent<HTMLButtonElement>,
     itemId: string,
   ) => {
     if (event.button !== 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
     dragRef.current = {
       sourceId: itemId,
       startX: event.clientX,
@@ -371,6 +426,11 @@ export default function FolderNav({
       active: false,
       targetBucket: null,
       targetId: undefined,
+      insertAfter: false,
+      ghostLeft: rect.left,
+      ghostWidth: rect.width,
+      ghostOffsetY: event.clientY - rect.top,
+      previewOrder: null,
     };
   };
 
@@ -434,21 +494,21 @@ export default function FolderNav({
         : !starredActive && item.folder.id === selectedId;
     const count = counts?.[item.id];
     const hasCount = count !== undefined && count > 0;
+    const showCount = hasCount;
     const cls = [
       "folder-link",
       active ? "folder-link-active" : "",
       draggingId === item.id ? "folder-link-dragging" : "",
-      dropTargetId === item.id ? "folder-link-drop-before" : "",
     ]
       .filter(Boolean)
       .join(" ");
 
     const titleText = isInbox
       ? hasCount
-        ? `${fullPath}（${count}，点击刷新，按住拖动可调整顺序）`
+        ? `${fullPath}（${count} 未读，点击刷新，按住拖动可调整顺序）`
         : `${fullPath}（点击刷新，按住拖动可调整顺序）`
       : hasCount
-        ? `${fullPath}（${count}，按住拖动可调整顺序）`
+        ? `${fullPath}（${count} 未读，按住拖动可调整顺序）`
         : `${fullPath}（按住拖动可调整顺序）`;
 
     const indentStyle = !collapsed && depth > 0 ? { paddingLeft: 12 + depth * 14 } : undefined;
@@ -463,7 +523,7 @@ export default function FolderNav({
         data-folder-id={item.id}
         data-folder-bucket={bucket}
         data-badge-tone={tone}
-        data-has-count={hasCount || showSpinner ? "true" : undefined}
+        data-has-count={showCount || showSpinner ? "true" : undefined}
         aria-current={active ? "page" : undefined}
         title={titleText}
         onPointerDown={(event) => handleItemPointerDown(event, item.id)}
@@ -492,14 +552,14 @@ export default function FolderNav({
             aria-label="同步中"
           />
         )}
-        {hasCount && (
+        {showCount && (
           <>
             <span
               className={`folder-link-count folder-link-count-${tone}`}
               data-badge-tone={tone}
-              aria-label={`${count} 封`}
+              aria-label={`${count} 未读`}
             >
-              {formatBadgeCount(count)}
+              {`${formatBadgeCount(count)} 未读`}
             </span>
             {collapsed && (
               <span
@@ -521,7 +581,20 @@ export default function FolderNav({
       <div className="sidebar-head">
         {!collapsed && (
           <div className="sidebar-head-copy">
-            <h1 className="sidebar-title">{title}</h1>
+            <div className="sidebar-title-row">
+              <h1 className="sidebar-title" title={title}>
+                {title}
+              </h1>
+              {accountTotalCount !== undefined && (
+                <span
+                  className="sidebar-total-count tabular"
+                  data-testid="sidebar-account-total-count"
+                  title={`当前账号共 ${accountTotalCount} 封邮件`}
+                >
+                  {accountTotalCount} 封
+                </span>
+              )}
+            </div>
             {subtitle && <p className="sidebar-sub">{subtitle}</p>}
           </div>
         )}
@@ -575,7 +648,7 @@ export default function FolderNav({
             aria-current={unifiedInboxActive ? "page" : undefined}
             title={
               unifiedInboxCount > 0
-                ? `所有账号的收件箱汇总（${unifiedInboxCount}，点击刷新）`
+                ? `所有账号的收件箱汇总（${unifiedInboxCount} 未读，点击刷新）`
                 : "所有账号的收件箱汇总（点击刷新）"
             }
             onClick={onSelectUnifiedInbox}
@@ -600,9 +673,9 @@ export default function FolderNav({
                 <span
                   className="folder-link-count folder-link-count-inbox"
                   data-badge-tone="inbox"
-                  aria-label={`${unifiedInboxCount} 封`}
+                  aria-label={`${unifiedInboxCount} 未读`}
                 >
-                  {formatBadgeCount(unifiedInboxCount)}
+                  {`${formatBadgeCount(unifiedInboxCount)} 未读`}
                 </span>
                 {collapsed && (
                   <span
@@ -639,11 +712,6 @@ export default function FolderNav({
                 <ChevronRight size={15} strokeWidth={2} aria-hidden="true" />
               )}
               <span className="folder-link-label">我的文件夹</span>
-              {!collapsed && myFolderTree.folderCount > 0 && (
-                <span className="folder-link-count folder-link-count-neutral" aria-hidden="true">
-                  {myFolderTree.folderCount}
-                </span>
-              )}
             </button>
 
             {otherOpen && (
@@ -970,6 +1038,25 @@ export default function FolderNav({
           </div>
         );
       })()}
+      {dragGhost && (
+        <div
+          className="folder-drag-ghost"
+          aria-hidden="true"
+          style={{
+            left: dragGhost.left,
+            top: dragGhost.top,
+            width: dragGhost.width,
+          }}
+        >
+          <FolderIcon size={16} aria-hidden="true" />
+          <span className="folder-link-label">{dragGhost.label}</span>
+          {dragGhost.count !== undefined && dragGhost.count > 0 && (
+            <span className={`folder-link-count folder-link-count-${dragGhost.tone}`}>
+              {formatBadgeCount(dragGhost.count)}
+            </span>
+          )}
+        </div>
+      )}
     </aside>
   );
 }

@@ -346,11 +346,14 @@ export default function NotificationsPanel({
                     badge: "all_unread" as BadgeCountMode,
                   };
                   return (
-                    <div key={acc.id} className="settings-action-row settings-action-row-stack">
+                    <div
+                      key={acc.id}
+                      className="settings-action-row notify-account-row"
+                    >
                       <div className="settings-row-copy">
                         <div className="settings-row-title">{acc.email}</div>
                       </div>
-                      <div className="ai-inline-row">
+                      <div className="notify-account-controls">
                         <select
                           className="settings-select"
                           aria-label={`${acc.email} 提醒策略`}
@@ -395,7 +398,6 @@ export default function NotificationsPanel({
             <section className="settings-group">
               <div className="settings-action-row settings-action-row-stack">
                 <div className="settings-row-copy">
-                  <div className="settings-row-title">VIP 发件人</div>
                   <div className="ai-inline-row">
                     <input
                       type="email"
@@ -505,9 +507,6 @@ export default function NotificationsPanel({
               <section className="settings-group">
                 <div className="settings-action-row settings-action-row-stack">
                   <div className="settings-row-copy">
-                    <div className="settings-row-title">
-                      <Bell size={14} aria-hidden="true" /> 模拟验证为什么会响 / 不会响
-                    </div>
                     <div className="ai-inline-row">
                       {accounts.length > 0 && (
                         <select

@@ -568,6 +568,7 @@ export function moveNavItem(
   sourceId: string,
   targetBucket: NavFolderBucket,
   targetId?: string,
+  insertAfter = false,
 ): FolderOrderState {
   const primaryIds = layout.primary.map((item) => item.id).filter((id) => id !== sourceId);
   const otherIds = layout.other.map((item) => item.id).filter((id) => id !== sourceId);
@@ -576,7 +577,7 @@ export function moveNavItem(
   if (targetId && targetId !== sourceId) {
     const idx = list.indexOf(targetId);
     if (idx >= 0) {
-      list.splice(idx, 0, sourceId);
+      list.splice(insertAfter ? idx + 1 : idx, 0, sourceId);
     } else {
       list.push(sourceId);
     }

@@ -149,15 +149,6 @@ interface SyncUploadResult {
   username: string;
   remoteDir: string;
 }
-interface ImportResult {
-  imported: number;
-  skippedExisting: string[];
-  withoutCredential: string[];
-  persisted?: boolean;
-  groups?: string[];
-  accountGroups?: Record<string, string>;
-  appSettings?: unknown;
-}
 interface QuickImportResult {
   imported: number;
   skippedExisting: string[];
@@ -744,46 +735,35 @@ export default function VaultSyncPanel({
     setMessage(null);
     const current = params();
     try {
-      const r = await invoke<ImportResult>("vault_import", {
+      // 首次拉取先校验凭据并拉取云端清单（不直接盲导），弹出勾选窗口让用户自选要拉取的账号与设置。
+      const preview = await invoke<RemotePreview>("vault_preview_remote", {
         params: current,
         passphrase,
       });
-      mergeSyncedGroups(r.groups, r.accountGroups);
-      const settingsSynced =
-        r.appSettings != null ? applySyncedAppSettings(r.appSettings) : false;
-      commitStatus({
-        kind: "import",
-        at: Date.now(),
-        baseUrl: current.baseUrl,
-        username: current.username,
-        remoteDir: current.remoteDir,
-        accountCount: r.imported + r.skippedExisting.length,
-        syncedAppSettings: settingsSynced,
-      });
       setConn({
         connected: true,
-        persisted: Boolean(r.persisted),
+        persisted: true,
         baseUrl: current.baseUrl,
         username: current.username,
         remoteDir: current.remoteDir,
       });
-      const parts = [`已导入 ${r.imported} 个账户`];
-      if (settingsSynced) {
-        parts.push("已同步应用设置与联系人");
+      setRemotePreview(preview);
+      setRemoteError(null);
+      if (!preview.exists || (preview.accounts.length === 0 && !preview.hasAppSettings)) {
+        setMessage({
+          kind: "warn",
+          text: "已连接云端，但该目录下还没有同步内容，请先在已有设备上上传一次。",
+        });
+        return;
       }
-      if (r.skippedExisting.length > 0) {
-        parts.push(`跳过 ${r.skippedExisting.length} 个本机已存在的账户（${r.skippedExisting.join("、")}）`);
-      }
-      if (r.withoutCredential.length > 0) {
-        parts.push(
-          `其中 ${r.withoutCredential.join("、")} 的授权码没能写入本机钥匙串，请在账户设置里重新填写`,
-        );
-      }
-      setMessage({
-        kind: r.withoutCredential.length > 0 ? "warn" : "ok",
-        text: parts.join("；") + "。",
-      });
-      onImported?.();
+      mergeSyncedGroups(preview.groups, Object.fromEntries(
+        preview.accounts
+          .filter((a) => a.group)
+          .map((a) => [a.email.toLowerCase(), a.group as string]),
+      ));
+      setSelectedRemoteEmails(preview.accounts.map((a) => a.email.toLowerCase()));
+      setSelectedSyncCategories([...ALL_SYNC_SETTING_CATEGORIES]);
+      setSyncDialogMode("pull");
     } catch (e) {
       setMessage({ kind: "err", text: String(e) });
     } finally {
@@ -886,7 +866,7 @@ export default function VaultSyncPanel({
                     disabled={busy !== null}
                   >
                     <CloudUpload size={15} strokeWidth={1.9} aria-hidden="true" />
-                    {busy === "quick" || busy === "sync_upload" ? "上传中…" : "上传现有设置"}
+                    {busy === "quick" || busy === "sync_upload" ? "上传中…" : "上传到云端"}
                   </button>
                   <button
                     type="button"
@@ -896,7 +876,7 @@ export default function VaultSyncPanel({
                     disabled={busy !== null}
                   >
                     <CloudDownload size={15} strokeWidth={1.9} aria-hidden="true" />
-                    {busy === "quick_import" ? "拉取中…" : "从云端拉取设置"}
+                    {busy === "quick_import" ? "拉取中…" : "从云端拉取"}
                   </button>
                 </div>
                 <span className="vault-status-hint">
@@ -1617,7 +1597,7 @@ export default function VaultSyncPanel({
             disabled={!canSubmit}
           >
             <CloudUpload size={15} strokeWidth={1.9} aria-hidden="true" />
-            {busy === "upload" ? "上传中…" : "上传到坚果云"}
+            {busy === "upload" ? "上传中…" : "上传到云端"}
           </button>
           <button
             type="button"
@@ -1626,7 +1606,7 @@ export default function VaultSyncPanel({
             disabled={!canSubmit}
           >
             <CloudDownload size={15} strokeWidth={1.9} aria-hidden="true" />
-            {busy === "import" ? "下载中…" : "从这里下载"}
+            {busy === "import" ? "连接中…" : "从云端拉取"}
           </button>
         </div>
       </form>

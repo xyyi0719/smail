@@ -63,7 +63,7 @@ describe("VaultSyncPanel 云端备份状态", () => {
     await user.type(screen.getByLabelText("坚果云账号（邮箱）"), " user@example.com ");
     await user.type(screen.getByLabelText("应用密码"), " app-secret-123 ");
     await user.type(screen.getByLabelText("主密码（端到端加密密钥）"), "master-pass-xyz");
-    await user.click(screen.getByRole("button", { name: "上传到坚果云" }));
+    await user.click(screen.getByRole("button", { name: "上传到云端" }));
 
     await waitFor(() => {
       expect(screen.getByTestId("vault-status-pill")).toHaveTextContent("已备份到云端");
@@ -88,7 +88,7 @@ describe("VaultSyncPanel 云端备份状态", () => {
     );
     expect(screen.getByTestId("vault-status-account")).toHaveTextContent("user@example.com");
     expect(screen.getByTestId("vault-status-last")).toHaveTextContent("已上传 2 个账户 · 含应用设置");
-    expect(screen.getByTestId("vault-quick-upload")).toHaveTextContent("上传现有设置");
+    expect(screen.getByTestId("vault-quick-upload")).toHaveTextContent("上传到云端");
     expect(screen.queryByTestId("vault-config-form")).toBeNull();
 
     // 确认 localStorage 绝不存应用密码或主密码
